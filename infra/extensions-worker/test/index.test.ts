@@ -175,6 +175,24 @@ test("GitHub failing is a 503, public and with a token", async () => {
   }
 });
 
+test("an archive hours later, when Cloudflare no longer has it", async () => {
+  // GitHub redirects to an address that is good for an hour. Cloudflare keeps the redirect and the
+  // file apart when it is told to keep them, and here it has room for the redirect alone.
+  let hour = 0;
+  const redirects = new Map<string, number>();
+  const fetchImpl = async (url: string, init: RequestInit & { cf?: any } = {}): Promise<Response> => {
+    const signed = redirects.get(url) ?? hour;
+    if (init.cf?.cacheTtl) {
+      redirects.set(url, signed);
+    }
+    return signed === hour ? sent("archive bytes", null) : new Response("expired", { status: 403 });
+  };
+  for (hour of [0, 5]) {
+    const request = new Request(`https://extensions.tryglint.dev${ARCHIVE}`);
+    assert.equal((await handle(request, { REPO }, fetchImpl, {})).status, 200, `after ${hour} hours`);
+  }
+});
+
 test("what the edge keeps, and for how long", async () => {
   function edge() {
     const kept = new Map<string, Response>();

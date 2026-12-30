@@ -55,7 +55,7 @@ export type FetchLike = (input: string, init?: RequestInit & { cf?: unknown }) =
 /**
  * Cloudflare's edge cache, and a way to finish work after the answer has gone
  * (`caches.default` and `ctx.waitUntil`; tests pass their own or nothing). Only
- * the token's path uses it: the public path's fetch is cached by Cloudflare itself.
+ * the token's path uses it: the public path's index is cached by Cloudflare itself.
  */
 export interface Edge {
   cache?: {
@@ -319,7 +319,10 @@ async function archiveFile(
           method: request.method,
           headers: forwarded,
           redirect: "follow",
-          cf: { cacheTtl: 86400, cacheEverything: true },
+          // GitHub redirects to an address that is good for about an hour. Kept by Cloudflare,
+          // the redirect could outlive that address, and once the archive itself was dropped
+          // from the cache, nobody there could install it until the redirect went too.
+          cache: "no-store",
         });
   } catch (error) {
     // What failed, for `wrangler tail`; it never holds the token, which only goes

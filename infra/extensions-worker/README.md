@@ -27,7 +27,8 @@ repository, the secret `GITHUB_TOKEN`.
 
 Without `GITHUB_TOKEN`, the worker fetches a release's file from its public address,
 `https://github.com/<REPO>/releases/download/<tag>/<file>`, and sends nothing secret.
-Cloudflare keeps the index for five minutes and an archive for a day.
+Cloudflare keeps the index for five minutes, and nothing of an archive: GitHub redirects to an
+address that is good for about an hour, and a kept redirect could outlive it.
 
 ## A private repository: `GITHUB_TOKEN`
 
