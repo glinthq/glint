@@ -295,6 +295,10 @@ impl Turn {
                 You::Review
             });
         }
+        // Its agent may be at work there: nothing here says it is not.
+        if let Some(RunNote::NoAnswer { machine, .. }) = run {
+            return Turn::Queued(Waits::Machine(machine.clone()));
+        }
         // Not started: in Inbox, or nothing was done for it (no chat, nothing on its branch).
         let touched = !chats.is_empty() || entry.branch.as_ref().is_some_and(|b| b.has_changes());
         if entry.stage() == Stage::Inbox || !touched {
@@ -592,7 +596,9 @@ pub fn meta(entry: &TaskEntry, chats: &[&Row], snapshot: &Snapshot, locale: Loca
     if entry.task.merged {
         out.push(tr!(locale, "Branch merged").to_string());
     }
-    if let Some(machine) = entry.machine() {
+    if let Some(machine) = entry.machine()
+        && !matches!(snapshot.runs.get(&number), Some(RunNote::NoAnswer { .. }))
+    {
         out.push(tr!(
             locale,
             "on {machine}",
@@ -602,6 +608,7 @@ pub fn meta(entry: &TaskEntry, chats: &[&Row], snapshot: &Snapshot, locale: Loca
     match snapshot.runs.get(&number) {
         Some(RunNote::Queued(Wait::Owns(_, path))) => out.push(path.clone()),
         Some(RunNote::HereOnly(why)) => out.push(why.clone()),
+        Some(note) if let Some(words) = super::gates::no_answer(note, locale) => out.push(words),
         Some(RunNote::SentBack(n)) => out.push(tr!(locale, "sent back · {n}", n = n)),
         _ => {}
     }

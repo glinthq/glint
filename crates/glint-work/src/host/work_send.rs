@@ -15,11 +15,12 @@ use glint_platform::remote::Carrier;
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind};
 use glint_tasks::format::FieldValue;
 use glint_tasks::{Change, Place, Stage};
+use glint_work_ui::places::CannotTake;
 use glint_work_ui::{Away, MachineCount, MoveFailed};
 use gpui_kit::{AppContext as _, Context, Entity, EntityId, Task};
 
 use super::work_asks::*;
-use super::work_machines::{LOAD_EVERY, limit_of, run_on};
+use super::work_machines::{LOAD_EVERY, has_glint, limit_of, run_on};
 use glint_base::notifications::Notification;
 use glint_pickers::machines;
 
@@ -39,8 +40,10 @@ pub struct MachineChoiceRow {
     pub value: String,
     /// Its label ("Auto", "This Mac", "Home PC").
     pub label: String,
-    /// Its state ("2/4", "in use", "does not answer").
+    /// Its state ("2/4", "in use", "does not answer"), or why it cannot take the task.
     pub detail: String,
+    /// It cannot take the task: the row is dimmed and picks nothing.
+    pub cannot: bool,
 }
 
 /// How long a machine must have been gone, in seconds, for a turn that ended meanwhile to say it
@@ -141,15 +144,6 @@ pub trait WorkSending: WorkWindow {
     fn move_refused(&self, number: u32, cx: &Context<Self>) -> Option<String> {
         let locale = glint_ui::locale(cx);
         let entry = self.work().snapshot.task(number)?;
-        if entry.is_json() {
-            return Some(
-                glint_l10n::tr!(
-                    locale,
-                    "Tasks in the new format run locally until PC sync is available."
-                )
-                .to_string(),
-            );
-        }
         let busy = self
             .work()
             .runner
@@ -196,22 +190,19 @@ impl<W: WorkWindow> WorkSending for W {}
 
 /// What Work's own files share of tasks sent to a paired machine and back.
 pub(super) trait WorkSendingParts: WorkWindow {
-    /// The choices of Where for the task (`moving`: Move to…, which has no Auto and leaves
+    /// The choices of Where for the task `number`, or for a new one (`moving`: Move to…, which has no Auto and leaves
     /// out where it is now).
     fn machine_choices(
         &self,
-        number: u32,
+        number: Option<u32>,
         moving: bool,
         cx: &Context<Self>,
     ) -> Vec<MachineChoiceRow> {
         let settings = self.work_settings(cx);
         let settings = &settings.glint;
         let locale = glint_ui::locale(cx);
-        let here = self
-            .work()
-            .snapshot
-            .task(number)
-            .map(|entry| self.machine_for(entry));
+        let entry = number.and_then(|number| self.work().snapshot.task(number));
+        let here = entry.map(|entry| self.machine_for(entry));
         let counts = self.machine_counts(settings, cx);
         let count_of = |id: &str| counts.iter().find(|count| count.id == id);
         let mut rows = Vec::new();
@@ -220,6 +211,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 value: "auto".into(),
                 label: glint_l10n::tr!(locale, "Auto").to_string(),
                 detail: glint_l10n::tr!(locale, "where there is room").to_string(),
+                cannot: false,
             });
         }
         let mut ids = vec![LOCAL_MACHINE.to_string()];
@@ -233,7 +225,15 @@ pub(super) trait WorkSendingParts: WorkWindow {
             } else {
                 Self::machine_name(settings, &id)
             };
-            let detail = if id != LOCAL_MACHINE && self.machine_lost(&id) {
+            let cannot = match entry {
+                Some(entry) if id != LOCAL_MACHINE => self.cannot_go(entry, &id, settings),
+                // A new task is a `task.json` one.
+                None if !has_glint(settings, &id) => Some(CannotTake::NoGlint),
+                _ => None,
+            };
+            let detail = if let Some(why) = cannot {
+                why.text(locale)
+            } else if id != LOCAL_MACHINE && self.machine_lost(&id) {
                 glint_l10n::tr!(locale, "does not answer").to_string()
             } else {
                 match count_of(&id) {
@@ -255,6 +255,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 },
                 label,
                 detail,
+                cannot: cannot.is_some(),
             });
         }
         rows
@@ -333,6 +334,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                     .loads
                     .get(&id)
                     .is_some_and(|busy| busy.in_use),
+                has_glint: has_glint(settings, &id),
                 id,
             })
             .collect()
@@ -637,6 +639,14 @@ pub(super) trait WorkSendingParts: WorkWindow {
         }
         let project_settings = self.work_settings(cx);
         let settings = &project_settings.glint;
+        if to != LOCAL_MACHINE
+            && let Some(why) = self.cannot_go(&entry, &to, settings)
+        {
+            let name = Self::machine_name(settings, &to);
+            let words = format!("{name}: {}", why.text(glint_ui::locale(cx)));
+            self.notify(Notification::info(words), cx);
+            return;
+        }
         let Some(root) = self.work_root(cx) else {
             return;
         };
@@ -825,6 +835,8 @@ pub(super) trait WorkSendingParts: WorkWindow {
                         (_, None) => true,
                         (Place::Machine { machine, .. }, Some(to)) => machine == to,
                         (Place::Worktree { .. }, Some(LOCAL_MACHINE)) => true,
+                        // A `task.json` task keeps its folder in the project.
+                        (Place::Main, Some(LOCAL_MACHINE)) => entry.is_json(),
                         _ => false,
                     })
             })

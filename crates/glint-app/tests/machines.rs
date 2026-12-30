@@ -695,9 +695,8 @@ fn an_untrusted_project_sets_up_nothing_there() {
 }
 
 /// A clone that fails on the machine is kept as a failure record with its step, machine, folder,
-/// command, exit code and output, and the fixer opens there, in that folder. (Only tasks in
-/// `task.md` go to another machine until PC sync, so the record is the runner's; `run.failed` in
-/// `task.json` is checked in `work_fix`.)
+/// command, exit code and output, and the fixer opens there, in that folder. (A `task.md`
+/// task keeps the record in the runner; `run.failed` in `task.json` is checked in `work_fix`.)
 #[gpui_kit::test]
 fn a_failed_clone_is_recorded_and_fixed_there(cx: &mut TestAppContext) {
     let root = project("fix-clone");

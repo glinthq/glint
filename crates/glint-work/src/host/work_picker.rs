@@ -9,7 +9,8 @@ use glint_ui::{HighlightedLabel, IconName, icon};
 use glint_work_ui::ChatKey;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, DismissEvent, Entity, FocusHandle, IntoElement,
-    SharedString, Subscription, Task, WeakEntity, Window, div, px,
+    ParentElement as _, SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::work_asks::*;
@@ -42,8 +43,8 @@ enum Choice {
     /// A task with why its worktree stayed.
     Kept(u32, String, String),
     Chat(Box<Row>),
-    /// A machine: the `machine` value, its name, its state.
-    Machine(String, String, String),
+    /// A machine.
+    Machine(super::work_send::MachineChoiceRow),
 }
 
 impl Choice {
@@ -54,7 +55,7 @@ impl Choice {
                 format!("{} {title}", glint_tasks::format_number(*number))
             }
             Choice::Chat(row) => row.title.clone(),
-            Choice::Machine(_, label, _) => label.clone(),
+            Choice::Machine(row) => row.label.clone(),
         }
     }
 }
@@ -125,6 +126,10 @@ impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
         Task::ready(())
     }
 
+    fn is_disabled(&self, ix: usize) -> bool {
+        matches!(self.rows.get(ix), Some(Choice::Machine(row)) if row.cannot)
+    }
+
     fn render_match(
         &self,
         ix: usize,
@@ -150,9 +155,14 @@ impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
         let row =
             PickerRow::new(HighlightedLabel::new(choice.label(), Vec::new())).leading(leading);
         match choice {
-            Choice::Machine(_, _, detail) | Choice::Kept(_, _, detail) => {
-                row.detail(detail.clone()).into_any_element()
-            }
+            Choice::Machine(machine) => div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .when(machine.cannot, |row| row.opacity(0.5))
+                .child(row.detail(machine.detail.clone()))
+                .into_any_element(),
+            Choice::Kept(_, _, detail) => row.detail(detail.clone()).into_any_element(),
             _ => row.into_any_element(),
         }
     }
@@ -193,9 +203,9 @@ impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
             });
             return;
         }
-        if let (Pick::MachineFor(number, _), Choice::Machine(value, _, _)) = (&self.pick, &choice) {
+        if let (Pick::MachineFor(number, _), Choice::Machine(row)) = (&self.pick, &choice) {
             let workspace = self.workspace.clone();
-            let (number, value) = (*number, value.clone());
+            let (number, value) = (*number, row.value.clone());
             window.defer(cx, move |_, cx| {
                 workspace
                     .update(cx, |workspace, cx| {
@@ -334,9 +344,9 @@ pub(super) trait WorkPickersParts: WorkWindow {
                 })
                 .collect(),
             Pick::MachineFor(number, moving) => self
-                .machine_choices(*number, *moving, cx)
+                .machine_choices(Some(*number), *moving, cx)
                 .into_iter()
-                .map(|row| Choice::Machine(row.value, row.label, row.detail))
+                .map(Choice::Machine)
                 .collect(),
         };
         let mut delegate = WorkPicker {

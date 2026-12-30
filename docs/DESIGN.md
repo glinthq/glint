@@ -3358,6 +3358,13 @@ A task can run on a PC paired by code, and its agent goes on there while the Mac
   Mac · 1/2". While an agent is in a turn, or the pull request is open, the select is dimmed
   and its tooltip says why. New Task has the same choice as "Where: Auto"; the panel's ⋯ menu
   and a card's right-click menu have the same items ("Run on Home PC", "Move to …").
+- **A machine that cannot take the task** stays in every list of machines, dimmed, with the reason
+  in place of its load: "Old laptop · no Glint there: connect it by code" (a machine reached over
+  SSH, for a task whose record is `task.json`), "Home PC · a loop runs only on this Mac". Auto
+  passes over it.
+- **A machine that does not answer** leaves the task as it was last seen: the card's meta line and
+  the panel's header say "Home PC does not answer · as of 14:20", and a task nothing here knows
+  to be at work reads "Waiting for Home PC", never "Idle".
 - **A card's meta line** starts with "on Home PC" for a task there, and "went on while you
   were away" until its chat is opened when a turn ended there while the Mac was gone a minute
   or more. A chat taken up after Glint was closed says "Taken up on Home PC: it went on while

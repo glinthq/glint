@@ -130,6 +130,9 @@ pub struct NewTaskOptions {
     /// Where a task can run, (value, label): `auto`, `local`, each machine's id. Empty with no
     /// other machine set up: the form has no Where.
     pub machines: Vec<(String, String)>,
+    /// The values of the machines that cannot take a new task. Their labels say why, and they are
+    /// dimmed.
+    pub cannot: Vec<String>,
 }
 
 /// What is being assembled now.
@@ -185,6 +188,7 @@ pub struct NewTaskDialog {
     attachments: Vec<Attachment>,
     /// Where a task can run, (value, label).
     machines: Vec<(String, String)>,
+    cannot: Vec<String>,
     /// Where this one runs: `local` or a machine's id; `None`: Auto.
     machine: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -292,6 +296,7 @@ impl NewTaskDialog {
             busy: false,
             attachments: Vec::new(),
             machines: options.machines,
+            cannot: options.cannot,
             machine: None,
             _subscriptions: subscriptions,
         }
@@ -491,7 +496,7 @@ impl NewTaskDialog {
         let machines: Vec<(String, String)> = self
             .machines
             .iter()
-            .filter(|(value, _)| value != "auto")
+            .filter(|(value, _)| value != "auto" && !self.cannot.contains(value))
             .cloned()
             .collect();
         cx.emit(NewTaskEvent::Assemble(assemble::prompt_for(
@@ -657,7 +662,8 @@ impl NewTaskDialog {
         if let Some(named) = form.machine.as_deref() {
             let named = named.trim();
             let found = self.machines.iter().find(|(value, label)| {
-                value.eq_ignore_ascii_case(named) || label.eq_ignore_ascii_case(named)
+                !self.cannot.contains(value)
+                    && (value.eq_ignore_ascii_case(named) || label.eq_ignore_ascii_case(named))
             });
             if let Some((value, _)) = found {
                 self.machine = (value != "auto").then(|| value.clone());
@@ -1037,11 +1043,9 @@ impl NewTaskDialog {
                 .size(SelectSize::Sm)
                 .accessibility_label(shown.clone())
                 .value(shown)
-                .options(
-                    machines
-                        .iter()
-                        .map(|(_, label)| SelectOption::new(label.clone())),
-                )
+                .options(machines.iter().map(|(value, label)| {
+                    SelectOption::new(label.clone()).disabled(self.cannot.contains(value))
+                }))
                 .selected(selected)
                 .on_change(cx.listener(move |this, ix: &usize, _, cx| {
                     if let Some((value, _)) = machines.get(*ix) {

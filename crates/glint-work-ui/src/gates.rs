@@ -35,10 +35,38 @@ pub enum RunNote {
     OutOfRounds(u32),
     /// Its machine does not answer: the runner tries again every minute. The machine's name.
     WaitingFor(String),
-    /// It runs only on this machine, and why: the project has no `origin`.
+    /// The task is on this machine, which does not answer: what is shown is as of `as_of`, the last
+    /// time the two were brought together ("14:20").
+    NoAnswer {
+        /// The machine's name.
+        machine: String,
+        /// When; `None` when they never were.
+        as_of: Option<std::time::SystemTime>,
+    },
+    /// It runs only on this machine, or cannot run on the one it names, and why.
     HereOnly(String),
     /// Auto would send it to this machine, which is busy or in use: its name.
     Busy(String),
+}
+
+/// What a card and the panel say of a task whose machine does not answer: "Home PC does not answer
+/// · as of 14:20".
+pub fn no_answer(note: &RunNote, locale: Locale) -> Option<String> {
+    let RunNote::NoAnswer { machine, as_of } = note else {
+        return None;
+    };
+    let words = tr!(locale, "{machine} does not answer", machine = machine);
+    Some(match as_of {
+        Some(at) => format!(
+            "{words} · {}",
+            tr!(
+                locale,
+                "as of {time}",
+                time = super::age::when(*at, std::time::SystemTime::now(), locale)
+            )
+        ),
+        None => words,
+    })
 }
 
 /// Where a failed step's fixer stands, beside the task's `RunNote::Failed`.

@@ -1969,10 +1969,55 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("pull request", "merged", "влит"),
     ("pull request", "draft", "черновик"),
     ("pull request", "closed", "закрыт"),
+    // A task on another machine.
     (
         "",
-        "Tasks in the new format run locally until PC sync is available.",
-        "Пока синхронизация с ПК недоступна, задачи в новом формате запускаются только локально.",
+        "no Glint there: connect it by code",
+        "там нет Glint: подключите по коду",
+    ),
+    (
+        "",
+        "a loop runs only on this Mac",
+        "цикл работает только на этом Mac",
+    ),
+    (
+        "",
+        "a loop runs only on this PC",
+        "цикл работает только на этом ПК",
+    ),
+    (
+        "",
+        "a loop runs only on this computer",
+        "цикл работает только на этом компьютере",
+    ),
+    ("", "{machine} does not answer", "{machine} не отвечает"),
+    ("", "as of {time}", "данные на {time}"),
+    (
+        "",
+        "Task {name} left its folder on {machine}",
+        "Папка задачи {name} осталась на {machine}",
+    ),
+    (
+        "",
+        "{machine}: set {set} at {time}, after the task had moved to {stage}",
+        "{machine}: в {time} отмечено «{set}», когда задача уже перешла в «{stage}»",
+    ),
+    ("activity", "the plan ready", "план готов"),
+    ("activity", "the review done", "ревью пройдено"),
+    (
+        "",
+        "{machine}: marked a step that is not in the task any more: {step}",
+        "{machine}: отмечен шаг, которого в задаче больше нет: {step}",
+    ),
+    (
+        "",
+        "{machine}: command {n} was not made here: {why}",
+        "{machine}: команда {n} здесь не выполнена: {why}",
+    ),
+    (
+        "",
+        "{file} changed here and on {machine}: the other version is in {beside}",
+        "{file} изменён и здесь, и на {machine}: другая версия в {beside}",
     ),
     ("", "Branch merged", "Ветка влита"),
     // The queue and the two gates.
@@ -4558,6 +4603,15 @@ pub(crate) const COUNTS: &[(&str, [&str; 4])] = &[
             "… ещё {n} строки",
             "… ещё {n} строк",
             "… ещё {n} строки",
+        ],
+    ),
+    (
+        "Started from {base}: {n} commits here are not pushed",
+        [
+            "Начато с {base}: {n} коммит отсюда не отправлен",
+            "Начато с {base}: {n} коммита отсюда не отправлены",
+            "Начато с {base}: {n} коммитов отсюда не отправлены",
+            "Начато с {base}: {n} коммита отсюда не отправлены",
         ],
     ),
     ("{n} min", ["{n} мин", "{n} мин", "{n} мин", "{n} мин"]),

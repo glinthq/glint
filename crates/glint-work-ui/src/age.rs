@@ -28,14 +28,19 @@ pub(crate) fn when(at: SystemTime, now: SystemTime, locale: glint_l10n::Locale) 
     let today = now
         .duration_since(at)
         .is_ok_and(|ago| ago.as_secs() < 12 * 60 * 60);
-    let secs = at
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| saturate::<i64>(d.as_secs()));
     if today {
-        glint_tasks::schedule::local_of(secs, &glint_tasks::schedule::LocalZone)
-            .format("%H:%M")
-            .to_string()
+        clock(at)
     } else {
         crate::list_age(at, now, locale)
     }
+}
+
+/// Its time of day here ("14:20").
+pub(crate) fn clock(at: SystemTime) -> String {
+    let secs = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| saturate::<i64>(d.as_secs()));
+    glint_tasks::schedule::local_of(secs, &glint_tasks::schedule::LocalZone)
+        .format("%H:%M")
+        .to_string()
 }

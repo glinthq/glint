@@ -1871,7 +1871,7 @@ impl BoardView {
                     menu = menu.item(
                         PopupMenuItem::new(text)
                             .checked(*checked)
-                            .disabled(row.stay.is_some())
+                            .disabled(row.stay.is_some() || row.cannot.contains(&value))
                             .on_click(move |_, _, cx| {
                                 let event = if started {
                                     WorkEvent::MoveTask(number, value.clone())

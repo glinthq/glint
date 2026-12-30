@@ -1589,6 +1589,7 @@ impl TaskPanel {
         let started = row.started;
         let this = cx.entity().downgrade();
         let choices = row.choices.clone();
+        let cannot = row.cannot;
         let picker = Button::new("task-where")
             .ghost()
             .xsmall()
@@ -1600,16 +1601,19 @@ impl TaskPanel {
                 for (value, text, checked) in &choices {
                     let this = this.clone();
                     let value = value.clone();
-                    menu = menu.item(PopupMenuItem::new(text.clone()).checked(*checked).on_click(
-                        move |_, _, cx| {
-                            let event = if started {
-                                WorkEvent::MoveTask(number, value.clone())
-                            } else {
-                                WorkEvent::SetMachine(number, value.clone())
-                            };
-                            this.update(cx, |_, cx| cx.emit(event)).ok();
-                        },
-                    ));
+                    menu = menu.item(
+                        PopupMenuItem::new(text.clone())
+                            .checked(*checked)
+                            .disabled(cannot.contains(&value))
+                            .on_click(move |_, _, cx| {
+                                let event = if started {
+                                    WorkEvent::MoveTask(number, value.clone())
+                                } else {
+                                    WorkEvent::SetMachine(number, value.clone())
+                                };
+                                this.update(cx, |_, cx| cx.emit(event)).ok();
+                            }),
+                    );
                 }
                 menu
             });
@@ -1786,7 +1790,29 @@ impl TaskPanel {
                     .children(checks),
             )
             .children(branch)
+            .children(self.render_place_note(locale, &t))
             .into_any_element()
+    }
+
+    /// That the task's machine does not answer and as of when it is shown, or why the task waits
+    /// for no machine it could go to.
+    fn render_place_note(
+        &self,
+        locale: glint_l10n::Locale,
+        t: &glint_theme::Theme,
+    ) -> Option<AnyElement> {
+        let words = match self.run.as_ref()? {
+            super::RunNote::HereOnly(why) => why.clone(),
+            note => super::gates::no_answer(note, locale)?,
+        };
+        Some(
+            div()
+                .debug_selector(|| "task-place-note".into())
+                .text_size(t.font.ui_size_sm)
+                .text_color(t.status.warning)
+                .child(words)
+                .into_any_element(),
+        )
     }
 
     /// The Next step card, first under the tabs: whose turn, why, the moves.
@@ -2344,7 +2370,7 @@ impl TaskPanel {
                             menu = menu.item(
                                 PopupMenuItem::new(text)
                                     .checked(*checked)
-                                    .disabled(row.stay.is_some())
+                                    .disabled(row.stay.is_some() || row.cannot.contains(&value))
                                     .on_click(move |_, _, cx| {
                                         let event = if started {
                                             WorkEvent::MoveTask(number, value.clone())
@@ -2718,6 +2744,9 @@ pub struct WhereRow {
     pub started: bool,
     /// The choices: (what the event gets, the item's text, checked).
     pub choices: Vec<(String, String, bool)>,
+    /// The values of the choices that cannot take the task: they are dimmed, and their text says
+    /// why.
+    pub cannot: Vec<String>,
     /// Why a started task cannot move now (its agent is in a turn, its pull request is open):
     /// Move to… is disabled and says so.
     pub stay: Option<String>,
@@ -2749,6 +2778,21 @@ pub fn where_row(
             count.id.clone()
         }
     };
+    // Why a machine can never take the task, beside its name in place of its state.
+    let reason = |count: &super::MachineCount| {
+        (count.id != local.id)
+            .then(|| super::places::cannot_take(entry, count.has_glint))
+            .flatten()
+    };
+    let words = |count: &super::MachineCount| match reason(count) {
+        Some(why) => format!("{} · {}", count.name, why.text(locale)),
+        None => state(count),
+    };
+    let cannot = machines
+        .iter()
+        .filter(|count| reason(count).is_some())
+        .map(value_of)
+        .collect();
     if started {
         let on = entry.machine().unwrap_or(local.id.as_str());
         let label = if on == local.id {
@@ -2762,7 +2806,7 @@ pub fn where_row(
             .map(|count| {
                 (
                     value_of(count),
-                    tr!(locale, "Move to {machine}", machine = state(count)),
+                    tr!(locale, "Move to {machine}", machine = words(count)),
                     false,
                 )
             })
@@ -2771,6 +2815,7 @@ pub fn where_row(
             label,
             started,
             choices,
+            cannot,
             stay: stay.map(str::to_string),
         });
     }
@@ -2799,12 +2844,13 @@ pub fn where_row(
     for count in machines {
         let value = value_of(count);
         let checked = value == picked;
-        choices.push((value, state(count), checked));
+        choices.push((value, words(count), checked));
     }
     Some(WhereRow {
         label,
         started,
         choices,
+        cannot,
         stay: None,
     })
 }

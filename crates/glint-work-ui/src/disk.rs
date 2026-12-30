@@ -62,7 +62,11 @@ pub fn read_snapshot(project: &Path, config: Config) -> Snapshot {
             _ => None,
         };
         if let Some(info) = branch.as_mut() {
-            info.project = info.worktree.as_ref().map(|tree| index.project_in(tree));
+            info.project = index
+                .mirror(task)
+                .filter(|_| task.file.document.is_some())
+                .map(Path::to_path_buf)
+                .or_else(|| info.worktree.as_ref().map(|tree| index.project_in(tree)));
         }
         if let Some(info) = branch.as_mut().filter(|info| info.worktree.is_none()) {
             // Glint names a task's worktree after its folder.

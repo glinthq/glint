@@ -311,6 +311,11 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   read from the app's mirror of it (`<data>/machines/projects/...`); the app hands the mirror over
   as a `MachineSource` closure, which `Index::load` calls off the UI thread. A machine copy wins
   over the branch here.
+- A `task.json` task has one record, here. On another machine the agent has a copy of its folder in
+  the clone's `.glint`, where `glint task` makes each change and adds it to a journal (`guest`). An
+  exchange brings the documents and the journal here, makes each entry once by its number, and
+  writes the record back (glint-pickers, `machines::copies`). It runs before a message to the
+  task's chat, after a turn, and every 30 seconds while the machine answers.
 - Depends on `glint-project` (git) and `glint-platform`; no GPUI, no tokio, no file watching
   (the app wires `glint-project`'s watcher to `Index::refresh`).
 
@@ -719,7 +724,8 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
 - **glint-work-ui** — the Work tool and the task panel over a `Snapshot` the host reads: the list,
   the board, New Task, the Overview and its gates. The views say what the person asked for
   (`WorkEvent`) and write nothing; what the host then does to the files is in `disk`, off the main
-  thread. It stands on glint-agent-ui, for the chats' rows, and on glint-tools, for the shared
+  thread. `places` says which machine Auto takes and why a machine cannot take a task: whatever
+  lists machines asks it. It stands on glint-agent-ui, for the chats' rows, and on glint-tools, for the shared
   controls; neither may name it.
 - **glint-base** — what every part of the app stands on: the live settings (`config`), the saved
   state (`persistence`), notifications, actions and the registry of commands, the contract of a tab

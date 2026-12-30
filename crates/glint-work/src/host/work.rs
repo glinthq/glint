@@ -1074,6 +1074,11 @@ pub trait WorkTasks: WorkWindow {
         let config = self.work_config_with(&settings.glint, cx);
         let roles = role_defaults(&settings.glint);
         let assembler = self.assembler(&settings.glint, cx).0.name();
+        let machines = if settings.glint.machines.is_empty() {
+            Vec::new()
+        } else {
+            self.machine_choices(None, false, cx)
+        };
         let options = NewTaskOptions {
             stage: stage.or(self.last_new_task_stage()).unwrap_or(Stage::Inbox),
             stage_chosen: stage.is_some(),
@@ -1082,14 +1087,22 @@ pub trait WorkTasks: WorkWindow {
             autostart: settings.glint.work_autostart,
             config: config.clone(),
             assembler,
-            machines: if settings.glint.machines.is_empty() {
-                Vec::new()
-            } else {
-                self.machine_choices(0, false, cx)
-                    .into_iter()
-                    .map(|row| (row.value, row.label))
-                    .collect()
-            },
+            cannot: machines
+                .iter()
+                .filter(|row| row.cannot)
+                .map(|row| row.value.clone())
+                .collect(),
+            machines: machines
+                .into_iter()
+                .map(|row| {
+                    let label = if row.cannot {
+                        format!("{} · {}", row.label, row.detail)
+                    } else {
+                        row.label
+                    };
+                    (row.value, label)
+                })
+                .collect(),
         };
         let youtrack = crate::youtrack::address_of(&settings.glint);
         let dialog = cx.new(|cx| {

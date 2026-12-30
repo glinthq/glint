@@ -37,6 +37,7 @@ fn options() -> NewTaskOptions {
         config: Config::legacy(),
         assembler: "Claude Code".into(),
         machines: Vec::new(),
+        cannot: Vec::new(),
     }
 }
 

@@ -322,6 +322,9 @@ fn paired_host(root: &Path, claude: &str, max: u32) -> (glint_link::Host, String
     config.port = 0;
     config.announce = false;
     config.session_log = dir.join("sessions");
+    config.glint = env!("CARGO_BIN_EXE_Glint").into();
+    // How busy the machine that runs the tests is must not decide where a task goes.
+    config.sensor = std::sync::Arc::new(|| (glint_platform::load::Load::default(), None));
     let host = glint_link::Host::start(config).expect("the host starts");
     let (code, _) = host.new_code().expect("a code");
     let found = glint_link::find::Found {
@@ -554,4 +557,468 @@ fn each_round_has_its_own_session(cx: &mut TestAppContext) {
     );
     fakes.go("001-rev", 3);
     host.stop();
+}
+
+// ----- a `task.json` task: its folder stays here, the agent there works with a copy -----
+
+/// A project whose `task.json` task `001-new` goes to the paired PC.
+struct Sent {
+    root: PathBuf,
+    fakes: Fakes,
+    host: glint_link::Host,
+    /// The PC's entry of `glint.machines`.
+    entry: String,
+    /// The task's folder here.
+    task: PathBuf,
+}
+
+const NEW: &str = "001-new";
+
+impl Sent {
+    fn new(name: &str, front: &str) -> Sent {
+        let root = project(name);
+        let fakes = Fakes::new(&root);
+        let (host, entry) = paired_host(&root, &fakes.program(), 2);
+        let task = super::work_runner::json_task(&root, NEW, 1, front);
+        Sent {
+            root,
+            fakes,
+            host,
+            entry,
+            task,
+        }
+    }
+
+    /// The project's window, with `runOn` and `more` in the settings.
+    fn open(
+        &self,
+        cx: &mut TestAppContext,
+        run_on: &str,
+        more: &str,
+    ) -> (AnyWindowHandle, Entity<Workspace>) {
+        let machines = [self.entry.clone()];
+        setup(
+            cx,
+            &settings(&self.fakes, Path::new(""), &machines, run_on, more),
+        );
+        window(cx, &self.root)
+    }
+
+    fn document(&self) -> serde_json::Value {
+        glint_tasks::json::read(&self.task).expect("task.json")
+    }
+
+    /// The task's events of `kind`.
+    fn events(&self, kind: &str) -> Vec<serde_json::Value> {
+        let document = self.document();
+        let events = document["activity"]["events"].as_array().expect("events");
+        let of_kind = events.iter().filter(|event| event["kind"] == kind);
+        of_kind.cloned().collect()
+    }
+
+    fn clone_there(&self) -> PathBuf {
+        pc_folder(&self.root).join(self.root.file_name().expect("the project's name"))
+    }
+
+    fn worktree_there(&self) -> PathBuf {
+        worktree_in(&pc_folder(&self.root), &self.root, NEW)
+    }
+
+    /// The agent's copy of the task's folder there.
+    fn copy(&self) -> PathBuf {
+        self.clone_there().join(".glint/guest-tasks").join(NEW)
+    }
+}
+
+/// `commands` of `Glint task`, as an agent runs them one after another.
+fn glint_task(commands: &[&str]) -> String {
+    let lines: Vec<String> = commands
+        .iter()
+        .map(|command| format!("\"$GLINT\" task {command}"))
+        .collect();
+    lines.join(" && ")
+}
+
+fn chat_count(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> bool {
+    cx.update(|cx| ws.read(cx).runner_chats(1).is_some())
+}
+
+/// A new task goes to the PC by its Where and through all its roles there: the planner's spec and
+/// the plan come here, the approved plan is built there, the reviewer there passes it, and the
+/// merge here leaves nothing there. The agents work with the PC's own Glint and the copy there, and
+/// no commit holds a file of the task.
+#[gpui_kit::test]
+fn a_new_task_runs_on_the_pc(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-there", "stage: plan\nmachine: pc");
+    let there = glint_task(&["step add 'Say hello'", "ready"]);
+    let plan = format!("echo 'Say hello.' > \"$GLINT_TASK/spec.md\" && {there}");
+    sent.fakes.chat(NEW, 1, false, Some(plan));
+    let build = format!(
+        "echo hello > hello.txt && git add hello.txt && git commit -q -m Hello && {}",
+        glint_task(&["step 1 done", "status review"])
+    );
+    sent.fakes.chat(NEW, 2, false, Some(build));
+    let review = glint_task(&["finding fixed 'It said nothing'", "reviewed"]);
+    sent.fakes.chat(NEW, 3, false, Some(review));
+    let (_window, ws) = sent.open(cx, r#"["local"]"#, r#", "glint.work.reviewer": true"#);
+
+    until(cx, "the plan ready here", |cx| {
+        cx.update(|cx| {
+            let entry = ws.read(cx).work_snapshot().task(1);
+            entry.is_some_and(|entry| entry.task.file.fields.ready)
+        })
+    });
+    assert_eq!(on_machine(cx, &ws, 1).as_deref(), Some("pc"));
+    assert_eq!(chat_machine(cx, &ws, 1).as_deref(), Some("Home PC"));
+    assert!(!local_worktree(&sent.root, NEW).exists());
+    let spec = std::fs::read_to_string(sent.task.join("spec.md")).expect("the spec here");
+    assert_eq!(spec, "Say hello.\n");
+    let prompt = sent.fakes.received(NEW, 1);
+    let copy = sent.copy().canonicalize().expect("the copy there");
+    assert!(prompt.contains(&copy.display().to_string()), "{prompt}");
+    let here = sent.task.display().to_string();
+    assert!(!prompt.contains(&here), "{prompt}");
+
+    emit(cx, &ws, WorkEvent::ApprovePlan(1));
+    until(cx, "reviewed there", |cx| {
+        cx.update(|cx| {
+            let entry = ws.read(cx).work_snapshot().task(1);
+            entry.is_some_and(|entry| entry.task.file.fields.reviewed)
+        })
+    });
+    let document = sent.document();
+    assert_eq!(document["steps"][0]["done"], true);
+    assert_eq!(document["review"][0]["text"], "It said nothing");
+    let prompt = sent.fakes.received(NEW, 3);
+    assert!(prompt.contains("origin/main...HEAD"), "{prompt}");
+
+    emit(cx, &ws, WorkEvent::MergeTask(1));
+    until(cx, "merged and done", |cx| {
+        super::work_runner::stage(cx, &ws, 1) == Some(glint_tasks::Stage::Done)
+            && on_machine(cx, &ws, 1).is_none()
+    });
+    let text = std::fs::read_to_string(sent.root.join("hello.txt")).expect("the work here");
+    assert_eq!(text, "hello\n");
+    let files = git(&sent.root, &["log", "--all", "--name-only", "--format="]);
+    assert!(!files.contains(".glint"), "{files}");
+    assert!(!files.contains(NEW), "{files}");
+    assert!(!sent.worktree_there().exists(), "the worktree there went");
+    assert!(!sent.copy().exists(), "the copy there went");
+    assert!(sent.document().get("away").is_none());
+    sent.host.stop();
+}
+
+/// Auto passes over a machine without Glint and a busy PC, and takes a new task to the PC once it
+/// has room. One whose Where names the machine without Glint waits and says why.
+#[gpui_kit::test]
+fn auto_takes_a_new_task_there(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-auto", "stage: in-progress");
+    let old = Pc::new(&sent.root).entry("old", "Old laptop", 2, &sent.fakes.program());
+    super::work_runner::json_task(&sent.root, "002-old", 2, "stage: plan\nmachine: old");
+    sent.fakes.chat(NEW, 1, true, None);
+    let machines = [old, sent.entry.clone()];
+    let text = settings(
+        &sent.fakes,
+        Path::new(""),
+        &machines,
+        r#"["old", "pc"]"#,
+        "",
+    );
+    setup(cx, &text);
+    let root = sent.root.clone();
+    let (_window, ws) = window(cx, &root);
+    let why = "Old laptop: no Glint there: connect it by code";
+    until(cx, "002 says why", |cx| {
+        note(cx, &ws, 2) == Some(RunNote::HereOnly(why.into()))
+    });
+    until(cx, "001 on the PC", |cx| {
+        on_machine(cx, &ws, 1).as_deref() == Some("pc") && chat_count(cx, &ws)
+    });
+    assert!(sent.worktree_there().is_dir());
+    assert!(!cx.update(|cx| ws.read(cx).runner_chats(2).is_some()));
+    sent.fakes.go(NEW, 1);
+    sent.host.stop();
+}
+
+/// What the agent did while Glint here was closed is here once, in its order and with its time, as
+/// it opens again: the task is in review and asks the owner once.
+#[gpui_kit::test]
+fn what_was_done_while_away_arrives_once(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-away", "stage: in-progress\nmachine: pc");
+    let done = glint_task(&["step add 'First'", "step add 'Second'", "status review"]);
+    sent.fakes.chat(NEW, 1, true, Some(done));
+    let (first, ws) = sent.open(cx, r#"["pc"]"#, "");
+    until(cx, "the agent there", |_| {
+        !sent.fakes.received(NEW, 1).is_empty()
+    });
+    forget_window(&ws);
+    drop(ws);
+    cx.update_window(first, |_, window, _| window.remove_window())
+        .expect("the window closes");
+    cx.run_until_parked();
+
+    sent.fakes.go(NEW, 1);
+    let journal = sent.copy().join("journal.jsonl");
+    let deadline = Instant::now() + HANG_GUARD;
+    while std::fs::read_to_string(&journal).map_or(0, |text| text.lines().count()) < 3 {
+        assert!(Instant::now() < deadline, "the commands there");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(sent.document()["stage"], "in-progress", "not here yet");
+
+    let (_window, ws) = window(cx, &sent.root);
+    until(cx, "in review here", |cx| {
+        super::work_runner::stage(cx, &ws, 1) == Some(glint_tasks::Stage::Review)
+    });
+    // Two more exchanges bring nothing again.
+    for _ in 0..70 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    settle(cx);
+    let document = sent.document();
+    let steps: Vec<_> = document["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .map(|step| step["text"].clone())
+        .collect();
+    assert_eq!(steps, ["First", "Second"]);
+    let moved = sent.events("stage");
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert_eq!(moved[0]["stage"], "review");
+    let asked = cx.update(|cx| {
+        let posted = glint_app::os_notifications::posted_task_notifications(cx);
+        let asked = posted
+            .iter()
+            .filter(|(number, said)| *number == 1 && said.starts_with("Ready for review"));
+        asked.count()
+    });
+    assert_eq!(asked, 1);
+    sent.host.stop();
+}
+
+/// What the owner changes here is in the agent's copy before the next message reaches it, not
+/// only at the next exchange by the clock.
+#[gpui_kit::test]
+fn an_edit_here_reaches_the_agent_first(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-edit", "stage: in-progress\nmachine: pc");
+    std::fs::write(sent.task.join("spec.md"), "Say hello.\n").expect("the spec");
+    let reads = "\"$GLINT\" task show > shown.txt && cat \"$GLINT_TASK/spec.md\" >> shown.txt";
+    let turns = [None, Some(reads.to_owned())];
+    sent.fakes.turns(NEW, 1, &turns);
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    turn_ended(cx, &ws, &sent.fakes, 1, NEW);
+    settle(cx);
+
+    std::fs::write(sent.task.join("spec.md"), "Say goodbye.\n").expect("the spec");
+    glint_tasks::json::update(&sent.task, |document| {
+        document["steps"] = serde_json::json!([{"text": "Wave", "done": false}]);
+        Ok(())
+    })
+    .expect("a step");
+    let view = cx
+        .update(|cx| ws.read(cx).runner_chats(1))
+        .expect("the chat")
+        .0;
+    cx.update(|cx| view.update(cx, |view, cx| view.send_text("Go on.", cx)));
+    let shown = sent.worktree_there().join("shown.txt");
+    // Before the clock brings an exchange.
+    super::work_runner::until_within(cx, "the second turn", Duration::from_secs(20), |_| {
+        std::fs::read_to_string(&shown).is_ok_and(|text| text.contains("Say"))
+    });
+    let text = std::fs::read_to_string(&shown).expect("what the agent read");
+    assert!(text.contains("Wave"), "{text}");
+    assert!(text.ends_with("Say goodbye.\n"), "{text}");
+    sent.host.stop();
+}
+
+/// Move to the PC and back: the state, the documents and work that is not committed go along each
+/// way, and nothing stays there.
+#[gpui_kit::test]
+fn a_new_task_moves_there_and_back(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-move", "stage: in-progress\nmachine: local");
+    std::fs::write(sent.task.join("spec.md"), "Say hello.\n").expect("the spec");
+    sent.fakes
+        .chat(NEW, 1, false, Some("echo half > work.txt".into()));
+    let there = format!(
+        "echo more >> work.txt && echo 'And wave.' >> \"$GLINT_TASK/spec.md\" && {}",
+        glint_task(&["step add 'Wave'"])
+    );
+    sent.fakes.chat(NEW, 2, false, Some(there));
+    sent.fakes.chat(NEW, 3, false, None);
+    let (_window, ws) = sent.open(cx, r#"["local"]"#, "");
+    turn_ended(cx, &ws, &sent.fakes, 1, NEW);
+    let checkout = local_worktree(&sent.root, NEW);
+    let may_move = |cx: &mut TestAppContext| {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.move_refused(1, cx)))
+            .is_none()
+    };
+    until(cx, "it may move", may_move);
+
+    emit(cx, &ws, WorkEvent::MoveTask(1, "pc".into()));
+    until(cx, "its chat on the PC", |cx| {
+        on_machine(cx, &ws, 1).as_deref() == Some("pc")
+            && chat_machine(cx, &ws, 1).as_deref() == Some("Home PC")
+    });
+    turn_ended(cx, &ws, &sent.fakes, 1, NEW);
+    until(cx, "the turn there", |_| {
+        !sent.fakes.received(NEW, 2).is_empty()
+    });
+    assert!(!checkout.exists(), "the worktree here went");
+    let work = sent.worktree_there().join("work.txt");
+    until(cx, "the work there", |_| {
+        std::fs::read_to_string(&work).is_ok_and(|text| text == "half\nmore\n")
+    });
+    until(cx, "it may move back", may_move);
+
+    emit(cx, &ws, WorkEvent::MoveTask(1, "local".into()));
+    until(cx, "here again", |cx| {
+        on_machine(cx, &ws, 1).is_none()
+            && !cx.update(|cx| ws.read(cx).task_moving(1))
+            && !sent.fakes.received(NEW, 3).is_empty()
+    });
+    let work = std::fs::read_to_string(checkout.join("work.txt")).expect("the work here");
+    assert_eq!(work, "half\nmore\n");
+    let spec = std::fs::read_to_string(sent.task.join("spec.md")).expect("the spec");
+    assert_eq!(spec, "Say hello.\nAnd wave.\n");
+    let document = sent.document();
+    assert_eq!(document["steps"][0]["text"], "Wave");
+    assert_eq!(document["stage"], "in-progress");
+    assert!(document.get("away").is_none());
+    assert!(!sent.copy().exists(), "the copy there went");
+    assert!(!sent.worktree_there().exists(), "the worktree there went");
+    assert_eq!(chat_machine(cx, &ws, 1), None);
+    sent.host.stop();
+}
+
+/// A spec the planner there linked in the project's `docs/` opens here while the task is there,
+/// though the file is only on the branch there.
+#[gpui_kit::test]
+fn the_spec_there_opens_here(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-spec", "stage: plan\nmachine: pc");
+    let plan = format!(
+        "mkdir -p docs && echo 'Say hello.' > docs/hello.md && {}",
+        glint_task(&["spec docs/hello.md"])
+    );
+    sent.fakes.chat(NEW, 1, false, Some(plan));
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    let spec = |cx: &mut TestAppContext| {
+        cx.update(|cx| ws.read(cx).work_snapshot().task(1).and_then(|e| e.spec()))
+    };
+    until(cx, "the spec here", |cx| spec(cx).is_some());
+    let path = spec(cx).expect("the spec");
+    let text = std::fs::read_to_string(&path).expect("the spec's text");
+    assert_eq!(text, "Say hello.\n");
+    assert!(!sent.root.join("docs/hello.md").exists());
+    sent.host.stop();
+}
+
+/// Activity says what the agent there does not have: the commits here that are not pushed. While
+/// the PC does not answer the task shows as it was, and as of when.
+#[gpui_kit::test]
+fn says_what_it_started_from(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-from", "stage: in-progress\nmachine: pc");
+    for n in 1..=3 {
+        std::fs::write(sent.root.join("README.md"), format!("{n}\n")).expect("an edit");
+        git(&sent.root, &["commit", "-qam", "Not pushed"]);
+    }
+    sent.fakes.chat(NEW, 1, true, None);
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    until(cx, "the agent there", |_| {
+        !sent.fakes.received(NEW, 1).is_empty()
+    });
+    let started = sent.events("started-from");
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(started[0]["base"], "origin/main");
+    assert_eq!(started[0]["commits"], 3);
+
+    sent.host.stop();
+    until(cx, "no answer", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        matches!(
+            note(cx, &ws, 1),
+            Some(RunNote::NoAnswer { machine, as_of: Some(_) }) if machine == "Home PC"
+        )
+    });
+    let (meta, stage) = cx.update(|cx| {
+        let snapshot = ws.read(cx).work_snapshot();
+        let entry = snapshot.task(1).expect("the task");
+        let meta = glint_work_ui::turn::meta(entry, &[], snapshot, glint_l10n::Locale::En);
+        (meta.join(" · "), entry.stage())
+    });
+    assert_eq!(stage, glint_tasks::Stage::InProgress);
+    let line = "Home PC does not answer · as of ";
+    assert!(meta.contains(line), "{meta}");
+}
+
+/// A worktree setup that fails there opens the fixer there, with the task's copy: its `retry` comes
+/// here, the take goes on from where it stopped, and the builder starts.
+#[gpui_kit::test]
+fn a_fixer_there_asks_for_the_retry(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-fix", "stage: in-progress\nmachine: pc");
+    let fix = format!("touch ../fixed && {}", glint_task(&["retry"]));
+    sent.fakes.chat(NEW, 1, false, Some(fix));
+    sent.fakes.chat(NEW, 2, true, None);
+    let more = r#", "glint.agent.worktreeSetup": ["test -f ../fixed"]"#;
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, more);
+    until(cx, "the builder there", |cx| {
+        !sent.fakes.received(NEW, 2).is_empty() && chat_count(cx, &ws)
+    });
+    let prompt = sent.fakes.received(NEW, 1);
+    assert!(prompt.contains("task retry"), "{prompt}");
+    assert_eq!(sent.events("failed").len(), 1);
+    assert_eq!(sent.events("retry").len(), 1);
+    assert_eq!(sent.events("started-from").len(), 0, "nothing was unpushed");
+    assert!(sent.document()["run"]["failed"].is_null());
+    assert_eq!(on_machine(cx, &ws, 1).as_deref(), Some("pc"));
+    sent.host.stop();
+}
+
+/// A task deleted here takes its worktree and its copy there with it. Work that is not committed
+/// there stays, and a notice names its folder. A folder that only got another name keeps its task
+/// there.
+#[gpui_kit::test]
+fn a_deleted_task_leaves_the_pc(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-deleted", "stage: in-progress\nmachine: pc");
+    let kept =
+        super::work_runner::json_task(&sent.root, "002-kept", 2, "stage: in-progress\nmachine: pc");
+    sent.fakes.chat(NEW, 1, false, None);
+    sent.fakes
+        .chat("002-kept", 1, false, Some("echo mine > mine.txt".into()));
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    turn_ended(cx, &ws, &sent.fakes, 1, NEW);
+    turn_ended(cx, &ws, &sent.fakes, 2, "002-kept");
+
+    let renamed = sent.root.join("tasks/001-renamed");
+    std::fs::rename(&sent.task, &renamed).expect("another name");
+    let tick = |cx: &mut TestAppContext| cx.executor().advance_clock(Duration::from_secs(1));
+    until(cx, "the renamed task there still", |cx| {
+        tick(cx);
+        cx.update(|cx| {
+            let entry = ws.read(cx).work_snapshot().task(1);
+            entry.is_some_and(|entry| {
+                entry.task.name == "001-renamed" && entry.machine() == Some("pc")
+            })
+        })
+    });
+    assert!(sent.copy().is_dir());
+
+    std::fs::remove_dir_all(&renamed).expect("deleted");
+    std::fs::remove_dir_all(&kept).expect("deleted");
+    let left = worktree_in(&pc_folder(&sent.root), &sent.root, "002-kept");
+    until(cx, "the notice", |cx| {
+        tick(cx);
+        !sent.worktree_there().exists()
+            && cx.update(|cx| {
+                let workspace = ws.read(cx);
+                let said = workspace.notifications().entries();
+                said.iter()
+                    .any(|entry| format!("{entry:?}").contains(&left.display().to_string()))
+            })
+    });
+    assert!(!sent.copy().exists());
+    assert!(left.join("mine.txt").is_file(), "the work there stayed");
+    sent.host.stop();
 }
