@@ -1,12 +1,13 @@
 //! The tools side by side, for one look at what they share: the top with its search, the rows and
 //! the headings. Each is a scene of its tool, also in Russian, at 240 px and in an imported theme.
 
+use glint_agent_ui::agent::pins::{self, Part};
 use glint_base::tools::Dock;
-use glint_tabs::items::tools::ProblemsItem;
+use glint_tabs::items::tools::{ProblemsItem, SearchItem};
 
 use super::popups::imported_theme;
 use crate::demo::demo_diagnostics;
-use crate::scene::{Scene, step};
+use crate::scene::{Scene, Step, step};
 
 /// The scene, the one it repeats, and the panel its tool stands in.
 const PANELS: &[(&str, &str, Dock)] = &[
@@ -76,5 +77,44 @@ pub(crate) fn scenes(scenes: &[Scene]) -> Vec<Scene> {
         imported.steps.push(step(|_, _, _| {}));
         panels.push(imported);
     }
+    panels.extend(states(scenes));
     panels
+}
+
+/// What the panels above do not show: Search with nothing typed, and with Replace open, and a
+/// folded part of Chats.
+fn states(scenes: &[Scene]) -> Vec<Scene> {
+    let with = |name: &'static str, base: &str, last: Step| {
+        let base = scenes.iter().find(|scene| scene.name == base)?;
+        let mut state = Scene {
+            name,
+            ..base.clone()
+        };
+        state.steps.push(last);
+        state.steps.push(step(|_, _, _| {}));
+        Some(state)
+    };
+    let search = |query: Option<&'static str>| {
+        step(move |ws, window, cx| {
+            for item in ws.items_of::<SearchItem>(cx) {
+                let tool = item.read(cx).tool().clone();
+                tool.update(cx, |tool, cx| match query {
+                    Some(query) => tool.set_query(query, window, cx),
+                    None => tool.set_replacement("cursor", window, cx),
+                });
+            }
+        })
+    };
+    [
+        with("panels-search-empty", "search-tool", search(Some(""))),
+        with("panels-search-replace", "search-tool", search(None)),
+        with(
+            "panels-chats-folded",
+            "one-window-chats-pinned",
+            step(|_, _, cx| pins::set_folded(Part::Pinned, true, cx)),
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }

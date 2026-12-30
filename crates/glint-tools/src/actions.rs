@@ -1006,14 +1006,11 @@ impl ActionsTool {
     // ----- drawing -----
 
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = glint_theme::theme(cx).clone();
         let repo = self.model.repo.clone();
         // The tab says the tool's name. Without a repository there is nothing else to say.
         let header = ToolHeader::top("actions-header");
         let mut header = match &repo {
-            Some(repo) => header
-                .child(icon(IconName::GitBranch, px(14.), t.text.muted))
-                .title(repo.to_string()),
+            Some(repo) => header.title(repo.to_string()),
             None => header.title(TITLE),
         };
         // Refresh asks GitHub: only signed in is there anything to ask.

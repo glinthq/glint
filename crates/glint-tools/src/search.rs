@@ -946,7 +946,12 @@ impl SearchTool {
 
     fn render_status(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
-        let text = self.status_text();
+        // With nothing asked there is nothing to say, and Replace and the filters open all the same.
+        let text = if self.query_input.read(cx).value().is_empty() {
+            String::new()
+        } else {
+            self.status_text()
+        };
         div()
             .flex()
             .flex_none()
@@ -1364,7 +1369,7 @@ impl Render for SearchTool {
                     })),
                 )
             })
-            .when(!query_empty, |this| this.child(self.render_status(cx)))
+            .child(self.render_status(cx))
             .child(div().flex_1().min_h_0().child(body))
             .children(confirm)
             .into_any_element()

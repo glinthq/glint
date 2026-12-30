@@ -3429,15 +3429,13 @@ impl ExtensionsPicker {
                             (Some(server), _) => {
                                 crate::connector_words::how_server_works(server, locale)
                             }
-                            (None, RowState::Install { .. } | RowState::Listed { .. }) => {
-                                row.state.note()
-                            }
+                            (None, RowState::Install { .. }) => row.state.note(),
                             (None, _) => String::new(),
                         },
                     ],
                     state: match &row.state {
                         // Install says it: at the row's end.
-                        RowState::Install { .. } | RowState::Listed { .. } => None,
+                        RowState::Install { .. } => None,
                         state => status(state.note(), color),
                     },
                     marked: false,
@@ -3495,8 +3493,14 @@ impl ExtensionsPicker {
             name
         };
         let buttons = self.row_buttons(ix, look, cx);
-        // A narrow row has no room for its state between the name and the button: it leads the
-        // second line, where it is whole and the description is cut.
+        // A state with no room between the name and the button leads the second line, where it is
+        // whole and the description is cut: so does a sentence that says why it cannot run.
+        let room = match (look.narrow, look.tight) {
+            (true, _) => 0,
+            (false, true) => 14,
+            (false, false) => 28,
+        };
+        let long = |state: &str| state.chars().count() > room;
         let asks_for_more = look.tight
             && matches!(
                 self.store_at(ix).map(|store| &store.state),
@@ -3507,25 +3511,39 @@ impl ExtensionsPicker {
             );
         let marked = line.marked;
         let (about, more) = line.about();
+        let leads = line.state.as_ref().is_some_and(|(state, _)| long(state));
         let state = line.state.map(|(state, color)| {
             div()
-                .when(marked, |this| {
-                    this.debug_selector(move || format!("extensions-row-{ix}-installed"))
+                .debug_selector(move || {
+                    let what = if marked { "installed" } else { "state" };
+                    format!("extensions-row-{ix}-{what}")
                 })
                 .text_size(t.font.ui_size_sm)
                 .text_color(color)
                 .child(state)
         });
-        let (beside, leading) = if asks_for_more {
+        let mut leading = Vec::new();
+        if asks_for_more {
             let asks = div()
                 .debug_selector(move || format!("extensions-row-{ix}-asks-more"))
                 .text_color(t.status.warning)
                 .child(tr!(locale, "asks for more"));
-            (None, Some(asks))
-        } else if look.narrow {
-            (None, state)
+            leading.push(asks);
+        }
+        let beside = if leads {
+            if asks_for_more {
+                leading.push(div().child("·"));
+            }
+            leading.extend(state);
+            None
         } else {
-            (state, None)
+            state
+        };
+        // Told apart from the words after them as the parts of those are.
+        let about = if leading.is_empty() || about.is_empty() {
+            about
+        } else {
+            format!("· {about}")
         };
         let tip: SharedString = more.into();
         let tipped = |part: Stateful<Div>| {
@@ -3538,7 +3556,11 @@ impl ExtensionsPicker {
             .flex()
             .min_w_0()
             .gap(px(6.))
-            .children(leading.map(|state| state.flex_none().max_w_full().truncate()))
+            .children(
+                leading
+                    .into_iter()
+                    .map(|state| state.flex_none().max_w_full().truncate()),
+            )
             .child(tipped(
                 div()
                     .id(("extensions-row-about", ix))
@@ -3553,7 +3575,8 @@ impl ExtensionsPicker {
                 .id(("extensions-row-name", ix))
                 .debug_selector(move || format!("extensions-row-name-{ix}"))
                 .flex_1()
-                .min_w_0()
+                // The name gives way last.
+                .min_w(px(60.))
                 .truncate()
                 .child(name),
         );

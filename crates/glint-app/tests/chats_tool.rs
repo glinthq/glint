@@ -240,6 +240,12 @@ fn the_list_finds_chats_by_their_text(cx: &mut TestAppContext) {
         above = drawn.bottom();
     }
     assert!(app.draws("agents-row-snippet-1"));
+    // Its heading folds those found by their text, and them alone.
+    let heading = "section-label-Found in conversations";
+    app.click_drawn(heading);
+    app.shows(Found::new(&["Fix the parser"], &[], &[]), App::finds);
+    app.click_drawn(heading);
+    app.shows(Found::new(&["Fix the parser"], &says, &[]), App::finds);
 
     let says = [by_text(blink[0], &here, "It «blinks» twice a second.")];
     for (on, says) in [(false, &[][..]), (true, &says[..])] {

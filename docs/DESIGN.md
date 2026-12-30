@@ -321,8 +321,10 @@ the keyboard in its field; pressed again it hides nothing, as ⇧⌘E.
   "asks for more") and at the right the button that acts (Install, "Update to 1.1.0", Stop, Install
   Guide, Show Glint's Extension) and a gear with the rest (Choose Theme, Uninstall, Disable or
   Enable…); under them what one chooses by (stars and installs, a publisher), then the description.
-  Who made it, its version and what it gives are in the words' tooltip and on its page. Under 280 px
-  the state leads the second line ("asks for more" under 380), and the button stays whole.
+  Who made it, its version and what it gives are in the words' tooltip and on its page. A state with no
+  room beside the name leads the second line: a sentence at any width, "asks for more" and
+  "Disabled in this project" under 380 px, each under 280. The name keeps 60 px and the button stays
+  whole.
 - **`@` filters:** `@installed`, `@enabled`, `@disabled` (only Glint's extensions can be turned
   off), `@updates` / `@outdated` (only store extensions are checked), `@popular`, `@store` (Glint's
   store), `@mcp` (connectors: extensions that give MCP servers, in Installed and Glint Store),
@@ -977,7 +979,8 @@ the tools is built from shared pieces that carry no sizes of their own:
   2px higher than a header (38px in Nova), over a line from side to side, 14px on the left. It has no
   title, as the tab says the name. The tool's search stands on that line with its icon actions after
   it, a loupe and a field with no box (the owner: "I like the underline search"; an exception to
-  shadcn's field, as ⌘P's is). With text in it a × empties it, and so does Esc. The board's own row
+  shadcn's field, as ⌘P's is). With text in it a × empties it, and so does
+  Esc, except in Search, where Esc stops a running search and keeps the query as before. The board's own row
   of fields is `glint_ui::filter_row()`.
 - **A row of a tool's list** (Work, Chats, Extensions) is `glint_ui::ToolRow`: one line of 28px or two
   of 46px, never three; a mark in a square of 18px, 8px before the words, so the words of every row
@@ -2662,8 +2665,8 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
 - **Search by what chats say**: Chats' list finds a chat by its title (every word) or by a place
   where its conversation says the query as typed, as the find bar finds it; a one-character query
   finds by titles only. Chats found only by their text follow the rest, newest first, under "Found
-  in conversations"; such a row has one more line, faint, the words around the first place with the
-  query in the text's color, cut with "…" (64px rows): the words before the query take at most a
+  in conversations"; the second line of such a row has, after its project, faint, the words around the first place with the
+  query in the text's color, cut with "…": the words before the query take at most a
   third of the line and give way first, cut at their start, so the query shows in the narrowest
   list; the words after it are cut at their end. Opening one opens the chat with its find bar on the
   query and the first match current, "1 of N". While a newer query is searched, the rows found for
@@ -2812,7 +2815,7 @@ with a count, on a darkened amber, of the chats that need the person in any proj
 zero), its tooltip "Chats" with the key.
 
 **The list.** A search field over the list (titles, and what chats say: chats found by their text
-under "Found in conversations", 64px rows). The open chats of every window and the known projects'
+under "Found in conversations"). The open chats of every window and the known projects'
 past chats are one list, with no days in it (the owner, 2026-12-29: as in Claude). The known
 projects are the open windows' folders, the recent folders and the open chats' folders; a recent
 folder that no longer exists is left out. A row is 46px: the agent's mark, the title, at the right
