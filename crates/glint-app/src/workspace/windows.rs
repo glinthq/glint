@@ -12,12 +12,12 @@ use gpui_kit::{
     Task, WeakEntity, Window, WindowBounds, WindowOptions, px, size,
 };
 
-use super::work_asks::WorkRunner as _;
 use super::{Workspace, WorkspaceOptions};
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
 use glint_base::windows::{self, OpenWindow, ProjectWindow};
 use glint_tabs::items::tools::AgentItem;
+use glint_work::host::work_asks::WorkRunner as _;
 
 /// A workspace as the features know it. A type of its own: the traits are the lower crates', and a crate
 /// may implement them only for its own types.

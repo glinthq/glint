@@ -27,8 +27,8 @@ use gpui_kit::{
 };
 
 use crate::attention::News;
-use crate::task_news::TaskNews;
 use glint_base::windows::{ProjectWindow, on_screen};
+use glint_work::task_news::TaskNews;
 
 /// The identity notifications are posted under (Windows' AppUserModelID; the name Linux
 /// shows).
@@ -158,7 +158,7 @@ fn look(cx: &mut App) {
     }
     // A round of a loop that ended is no news: the loop says when it is done.
     news.retain(|(chat, news)| {
-        *news == News::NeedsYou || !crate::loops::quiet(chat.entity_id(), cx)
+        *news == News::NeedsYou || !glint_work::loops::quiet(chat.entity_id(), cx)
     });
     // The sound comes with the notification, and the badge counts the chats that wait now.
     crate::attention::heard(&news, cx);

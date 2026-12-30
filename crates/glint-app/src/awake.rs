@@ -135,7 +135,7 @@ fn replace(holder: Box<dyn Hold>, cx: &mut App) {
 /// Whether a chat of the app works now: runs a turn and waits for nothing of the person's.
 fn working(cx: &App) -> bool {
     // Between a loop's rounds and while its check runs no chat works, and the work goes on.
-    if crate::loops::busy(cx) {
+    if glint_work::loops::busy(cx) {
         return true;
     }
     let Some(chats) = chats_list::chats_read(cx) else {

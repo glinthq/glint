@@ -20,10 +20,10 @@ use gpui_kit::{
 
 use super::markdown_preview::Placement;
 use super::split::{Axis, Direction, Member};
-use super::work_asks::{
+use crate::layout::{self, GAP, SPLIT_MIN};
+use glint_work::host::work_asks::{
     WorkPickers as _, WorkRunner as _, WorkSending as _, WorkTasks as _, WorkYouTrack as _,
 };
-use crate::layout::{self, GAP, SPLIT_MIN};
 
 use super::integration::EditCommand;
 use super::{IslandRef, Overlay, Workspace};

@@ -1,8 +1,8 @@
 //! The Work tool and the task panel, and the board, behind the shell's [`TabItem`] seam.
 //!
 //! The adapters hold the glint-tools views and turn what the person asks for into
-//! [`Request::Work`]; the workspace feeds them the project's tasks and chats
-//! (`workspace::work`), as it feeds Structure the outline.
+//! [`Request::Work`]; the window's Work feeds them the project's tasks
+//! and chats (`glint-work`), as the workspace feeds Structure the outline.
 
 use glint_work_ui::{BoardView, TaskPanel, WorkEvent, WorkList};
 use gpui_kit::{

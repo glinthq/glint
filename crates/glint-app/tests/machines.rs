@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use glint_app::workspace::Workspace;
-use glint_app::workspace::work_asks::*;
 use glint_pickers::machines::{self, Refusal};
 use glint_platform::Platform;
 use glint_settings::settings::MachineSettings;
@@ -23,6 +22,7 @@ use glint_settings::settings::worktree_setup::WorktreeCommands;
 use glint_tasks::Stage;
 use glint_tasks::fix::Step;
 use glint_tasks::runner::Wait;
+use glint_work::host::work_asks::*;
 use glint_work_ui::{RunNote, WorkEvent};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Entity, TestAppContext};

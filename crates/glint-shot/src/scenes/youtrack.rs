@@ -1,6 +1,6 @@
 //! YouTrack's issues in Work.
 
-use glint_app::workspace::work_asks::*;
+use glint_work::host::work_asks::*;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -122,8 +122,8 @@ fn youtrack_scenes() -> Vec<Scene> {
 
 fn youtrack_steps(shot: YouTrackShot) -> Vec<Step> {
     use glint_agent::mcp::oauth::{MemoryStore, Store as _};
-    use glint_app::youtrack::{Connection, token_item, use_store};
     use glint_tabs::items::work::BoardItem;
+    use glint_work::youtrack::{Connection, token_item, use_store};
     let settle = || step(|_, _, _| std::thread::sleep(Duration::from_millis(400)));
     let take_two = |root: &Path, cx: &mut App| {
         let server = youtrack_server();
@@ -131,7 +131,7 @@ fn youtrack_steps(shot: YouTrackShot) -> Vec<Step> {
         let connection = Connection::to(address, cx);
         let config = glint_tasks::Config::new("tasks", &[]);
         for (entity, stage) in [("2-1", "in-progress"), ("2-3", "inbox")] {
-            let taken = glint_app::youtrack::take(&connection, root, &config, entity).ok()?;
+            let taken = glint_work::youtrack::take(&connection, root, &config, entity).ok()?;
             let glint_tasks::issue::Taken::Made(_, folder) = taken else {
                 continue;
             };

@@ -33,9 +33,9 @@ use super::work_asks::*;
 use glint_base::notifications::Notification;
 
 /// The Undo of a removed worktree's notification; its argument is the Work host and the task.
-pub(super) const UNDO_COMMAND: &str = "glint.work.undoRemoveWorktree";
+pub const UNDO_COMMAND: &str = "glint.work.undoRemoveWorktree";
 /// The summary's Show Kept; its argument is the Work host.
-pub(super) const SHOW_KEPT_COMMAND: &str = "glint.work.showKeptWorktrees";
+pub const SHOW_KEPT_COMMAND: &str = "glint.work.showKeptWorktrees";
 /// How many kept tasks the summary names; Show Kept lists them all.
 const NAMED_KEPT: usize = 3;
 

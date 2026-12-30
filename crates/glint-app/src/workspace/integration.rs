@@ -15,8 +15,8 @@ use glint_project::ProjectEvent;
 use glint_tools::settings_view::SettingsPaths;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, PromptLevel, Task, Window};
 
-use super::work_asks::{WorkCleanup as _, WorkTasks as _};
 use super::{Workspace, pane};
+use glint_work::host::work_asks::{WorkCleanup as _, WorkTasks as _};
 
 /// A side panel narrower than this is widened to [`AGENT_WIDTH`] when the agent
 /// chat opens in it.
@@ -1551,10 +1551,8 @@ impl Workspace {
             super::extension_code::ANSWER_COMMAND => self.answer_extension(argument, cx),
             super::clone::CANCEL_CLONE_COMMAND => self.cancel_clone(argument, cx),
             // A removed worktree's Undo, and the list of those that stayed.
-            super::work_cleanup::UNDO_COMMAND => self.undo_worktree_removal(argument, cx),
-            super::work_cleanup::SHOW_KEPT_COMMAND => {
-                self.show_kept_worktrees(argument, window, cx)
-            }
+            glint_work::host::UNDO_COMMAND => self.undo_worktree_removal(argument, cx),
+            glint_work::host::SHOW_KEPT_COMMAND => self.show_kept_worktrees(argument, window, cx),
             // A connector's notification: its server in MCP Servers, or its token.
             "glint.mcp.showServers" if argument.is_some() => {
                 self.show_mcp_server(argument.unwrap_or_default(), window, cx)

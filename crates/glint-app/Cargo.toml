@@ -15,7 +15,7 @@ workspace = true
 [features]
 # GPUI's test platform and headless rendering, for tests, examples and glint-shot only: the shipped
 # app builds without it. The crate lists itself under [dev-dependencies] with it.
-test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-base/test-support", "glint-extensions-ui/test-support", "glint-pickers/test-support", "glint-tabs/test-support", "glint-project-host/test-support", "glint-editor/test-support", "glint-terminal/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-git-ui/test-support", "glint-tools/test-support", "glint-ui/test-support", "glint-work-ui/test-support"]
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-base/test-support", "glint-extensions-ui/test-support", "glint-pickers/test-support", "glint-tabs/test-support", "glint-project-host/test-support", "glint-editor/test-support", "glint-terminal/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-git-ui/test-support", "glint-tools/test-support", "glint-ui/test-support", "glint-work/test-support", "glint-work-ui/test-support"]
 
 [lib]
 name = "glint_app"
@@ -42,13 +42,13 @@ glint-editor.workspace = true
 glint-tools.workspace = true
 glint-git-ui.workspace = true
 glint-agent-ui.workspace = true
+glint-work.workspace = true
 glint-work-ui.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 log.workspace = true
 env_logger.workspace = true
 dirs.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 image.workspace = true
@@ -62,7 +62,6 @@ glint-extension-host.workspace = true
 glint-lsp.workspace = true
 # GitHub Actions: the API client, the GitHub CLI's token, logs cut into steps.
 glint-github.workspace = true
-glint-youtrack.workspace = true
 # The project's tasks: the Work tool and the task panel.
 glint-tasks.workspace = true
 crossbeam-channel.workspace = true
@@ -120,6 +119,7 @@ glint-app = { path = ".", features = ["test-support"] }
 # `#[perf]`: speed measured apart from the tests.
 glint-perf-macros.workspace = true
 glint-update.workspace = true
+glint-youtrack.workspace = true
 
 # Every file in tests/ is a module of this one program.
 [[test]]

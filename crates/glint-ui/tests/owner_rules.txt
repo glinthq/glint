@@ -51,7 +51,7 @@ crates/glint-app/src/workspace/pane.rs | popup | 2 | an editor island and a tab 
 crates/glint-app/src/workspace/pane.rs | card | 1 | the editor island
 crates/glint-app/src/workspace/pane.rs | click | 1 | the empty end of the tab row: a double click gives the island the whole window
 crates/glint-app/src/workspace/store_reviews.rs | layer | 1 | the store's sign-in and review dialogs: Workspace::close_top_layer
-crates/glint-app/src/workspace/youtrack_form.rs | layer | 1 | the Connect YouTrack form: Workspace::close_top_layer
+crates/glint-work/src/host/youtrack_form.rs | layer | 1 | the Connect YouTrack form: Workspace::close_top_layer
 crates/glint-base/src/open_menu.rs | layer | 1 | the tab's, the editor's and the title bar's menus: the kit's menu has the keyboard and binds Esc; without it, Workspace::close_top_layer
 crates/glint-editor/src/editor/code_actions.rs | popup | 1 | at the caret: the kit's popups open from an element, not from a place in the text
 crates/glint-editor/src/editor/code_actions.rs | card | 1 | the same popup

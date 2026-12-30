@@ -82,16 +82,13 @@ pub mod http;
 pub mod keymap_bridge;
 pub mod layout;
 pub mod locale;
-pub mod loops;
 pub mod menus;
 mod notices;
 pub mod open_panel;
 pub mod os_notifications;
 pub mod perf_log;
-pub mod task_news;
 pub mod timing;
 pub mod workspace;
-pub mod youtrack;
 pub mod zoom;
 
 pub use app::{LaunchTarget, init, open_window, run};
