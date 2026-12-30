@@ -1,0 +1,36 @@
+// glint-extension.json — an example of an extension with code: a language server whose command
+// depends on a file in the project.
+{
+  "id": "server-hook",
+  "name": "Lua Server Hook",
+  "version": "0.1.0",
+  "publisher": "glint",
+  "description": "Starts lua-language-server with the project's .luarc.json when it has one.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.10.0",
+  "code": { "wasm": "extension.wasm", "api": "0.1" },
+  "permissions": {
+    // a program it may find and have Glint run
+    "programs": ["lua-language-server"],
+    // to look for the project's .luarc.json
+    "files": ["project"]
+  },
+  "contributes": {
+    "languageServers": [
+      {
+        "id": "lua",
+        "name": "Lua Language Server",
+        "languages": ["lua"],
+        "hooks": ["command", "workspaceConfiguration"]
+      }
+    ],
+    "configuration": {
+      "server-hook.diagnostics": {
+        "type": "boolean",
+        "default": true,
+        "description": "Whether the Lua language server reports problems."
+      }
+    }
+  }
+}

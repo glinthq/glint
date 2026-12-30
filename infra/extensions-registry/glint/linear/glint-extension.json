@@ -1,0 +1,35 @@
+// glint-extension.json — the Linear connector (spec 026)
+{
+  "id": "linear",
+  "name": "Linear",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Issues, projects and comments in Linear, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "issues",
+    "project management"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "linear",
+        "remote": {
+          "url": "https://mcp.linear.app/mcp"
+        },
+        "signIn": {
+          "oauth": true,
+          "token": {
+            "header": "Authorization",
+            "value": "Bearer {token}",
+            "label": "Linear API key",
+            "create": "https://linear.app/settings/account/security"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+# A comment.
+library(dplyr)
+
+area <- function(r, scale = 1.5) {
+  if (r > 0 && !is.null(r)) {
+    return(pi * r^2 * scale)
+  }
+  for (i in 1:3) print(paste("i =", i))
+  x <- c(TRUE, FALSE, NA)
+  NULL
+}
+
+df %>% filter(x > 10L)
+~~~ colors
+Comment             # A comment.
+Keyword             function
+Control             if  return  for
+Function            library  area  paste
+Parameter           scale
+Constant            NULL
+Number              1.5
+Boolean             TRUE
+String              "i ="
+Operator            <-  %>%
+PunctuationBracket  {
+~~~ outline
+Function area

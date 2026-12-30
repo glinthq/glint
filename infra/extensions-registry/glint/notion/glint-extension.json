@@ -1,0 +1,52 @@
+// glint-extension.json — the Notion connector (spec 026)
+{
+  "id": "notion",
+  "name": "Notion",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Pages, databases and comments in Notion, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "notes",
+    "docs",
+    "wiki"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "notion",
+        "remote": {
+          "url": "https://mcp.notion.com/mcp"
+        },
+        "signIn": {
+          "oauth": true
+        },
+        "tools": [
+          {
+            "name": "notion-search",
+            "description": "Searches your workspace."
+          },
+          {
+            "name": "notion-create-pages",
+            "description": "Creates pages."
+          },
+          {
+            "name": "notion-update-page",
+            "description": "Changes a page."
+          },
+          {
+            "name": "notion-query-data-sources",
+            "description": "Queries a database."
+          },
+          {
+            "name": "notion-create-comment",
+            "description": "Adds a comment."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Glint Nova Emerald — палитра команд</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mono{font-family:'JetBrains Mono',Menlo,monospace}
+.code{font-family:'JetBrains Mono',Menlo,monospace;font-size:13.5px;line-height:21px;color:#E5E5E5}
+.code > div{white-space:pre}
+.r{display:flex;height:21px}
+.ln{width:46px;padding-right:18px;text-align:right;color:#525252;flex:none;font-size:12.5px}
+.k{color:#5EE9B5}.f{color:#7DD3FC}.t{color:#C4B5FD}.s{color:#FDE68A}.n{color:#FDBA74}.c{color:#737373;font-style:italic}.p{color:#A3A3A3}.pr{color:#D4D4D4}.par{color:#FED7AA}.o{color:#A3A3A3}
+.item{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;font-size:13px;color:#A1A1A1;border-radius:8px;margin:0 8px}
+.term{font-family:'JetBrains Mono',Menlo,monospace;font-size:12.5px;line-height:19px;color:#E5E5E5}
+.term > div{white-space:pre}
+.ci{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:8px;font-size:13.5px;color:#FAFAFA}
+.hit{color:#00BC7D;font-weight:600}
+.sub{color:#737373;font-size:12.5px}
+.kbd{height:20px;min-width:20px;padding:0 5px;box-sizing:border-box;border-radius:5px;background:#262626;color:#A1A1A1;font-size:11.5px;display:inline-flex;align-items:center;justify-content:center}
+.grp{font-family:'JetBrains Mono',monospace;font-size:11.5px;font-weight:500;color:#A1A1A1;padding:8px 10px 4px}
+a{color:#00BC7D}a:hover{color:#5EE9B5}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#171717;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;font-family:'JetBrains Mono',Menlo,monospace;color:#FAFAFA;border:1px solid #262626;position:relative">
+  <div style="height:44px;flex:none;display:flex;align-items:center;padding:0 10px 0 18px;gap:14px">
+    <div style="display:flex;gap:8px" aria-hidden="true">
+      <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57;display:block"></span>
+      <span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E;display:block"></span>
+      <span style="width:12px;height:12px;border-radius:50%;background:#28C840;display:block"></span>
+    </div>
+    <span style="margin-left:12px;width:22px;height:22px;border-radius:6px;background:#00BC7D;display:block"></span>
+    <span class="mono" style="font-size:13px;font-weight:600">glint</span>
+  </div>
+  <div style="flex:1;display:flex;min-height:0">
+    <div style="width:256px;flex:none;display:flex;flex-direction:column">
+      <div class="mono" style="font-size:11.5px;font-weight:500;color:rgba(250,250,250,0.55);padding:0 16px;height:30px;display:flex;align-items:center">Проводник</div>
+      <div class="item" style="color:#D4D4D4">⌄ crates</div>
+      <div class="item" style="padding-left:24px;color:#D4D4D4">⌄ glint-editor</div>
+      <div class="item" style="padding-left:40px;color:#D4D4D4">⌄ src</div>
+      <div class="item" style="padding-left:62px;background:#262626;color:#FAFAFA;font-weight:500">element.rs</div>
+      <div class="item" style="padding-left:62px;color:#FBBF24">editor.rs</div>
+      <div class="item" style="padding-left:62px">lib.rs</div>
+      <div class="item" style="padding-left:24px">› glint-project</div>
+      <div class="item" style="padding-left:24px">› glint-syntax</div>
+      <div class="item" style="padding-left:24px">› glint-terminal</div>
+      <div class="item" style="padding-left:24px">› glint-text</div>
+    </div>
+    <div style="flex:1;min-width:0;margin:0 8px 0 0;display:flex;flex-direction:column;gap:8px">
+      <div style="flex:1;min-height:0;background:#0A0A0A;border:1px solid rgba(255,255,255,0.08);border-radius:14px;display:flex;flex-direction:column;overflow:hidden">
+        <div style="height:40px;flex:none;display:flex;align-items:stretch;padding:0 10px;border-bottom:1px solid rgba(255,255,255,0.08)">
+          <div style="display:flex;align-items:center;padding:0 12px;font-size:13px;font-weight:500;position:relative">element.rs<span style="position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:#00BC7D;border-radius:2px"></span></div>
+          <div style="display:flex;align-items:center;padding:0 12px;font-size:13px;color:#A1A1A1">editor.rs</div>
+        </div>
+        <div class="code" style="padding-top:8px">
+          <div class="r"><span class="ln">10</span><span><span class="k">impl</span> <span class="t">EditorElement</span> <span class="p">{</span></span></div>
+          <div class="r"><span class="ln">11</span><span>    <span class="k">pub fn</span> <span class="f">new</span><span class="p">(</span><span class="par">editor</span><span class="p">:</span> <span class="o">&amp;</span><span class="t">Entity</span><span class="p">&lt;</span><span class="t">Editor</span><span class="p">&gt;,</span> <span class="par">cx</span><span class="p">:</span> <span class="o">&amp;</span><span class="t">App</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="t">Self</span> <span class="p">{</span></span></div>
+          <div class="r"><span class="ln">12</span><span>        <span class="k">let</span> style <span class="o">=</span> <span class="t">EditorStyle</span><span class="p">::</span><span class="f">from_theme</span><span class="p">(</span>cx<span class="p">);</span></span></div>
+          <div class="r"><span class="ln">13</span><span>        <span class="t">Self</span> <span class="p">{</span> <span class="pr">editor</span><span class="p">:</span> editor<span class="p">.</span><span class="f">clone</span><span class="p">(),</span> style <span class="p">}</span></span></div>
+          <div class="r"><span class="ln">14</span><span>    <span class="p">}</span></span></div>
+          <div class="r"><span class="ln">15</span><span></span></div>
+          <div class="r"><span class="ln">16</span><span>    <span class="c">// shape only what the user can see</span></span></div>
+          <div class="r"><span class="ln">17</span><span>    <span class="k">fn</span> <span class="f">visible_rows</span><span class="p">(</span><span class="o">&amp;</span><span class="k">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="t">Range</span><span class="p">&lt;</span><span class="t">usize</span><span class="p">&gt;</span> <span class="p">{</span> <span class="n">0</span><span class="o">..</span><span class="n">42</span> <span class="p">}</span></span></div>
+          <div class="r"><span class="ln">18</span><span class="p">}</span></div>
+        </div>
+      </div>
+      <div style="height:240px;flex:none;background:#0A0A0A;border:1px solid rgba(255,255,255,0.08);border-radius:14px;display:flex;flex-direction:column;overflow:hidden;margin-bottom:0">
+        <div style="height:36px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid rgba(255,255,255,0.08);font-size:12.5px">
+          <span style="height:24px;padding:0 10px;border-radius:6px;background:#262626;display:flex;align-items:center">zsh</span>
+          <span style="height:24px;padding:0 10px;color:#A1A1A1;display:flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#00BC7D;display:block"></span>cargo test</span>
+          <span class="mono" style="margin-left:auto;color:#737373;font-size:11.5px">~/Projects/ide</span>
+        </div>
+        <div class="term" style="padding:10px 14px">
+          <div><span style="color:#5EE9B5">ide</span> <span style="color:#7DD3FC">main</span> <span style="color:#A3A3A3">❯</span> cargo test -p glint-text</div>
+          <div><span style="color:#00BC7D;font-weight:600">   Compiling</span> glint-text v0.1.0 (crates/glint-text)</div>
+          <div><span style="color:#00BC7D;font-weight:600">    Finished</span> `test` profile [optimized] target(s) in 1.84s</div>
+          <div>test result: <span style="color:#00BC7D">ok</span>. 148 passed; 0 failed; finished in 0.21s</div>
+          <div><span style="color:#5EE9B5">ide</span> <span style="color:#7DD3FC">main</span> <span style="color:#A3A3A3">❯</span> <span style="display:inline-block;width:8px;height:15px;vertical-align:-3px;background:#00BC7D"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mono" style="height:30px;flex:none;display:flex;align-items:center;gap:18px;padding:0 18px;font-size:11.5px;color:#A1A1A1"><span style="color:#D4D4D4">main</span><span style="margin-left:auto">Ln 17, Col 9</span><span style="color:#D4D4D4">rust</span></div>
+  <div style="position:absolute;inset:0;background:rgba(0,0,0,0.6)"></div>
+  <div style="position:absolute;left:400px;top:96px;width:640px;background:#171717;border:1px solid rgba(255,255,255,0.10);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,0.55);overflow:hidden;display:flex;flex-direction:column">
+    <div style="height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid rgba(255,255,255,0.10)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1A1" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.3-4.3"></path></svg>
+      <span style="font-size:14.5px;color:#FAFAFA">edtrs<span style="display:inline-block;width:2px;height:17px;vertical-align:-3px;margin-left:1px;background:#00BC7D"></span></span>
+      <span class="mono" style="margin-left:auto;font-size:11px;color:#A1A1A1;height:20px;padding:0 8px;border-radius:999px;border:1px solid rgba(255,255,255,0.10);display:flex;align-items:center">файлы</span>
+    </div>
+    <div style="padding:4px 6px 6px;display:flex;flex-direction:column">
+      <div class="grp">Файлы</div>
+      <div class="ci" style="background:#262626"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7z"></path><path d="M14 2v4a2 2 0 002 2h4"></path></svg><span><span class="hit">ed</span>i<span class="hit">t</span>o<span class="hit">r</span>.<span class="hit">rs</span></span><span class="sub">crates/glint-editor/src</span><span style="margin-left:auto" class="kbd">↵</span></div>
+      <div class="ci"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7z"></path><path d="M14 2v4a2 2 0 002 2h4"></path></svg><span><span class="hit">ed</span>i<span class="hit">t</span>o<span class="hit">r</span>_element.<span class="hit">rs</span></span><span class="sub">crates/glint-editor/src</span></div>
+      <div class="ci"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FB923C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7z"></path><path d="M14 2v4a2 2 0 002 2h4"></path></svg><span><span class="hit">ed</span>i<span class="hit">t</span>.<span class="hit">rs</span></span><span class="sub">crates/glint-text/src</span></div>
+      <div style="height:1px;background:rgba(255,255,255,0.10);margin:6px -6px"></div>
+      <div class="grp">Команды</div>
+      <div class="ci"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1A1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-6-6-6"></path><path d="M12 19h8"></path></svg>Показать терминал<span style="margin-left:auto;display:flex;gap:3px"><span class="kbd">⌘</span><span class="kbd">J</span></span></div>
+      <div class="ci"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1A1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M12 3v18"></path></svg>Разделить редактор вправо<span style="margin-left:auto;display:flex;gap:3px"><span class="kbd">⌘</span><span class="kbd">\</span></span></div>
+      <div class="ci"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A1A1A1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>Переключить светлую и тёмную тему<span style="margin-left:auto;display:flex;gap:3px"><span class="kbd">⌘</span><span class="kbd">K</span><span class="kbd">T</span></span></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

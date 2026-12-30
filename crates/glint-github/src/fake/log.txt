@@ -1,0 +1,41 @@
+﻿2026-11-29T10:00:05.2810000Z Current runner version: '2.321.0'
+2026-11-29T10:00:05.2830000Z ##[group]Runner Image Provisioner
+2026-11-29T10:00:05.2830000Z Hosted Compute Agent
+2026-11-29T10:00:05.2840000Z Version: 20241116.238
+2026-11-29T10:00:05.2850000Z ##[endgroup]
+2026-11-29T10:00:05.2860000Z ##[group]Operating System
+2026-11-29T10:00:05.2860000Z macOS
+2026-11-29T10:00:05.2870000Z 14.7.1
+2026-11-29T10:00:05.2870000Z ##[endgroup]
+2026-11-29T10:00:06.1000000Z Download action repository 'actions/checkout@v4' (SHA:11bd71901bbe5b1630ceea73d27597364c9af683)
+2026-11-29T10:00:06.9000000Z Complete job name: test (macos-latest)
+2026-11-29T10:00:07.0100000Z ##[group]Run actions/checkout@v4
+2026-11-29T10:00:07.0100000Z with:
+2026-11-29T10:00:07.0100000Z   repository: glinthq/glint
+2026-11-29T10:00:07.0110000Z   fetch-depth: 1
+2026-11-29T10:00:07.0110000Z ##[endgroup]
+2026-11-29T10:00:08.4200000Z Syncing repository: glinthq/glint
+2026-11-29T10:00:08.9900000Z HEAD is now at a1b2c3d Language servers: references and rename
+2026-11-29T10:00:09.0300000Z ##[group]Run actions/cache@v4
+2026-11-29T10:00:09.0300000Z with:
+2026-11-29T10:00:09.0300000Z   path: ~/.cargo/registry
+2026-11-29T10:00:09.0310000Z ##[endgroup]
+2026-11-29T10:00:14.7700000Z Cache restored from key: cargo-macos-9f2c1e
+2026-11-29T10:00:15.0200000Z ##[group]Run cargo test --workspace
+2026-11-29T10:00:15.0200000Z [36;1mcargo test --workspace[0m
+2026-11-29T10:00:15.0210000Z ##[endgroup]
+2026-11-29T10:00:16.3000000Z [1m[92m   Compiling[0m glint-github v0.4.2 (/Users/runner/work/glint/glint/crates/glint-github)
+2026-11-29T10:01:02.5000000Z     Finished `test` profile [optimized + debuginfo] target(s) in 46.21s
+2026-11-29T10:01:02.6000000Z      Running tests/client.rs (target/debug/deps/client-5f1c0e)
+2026-11-29T10:01:03.1000000Z test lists_runs_workflows_and_jobs ... ok
+2026-11-29T10:01:03.2000000Z test unchanged_answers_use_the_etag ... [31mFAILED[0m
+2026-11-29T10:01:03.2100000Z 
+2026-11-29T10:01:03.2200000Z failures:
+2026-11-29T10:01:03.2300000Z ---- unchanged_answers_use_the_etag stdout ----
+2026-11-29T10:01:03.2400000Z thread 'unchanged_answers_use_the_etag' panicked at crates/glint-github/tests/client.rs:88:5:
+2026-11-29T10:01:03.2500000Z assertion `left == right` failed
+2026-11-29T10:01:37.9000000Z test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+2026-11-29T10:01:37.9500000Z ##[error]Process completed with exit code 101.
+2026-11-29T10:01:38.2000000Z Post job cleanup.
+2026-11-29T10:01:38.9000000Z [command]/usr/bin/git version
+2026-11-29T10:01:39.3000000Z Cleaning up orphan processes

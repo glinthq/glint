@@ -1,0 +1,27 @@
+// A comment.
+@use "sass:math";
+$primary: #333;
+
+@mixin flex($dir: row) {
+  display: flex;
+  flex-direction: $dir;
+}
+
+.card {
+  color: $primary;
+  &:hover { opacity: 0.5; }
+  .title { @include flex(column); width: math.div(10px, 2); }
+}
+~~~ colors
+Comment             // A comment.
+Keyword             @use  @mixin  @include
+Variable            $primary
+Property            display  card
+Number              0.5
+StringSpecial       #333
+PunctuationBracket  {
+~~~ text
+.card { .title { color: red } }
+~~~ outline
+Class .card
+  Class .title

@@ -1,0 +1,46 @@
+# frozen_string_literal: true
+require "json"
+
+module Shapes
+  # A circle.
+  class Circle < Base
+    attr_reader :radius
+    MAX = 10
+
+    def initialize(radius, label: "c")
+      @radius = radius
+      super()
+    end
+
+    def area
+      return 0 if radius.nil?
+      [1, 2].each { |x| puts "r=#{x}\n" }
+      ok = true
+      3.14 * @radius**2
+    end
+  end
+end
+~~~ colors
+Comment             # frozen_string_literal: true
+Keyword             module  class  def  end
+Control             return  if
+Method              require  initialize  nil?  each
+Type                Shapes  Circle  Base
+VariableBuiltin     super
+Parameter           «radius», label  x
+Property            @radius
+Constant            MAX
+Number              3.14
+Boolean             ok = «true»
+String              "json"
+StringEscape        \n
+StringSpecial       :radius
+Operator            **
+Punctuation         #{
+PunctuationBracket  [
+~~~ outline
+Module Shapes
+  Class Circle
+    Constant MAX
+    Method initialize
+    Method area

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Glint
+GenericName=Code Editor
+Comment=A fast, native IDE
+Exec=glint %f
+Icon=dev.glint.Glint
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=glint;editor;code;ide;
+MimeType=text/plain;inode/directory;
+StartupNotify=true
+StartupWMClass=dev.glint.Glint

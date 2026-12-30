@@ -1,0 +1,26 @@
+/* Next loads the root error boundary even on successful requests. Only
+   the unmatched root paths need these rules. Localized 404s use pages.css. */
+html:has(.fallback) {
+  color-scheme: light dark;
+  background: light-dark(#fff, #0a0a0a);
+  color: light-dark(#171717, #fafafa);
+}
+html:has(.fallback[data-look="dark"]) {
+  color-scheme: dark;
+}
+html:has(.fallback[data-look="light"]) {
+  color-scheme: light;
+}
+.fallback {
+  padding: 48px 4vw;
+  font: 20px/1.5 var(--font-sans), sans-serif;
+}
+.fallback h1 {
+  margin: 0;
+  font: clamp(48px, 7vw, 92px)/1 Georgia, serif;
+  letter-spacing: -.025em;
+}
+.fallback a {
+  color: inherit;
+  text-underline-offset: 4px;
+}

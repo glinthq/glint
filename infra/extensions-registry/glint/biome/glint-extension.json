@@ -1,0 +1,32 @@
+// glint-extension.json — the Biome extension (spec 021)
+{
+  "id": "biome",
+  "name": "Biome",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Lints and formats JavaScript, TypeScript, JSON and CSS.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.7.0",
+  "keywords": ["lint", "format", "formatter", "javascript", "typescript", "css", "json"],
+  "standsInFor": ["biomejs.biome"],
+  "contributes": {
+    "tools": [{ "id": "biome", "download": "biome" }]
+  },
+  "downloads": {
+    // One package per system, each the program alone.
+    "biome": {
+      "npm": "@biomejs/cli-{npm-os}-{npm-cpu}",
+      "version": "2.6.9",
+      "program": "biome",
+      "integrity": {
+        "macos-aarch64": "sha512-fO67s0SF+lKGhNPQ7jUXiz0yXGl/1Qm3XTIn/4Hd2Z2z3ewQMrotWIMVdIPxZAgLJdQtRLBOzgsTRzTl981yWA==",
+        "macos-x86_64": "sha512-RdjT3Z6dLlii0x6EroncTp9jg38FMx2R1aeaaU4BbZ4//3TJ2mA2R39KMIrZYxHdHXcfv9X2V5hwKkXhg08w/g==",
+        "linux-x86_64": "sha512-uVrqS0HDjRzFlx88ZpfmlZvJ+xIwTU+110vunzrYvZQ5OqXl/1ugMTNvAs61hejH7jh7iequKJwagRVarrYcSQ==",
+        "linux-aarch64": "sha512-x73OpQSuQLuvNfzXWEjf0mK95NxlJQX4eG/jmuSrGWOz+/jcLUE4N/21yBu3n0X+wa8bJ3NsWNvmNacLnyc2CQ==",
+        "windows-x86_64": "sha512-mwarNc4GEg5JknsRaJDyJDFr4kICD7snsGM8yYFOoIHimSU1ekWNbcZ44QDa6/30fUZC9077wbBpXE8fp03aug==",
+        "windows-aarch64": "sha512-4yvNG4nQGJsJA/PTVAt8IBFXvY6hXk4UdjtPlTf4QTMIjH7ysOwBew78bKThkRv1eyRwH2mGLIk4lAZp8tfAdw=="
+      }
+    }
+  }
+}

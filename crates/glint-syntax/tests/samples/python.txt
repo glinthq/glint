@@ -1,0 +1,80 @@
+"""Module docs."""
+import os.path
+from typing import List
+
+MAX_SIZE = 10
+
+@dataclass
+class Point(Base):
+    """A point."""
+    x: int = 0
+
+    def norm(self, scale: float = 1.0, *args, **kwargs) -> float:
+        if self.x > 0 and not None:
+            return abs(self.x) * scale
+        for i in range(3):
+            print(f"value {i!r} \n")
+        return len([True, False])
+
+def helper(a, b=2):
+    lambda y: y + 1
+    raise ValueError("bad")
+# done
+~~~ colors
+Comment             # done
+DocComment          """Module docs."""  """A point."""
+Keyword             import  «class» Point  def  lambda
+Control             if  return  for  raise
+Function            abs  print  helper
+Method              norm
+Type                class «Point»  Base
+BuiltinType         x: «int»
+Constructor         ValueError
+VariableBuiltin     self
+Parameter           scale  args  «b»=2
+Property            self.«x»)
+Constant            MAX_SIZE  None
+Number              10  1.0
+Boolean             True
+String              "bad"
+StringEscape        \n
+Operator            and
+PunctuationBracket  «(»self
+Attribute           @dataclass
+Namespace           os
+~~~ text
+
+MAX_X2 = 10
+_MAX = 10
+T = 1
+Max = 1
+__ = 1
+debug = False
+
+class Point:
+    dims = 2
+
+    def __init__(self, x):
+        self.x = x
+
+    @property
+    def norm(self):
+        def inner():
+            pass
+        return inner
+
+def main():
+    pass
+~~~ outline
+Constant MAX_X2
+Constant _MAX
+Variable T
+Variable Max
+Variable __
+Variable debug
+Class Point
+  Field dims
+  Method __init__
+  Method norm
+    Function inner
+Function main

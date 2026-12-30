@@ -1,0 +1,381 @@
+//! An extension's own thread: it loads the component on the first call, keeps one instance, runs
+//! the calls that reach it over a channel one at a time, and checks what the extension answers.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use wasmtime::Store;
+
+use crate::clock::ticks;
+use crate::limits::Stopping;
+use crate::paths::{guest_text, local};
+use crate::state::{Context, Kind, State};
+use crate::v0_1::{Bindings, BindingsPre, types};
+use crate::{
+    CallError, Hook, Level, LoadError, Origin, ServerCommand, ServerHooks, Stop, environment, load,
+};
+
+/// What an extension's handle and its thread share.
+pub(crate) struct Shared {
+    pub(crate) context: Arc<Context>,
+    /// Off until Glint restarts: it stopped too often.
+    pub(crate) off: AtomicBool,
+    /// When it stopped, within the window.
+    stops: Mutex<VecDeque<Instant>>,
+    pub(crate) origin: Mutex<Option<Origin>>,
+}
+
+impl Shared {
+    pub(crate) fn new(context: Arc<Context>) -> Self {
+        Self {
+            context,
+            off: AtomicBool::new(false),
+            stops: Mutex::new(VecDeque::new()),
+            origin: Mutex::new(None),
+        }
+    }
+}
+
+/// A call for the thread to run.
+pub(crate) type Job = Box<dyn FnOnce(&mut Runner) + Send>;
+
+/// The thread's state.
+pub(crate) struct Runner {
+    shared: Arc<Shared>,
+    pre: Option<BindingsPre<State>>,
+    instance: Option<(Store<State>, Bindings)>,
+}
+
+/// A path as the extension gets it.
+fn text(path: &Path) -> Result<String, CallError> {
+    guest_text(path)
+        .ok_or_else(|| CallError::Refused(format!("{} is not a UTF-8 path", path.display())))
+}
+
+impl Runner {
+    pub(crate) fn new(shared: Arc<Shared>) -> Self {
+        Self {
+            shared,
+            pre: None,
+            instance: None,
+        }
+    }
+
+    fn context(&self) -> &Context {
+        &self.shared.context
+    }
+
+    /// The component, ready to instantiate: loaded on the first call, from the cache
+    /// in Glint's folder for compiled code, or compiled.
+    fn loaded(&mut self) -> Result<BindingsPre<State>, CallError> {
+        if let Some(pre) = &self.pre {
+            return Ok(pre.clone());
+        }
+        let context = self.shared.context.clone();
+        let info = &context.info;
+        let started = Instant::now();
+        let (component, origin, _api) = load::load(
+            &context.host.engine,
+            context.host.cache.as_deref(),
+            &info.id,
+            &info.dir.join(&info.wasm),
+            &info.api,
+        )?;
+        let invalid = |error: wasmtime::Error| {
+            CallError::Load(LoadError::Invalid {
+                message: error.to_string(),
+            })
+        };
+        let pre = context
+            .host
+            .linker
+            .instantiate_pre(&component)
+            .map_err(invalid)?;
+        let pre = BindingsPre::new(pre).map_err(invalid)?;
+        let took = started.elapsed().as_millis();
+        context.log(
+            Level::Info,
+            &match origin {
+                Origin::Compiled => format!("compiled its code in {took} ms"),
+                Origin::Cache => format!("read its compiled code from the cache in {took} ms"),
+            },
+        );
+        *self
+            .shared
+            .origin
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(origin);
+        self.pre = Some(pre.clone());
+        Ok(pre)
+    }
+
+    /// Runs `call` in the extension's instance (made first when there is none) as a call
+    /// of `kind`, under its time and memory limits. A trap drops the instance: the next
+    /// call starts a new one.
+    fn call<R>(
+        &mut self,
+        kind: Kind,
+        call: impl FnOnce(&mut Store<State>, &Bindings) -> wasmtime::Result<R>,
+    ) -> Result<R, CallError> {
+        if self.shared.off.load(Ordering::SeqCst) {
+            return Err(CallError::Off);
+        }
+        let pre = self.loaded()?;
+        let host = self.shared.context.host.clone();
+        let budget = ticks(match kind {
+            Kind::Command => host.limits.command,
+            Kind::Hook | Kind::Start => host.limits.hook,
+        });
+        let _running = host.clock.running();
+        let (mut store, bindings) = match self.instance.take() {
+            Some(instance) => instance,
+            None => {
+                let mut store = Store::new(&host.engine, State::new(self.shared.context.clone()));
+                store.limiter(|state| &mut state.limiter);
+                store.epoch_deadline_callback(|hook| hook.data().deadline());
+                store.data_mut().begin(Kind::Start, budget);
+                store.set_epoch_deadline(budget);
+                let made = pre.instantiate(&mut store);
+                store.data_mut().flush_output();
+                match made {
+                    Ok(bindings) => (store, bindings),
+                    Err(error) => return Err(self.stopped(&error)),
+                }
+            }
+        };
+        store.data_mut().begin(kind, budget);
+        store.set_epoch_deadline(budget);
+        let result = call(&mut store, &bindings);
+        store.data_mut().flush_output();
+        match result {
+            Ok(value) => {
+                self.instance = Some((store, bindings));
+                Ok(value)
+            }
+            Err(error) => Err(self.stopped(&error)),
+        }
+    }
+
+    /// Records a stop, and says whether it leaves the extension off.
+    fn stopped(&self, error: &wasmtime::Error) -> CallError {
+        let limits = self.context().host.limits;
+        let stop = classify(error, limits.memory);
+        self.context()
+            .log(Level::Error, &format!("stopped: {}", error_text(error)));
+        let now = Instant::now();
+        let mut stops = self
+            .shared
+            .stops
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        while stops
+            .front()
+            .is_some_and(|at| now.duration_since(*at) >= limits.stop_window)
+        {
+            stops.pop_front();
+        }
+        stops.push_back(now);
+        let off = stops.len() >= limits.stops;
+        if off {
+            self.shared.off.store(true, Ordering::SeqCst);
+            self.context().log(
+                Level::Error,
+                "stopped three times in ten minutes: off until Glint restarts",
+            );
+        }
+        CallError::Stopped { stop, off }
+    }
+
+    /// The server `id` of the extension, when it lists `hook`.
+    fn server(&self, id: &str, hook: Hook) -> Result<ServerHooks, CallError> {
+        let info = &self.context().info;
+        info.servers
+            .iter()
+            .find(|server| server.id == id && server.hooks.contains(&hook))
+            .cloned()
+            .ok_or_else(|| {
+                CallError::Refused(format!(
+                    "The {} extension has no {} hook for the server {id}.",
+                    info.name,
+                    hook.name()
+                ))
+            })
+    }
+
+    pub(crate) fn language_server_command(
+        &mut self,
+        server: &str,
+        project: &Path,
+    ) -> Result<ServerCommand, CallError> {
+        let hooks = self.server(server, Hook::Command)?;
+        let project_text = text(project)?;
+        let answer = self.call(Kind::Hook, |store, bindings| {
+            bindings.call_language_server_command(store, server, &project_text)
+        })?;
+        let command = answer.map_err(CallError::Failed)?;
+        self.checked_program(&hooks, project, command)
+    }
+
+    pub(crate) fn json_hook(
+        &mut self,
+        server: &str,
+        project: &Path,
+        hook: Hook,
+    ) -> Result<Option<serde_json::Value>, CallError> {
+        let hooks = self.server(server, hook)?;
+        let project_text = text(project)?;
+        let answer = self.call(Kind::Hook, |store, bindings| match hook {
+            Hook::WorkspaceConfiguration => {
+                bindings.call_language_server_workspace_configuration(store, server, &project_text)
+            }
+            _ => bindings.call_language_server_initialization_options(store, server, &project_text),
+        })?;
+        let what = match hook {
+            Hook::WorkspaceConfiguration => "a workspace configuration",
+            _ => "initialization options",
+        };
+        answer
+            .map_err(CallError::Failed)?
+            .map(|json| {
+                serde_json::from_str(&json).map_err(|error| {
+                    CallError::Unusable(format!(
+                        "The {} hook gave {what} that are not JSON: {error}",
+                        hooks.name
+                    ))
+                })
+            })
+            .transpose()
+    }
+
+    pub(crate) fn run_command(
+        &mut self,
+        id: &str,
+        args: &serde_json::Value,
+    ) -> Result<(), CallError> {
+        let info = &self.context().info;
+        if !info.commands.iter().any(|command| command == id) {
+            return Err(CallError::Refused(format!(
+                "The {} extension has no command {id}.",
+                info.name
+            )));
+        }
+        let args = args.to_string();
+        self.call(Kind::Command, |store, bindings| {
+            bindings.call_run_command(store, id, &args)
+        })?
+        .map_err(CallError::Failed)
+    }
+
+    /// The program a `command` hook asked for, if the extension may run it: a name in
+    /// `permissions.programs` (found by [`crate::Services::which`]), a path where such
+    /// a name was found, or a path inside one of its downloads.
+    fn checked_program(
+        &self,
+        server: &ServerHooks,
+        project: &Path,
+        command: types::Command,
+    ) -> Result<ServerCommand, CallError> {
+        let context = self.context();
+        let permissions = &context.info.permissions;
+        let services = &context.host.services;
+        let refused = || {
+            let sentence = format!(
+                "The {} hook asked to run {}, which the extension may not run.",
+                server.name, command.program
+            );
+            context.log(Level::Warning, &sentence);
+            CallError::Refused(sentence)
+        };
+        for (name, value) in &command.env {
+            if !environment::is_name(name)
+                || value.contains('\0')
+                || environment::loads_other_code(name)
+            {
+                let sentence = format!(
+                    "The {} hook asked to run {} with {name} set, which the extension may not do.",
+                    server.name, command.program
+                );
+                context.log(Level::Warning, &sentence);
+                return Err(CallError::Refused(sentence));
+            }
+        }
+        if let Some(argument) = command.args.iter().find(|arg| arg.contains('\0')) {
+            return Err(CallError::Unusable(format!(
+                "The {} hook gave an argument Glint cannot pass on: {argument:?}",
+                server.name
+            )));
+        }
+        let asked = local(&command.program);
+        let asked = asked.as_path();
+        let bare = asked.components().count() == 1
+            && asked
+                .file_name()
+                .is_some_and(|name| name == asked.as_os_str());
+        let program = if bare {
+            if !permissions.programs.contains(&command.program) {
+                return Err(refused());
+            }
+            services.which(project, &command.program).ok_or_else(|| {
+                CallError::Unusable(format!(
+                    "The {} hook asked to run {}, which was not found.",
+                    server.name, command.program
+                ))
+            })?
+        } else {
+            if !asked.is_absolute() {
+                return Err(refused());
+            }
+            let real = asked.canonicalize().map_err(|_| refused())?;
+            let in_download = context
+                .download_folders()
+                .iter()
+                .filter_map(|folder| folder.canonicalize().ok())
+                .any(|folder| real.starts_with(folder));
+            let found = || {
+                permissions
+                    .programs
+                    .iter()
+                    .filter_map(|name| services.which(project, name))
+                    .filter_map(|path: PathBuf| path.canonicalize().ok())
+                    .any(|path| path == real)
+            };
+            if !in_download && !found() {
+                return Err(refused());
+            }
+            real
+        };
+        Ok(ServerCommand {
+            program,
+            args: command.args,
+            env: command.env,
+        })
+    }
+}
+
+/// Why wasmtime stopped a call.
+fn classify(error: &wasmtime::Error, memory: u64) -> Stop {
+    let stopping = error.downcast_ref::<Stopping>().copied().or_else(|| {
+        error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<Stopping>().copied())
+    });
+    match stopping {
+        Some(Stopping::Time) => Stop::Time,
+        Some(Stopping::Memory) => Stop::Memory { limit: memory },
+        None => Stop::Trap {
+            message: error_text(error),
+        },
+    }
+}
+
+/// An error with its causes, on one line.
+fn error_text(error: &wasmtime::Error) -> String {
+    error
+        .chain()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
+}

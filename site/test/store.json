@@ -1,0 +1,1039 @@
+{
+ "expires": "2126-12-28T00:00:00Z",
+ "extensions": [
+  {
+   "byGlint": true,
+   "id": "atlassian",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 416,
+      "url": "https://extensions.tryglint.dev/a/atlassian-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "atlassian",
+         "remote": {
+          "url": "https://mcp.atlassian.com/v2/mcp"
+         },
+         "signIn": {
+          "oauth": true
+         }
+        }
+       ]
+      },
+      "description": "Jira issues and Confluence pages, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "atlassian",
+      "keywords": [
+       "mcp",
+       "jira",
+       "confluence",
+       "issues",
+       "wiki"
+      ],
+      "license": "MIT",
+      "name": "Atlassian",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/atlassian",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "biome",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 989,
+      "url": "https://extensions.tryglint.dev/a/biome-1.0.0.tar.gz"
+     },
+     "downloads": {
+      "biome": {
+       "linux-aarch64": 34027322,
+       "linux-x86_64": 35536247,
+       "macos-aarch64": 32700917,
+       "macos-x86_64": 34209057,
+       "windows-aarch64": 36152281,
+       "windows-x86_64": 38397037
+      }
+     },
+     "manifest": {
+      "contributes": {
+       "tools": [
+        {
+         "download": "biome",
+         "id": "biome"
+        }
+       ]
+      },
+      "description": "Lints and formats JavaScript, TypeScript, JSON and CSS.",
+      "downloads": {
+       "biome": {
+        "integrity": {
+         "linux-aarch64": "sha512-",
+         "linux-x86_64": "sha512-",
+         "macos-aarch64": "sha512-",
+         "macos-x86_64": "sha512-",
+         "windows-aarch64": "sha512-",
+         "windows-x86_64": "sha512-"
+        },
+        "npm": "@biomejs/cli-{npm-os}-{npm-cpu}",
+        "program": "biome",
+        "version": "2.6.9"
+       }
+      },
+      "glint": ">=0.7.0",
+      "id": "biome",
+      "keywords": [
+       "lint",
+       "format",
+       "formatter",
+       "javascript",
+       "typescript",
+       "css",
+       "json"
+      ],
+      "license": "MIT",
+      "name": "Biome",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "standsInFor": [
+       "biomejs.biome"
+      ],
+      "version": "1.0.0"
+     },
+     "published": "2026-12-04T03:39:57Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/biome",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "chrome-devtools",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 571,
+      "url": "https://extensions.tryglint.dev/a/chrome-devtools-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "local": {
+          "args": [],
+          "npx": "chrome-devtools-mcp@1.16.0"
+         },
+         "name": "chrome-devtools",
+         "tools": [
+          {
+           "description": "Opens a page.",
+           "name": "navigate_page"
+          },
+          {
+           "description": "Reads the page's text.",
+           "name": "take_snapshot"
+          },
+          {
+           "description": "Lists the console's messages.",
+           "name": "list_console_messages"
+          },
+          {
+           "description": "Lists the network requests.",
+           "name": "list_network_requests"
+          },
+          {
+           "description": "Records a performance trace.",
+           "name": "performance_start_trace"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Chrome's DevTools for your agents: pages, console, network and performance.",
+      "glint": ">=0.8.0",
+      "id": "chrome-devtools",
+      "keywords": [
+       "mcp",
+       "browser",
+       "debugging",
+       "performance"
+      ],
+      "license": "MIT",
+      "name": "Chrome DevTools",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/chrome-devtools",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "context7",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 465,
+      "url": "https://extensions.tryglint.dev/a/context7-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "context7",
+         "remote": {
+          "url": "https://mcp.context7.com/mcp"
+         },
+         "tools": [
+          {
+           "description": "Finds a library's Context7 id.",
+           "name": "resolve-library-id"
+          },
+          {
+           "description": "Reads a library's documentation.",
+           "name": "query-docs"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Up-to-date documentation of libraries, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "context7",
+      "keywords": [
+       "mcp",
+       "documentation",
+       "docs",
+       "libraries"
+      ],
+      "license": "MIT",
+      "name": "Context7",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/context7",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "figma",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 550,
+      "url": "https://extensions.tryglint.dev/a/figma-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "figma",
+         "remote": {
+          "url": "https://mcp.figma.com/mcp"
+         },
+         "signIn": {
+          "oauth": true
+         },
+         "tools": [
+          {
+           "description": "Gives the code context of a design.",
+           "name": "get_design_context"
+          },
+          {
+           "description": "Takes a screenshot of a frame.",
+           "name": "get_screenshot"
+          },
+          {
+           "description": "Gives a frame's layers.",
+           "name": "get_metadata"
+          },
+          {
+           "description": "Gives the variables a frame uses.",
+           "name": "get_variable_defs"
+          },
+          {
+           "description": "Searches your design system.",
+           "name": "search_design_system"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Designs, components and variables in Figma, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "figma",
+      "keywords": [
+       "mcp",
+       "design"
+      ],
+      "license": "MIT",
+      "name": "Figma",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/figma",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "github",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 498,
+      "url": "https://extensions.tryglint.dev/a/github-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "github",
+         "remote": {
+          "url": "https://api.githubcopilot.com/mcp/"
+         },
+         "signIn": {
+          "token": {
+           "create": "https://github.com/settings/personal-access-tokens/new",
+           "header": "Authorization",
+           "label": "GitHub personal access token",
+           "value": "Bearer {token}"
+          }
+         }
+        }
+       ]
+      },
+      "description": "Repositories, issues and pull requests on GitHub, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "github",
+      "keywords": [
+       "mcp",
+       "git",
+       "issues",
+       "pull requests"
+      ],
+      "license": "MIT",
+      "name": "GitHub",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/github",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "linear",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 497,
+      "url": "https://extensions.tryglint.dev/a/linear-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "linear",
+         "remote": {
+          "url": "https://mcp.linear.app/mcp"
+         },
+         "signIn": {
+          "oauth": true,
+          "token": {
+           "create": "https://linear.app/settings/account/security",
+           "header": "Authorization",
+           "label": "Linear API key",
+           "value": "Bearer {token}"
+          }
+         }
+        }
+       ]
+      },
+      "description": "Issues, projects and comments in Linear, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "linear",
+      "keywords": [
+       "mcp",
+       "issues",
+       "project management"
+      ],
+      "license": "MIT",
+      "name": "Linear",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/linear",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "notion",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 532,
+      "url": "https://extensions.tryglint.dev/a/notion-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "notion",
+         "remote": {
+          "url": "https://mcp.notion.com/mcp"
+         },
+         "signIn": {
+          "oauth": true
+         },
+         "tools": [
+          {
+           "description": "Searches your workspace.",
+           "name": "notion-search"
+          },
+          {
+           "description": "Creates pages.",
+           "name": "notion-create-pages"
+          },
+          {
+           "description": "Changes a page.",
+           "name": "notion-update-page"
+          },
+          {
+           "description": "Queries a database.",
+           "name": "notion-query-data-sources"
+          },
+          {
+           "description": "Adds a comment.",
+           "name": "notion-create-comment"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Pages, databases and comments in Notion, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "notion",
+      "keywords": [
+       "mcp",
+       "notes",
+       "docs",
+       "wiki"
+      ],
+      "license": "MIT",
+      "name": "Notion",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/notion",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "playwright",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 551,
+      "url": "https://extensions.tryglint.dev/a/playwright-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "local": {
+          "args": [],
+          "npx": "@playwright/mcp@0.0.87"
+         },
+         "name": "playwright",
+         "tools": [
+          {
+           "description": "Opens a page.",
+           "name": "browser_navigate"
+          },
+          {
+           "description": "Reads the page's accessibility tree.",
+           "name": "browser_snapshot"
+          },
+          {
+           "description": "Clicks an element.",
+           "name": "browser_click"
+          },
+          {
+           "description": "Types into a field.",
+           "name": "browser_type"
+          },
+          {
+           "description": "Takes a screenshot.",
+           "name": "browser_take_screenshot"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "A browser your agents drive: pages, clicks, forms and screenshots.",
+      "glint": ">=0.8.0",
+      "id": "playwright",
+      "keywords": [
+       "mcp",
+       "browser",
+       "testing",
+       "automation"
+      ],
+      "license": "MIT",
+      "name": "Playwright",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/playwright",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "prettier",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 644,
+      "url": "https://extensions.tryglint.dev/a/prettier-1.0.0.tar.gz"
+     },
+     "downloads": {
+      "prettier": {
+       "linux-aarch64": 3304604,
+       "linux-x86_64": 3304604,
+       "macos-aarch64": 3304604,
+       "macos-x86_64": 3304604,
+       "windows-aarch64": 3304604,
+       "windows-x86_64": 3304604
+      }
+     },
+     "manifest": {
+      "contributes": {
+       "tools": [
+        {
+         "download": "prettier",
+         "id": "prettier"
+        }
+       ]
+      },
+      "description": "Formats JavaScript, TypeScript, CSS, JSON, Markdown and more.",
+      "downloads": {
+       "prettier": {
+        "integrity": {
+         "linux-aarch64": "sha512-",
+         "linux-x86_64": "sha512-",
+         "macos-aarch64": "sha512-",
+         "macos-x86_64": "sha512-",
+         "windows-aarch64": "sha512-",
+         "windows-x86_64": "sha512-"
+        },
+        "npm": "prettier",
+        "program": "bin/prettier.cjs",
+        "runsWith": "node",
+        "version": "3.10.1"
+       }
+      },
+      "glint": ">=0.7.0",
+      "id": "prettier",
+      "keywords": [
+       "format",
+       "formatter",
+       "javascript",
+       "typescript",
+       "css",
+       "json"
+      ],
+      "license": "MIT",
+      "name": "Prettier",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "standsInFor": [
+       "esbenp.prettier-vscode"
+      ],
+      "version": "1.0.0"
+     },
+     "published": "2026-12-04T03:39:58Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/prettier",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "ruff",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 910,
+      "url": "https://extensions.tryglint.dev/a/ruff-1.0.0.tar.gz"
+     },
+     "downloads": {
+      "ruff": {
+       "linux-aarch64": 9747726,
+       "linux-x86_64": 10250218,
+       "macos-aarch64": 9496139,
+       "macos-x86_64": 10124482,
+       "windows-aarch64": 9868375,
+       "windows-x86_64": 10307801
+      }
+     },
+     "manifest": {
+      "contributes": {
+       "tools": [
+        {
+         "download": "ruff",
+         "id": "ruff"
+        }
+       ]
+      },
+      "description": "Lints and formats Python.",
+      "downloads": {
+       "ruff": {
+        "assets": {
+         "linux-aarch64": {
+          "file": "ruff-aarch64-unknown-linux-gnu.tar.gz",
+          "program": "ruff-aarch64-unknown-linux-gnu/ruff",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         },
+         "linux-x86_64": {
+          "file": "ruff-x86_64-unknown-linux-gnu.tar.gz",
+          "program": "ruff-x86_64-unknown-linux-gnu/ruff",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         },
+         "macos-aarch64": {
+          "file": "ruff-aarch64-apple-darwin.tar.gz",
+          "program": "ruff-aarch64-apple-darwin/ruff",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         },
+         "macos-x86_64": {
+          "file": "ruff-x86_64-apple-darwin.tar.gz",
+          "program": "ruff-x86_64-apple-darwin/ruff",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         },
+         "windows-aarch64": {
+          "file": "ruff-aarch64-pc-windows-msvc.zip",
+          "program": "ruff.exe",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         },
+         "windows-x86_64": {
+          "file": "ruff-x86_64-pc-windows-msvc.zip",
+          "program": "ruff.exe",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+         }
+        },
+        "github": "astral-sh/ruff",
+        "tag": "0.17.6"
+       }
+      },
+      "glint": ">=0.7.0",
+      "id": "ruff",
+      "keywords": [
+       "lint",
+       "format",
+       "formatter",
+       "python"
+      ],
+      "license": "MIT",
+      "name": "Ruff",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "standsInFor": [
+       "charliermarsh.ruff"
+      ],
+      "version": "1.0.0"
+     },
+     "published": "2026-12-04T03:39:59Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/ruff",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "sentry",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 589,
+      "url": "https://extensions.tryglint.dev/a/sentry-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "sentry",
+         "remote": {
+          "url": "https://mcp.sentry.dev/mcp"
+         },
+         "signIn": {
+          "oauth": true,
+          "token": {
+           "create": "https://sentry.io/settings/account/api/auth-tokens/",
+           "header": "Authorization",
+           "label": "Sentry user auth token",
+           "value": "Sentry-Bearer {token}"
+          }
+         },
+         "tools": [
+          {
+           "description": "Finds errors in your Sentry projects.",
+           "name": "search_errors"
+          },
+          {
+           "description": "Finds issues.",
+           "name": "search_issues"
+          },
+          {
+           "description": "Finds traces.",
+           "name": "search_traces"
+          },
+          {
+           "description": "Finds logs.",
+           "name": "search_logs"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Errors, issues, traces and logs in Sentry, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "sentry",
+      "keywords": [
+       "mcp",
+       "errors",
+       "monitoring",
+       "debugging"
+      ],
+      "license": "MIT",
+      "name": "Sentry",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/sentry",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "stripe",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 633,
+      "url": "https://extensions.tryglint.dev/a/stripe-1.0.0.tar.gz"
+     },
+     "downloads": {},
+     "manifest": {
+      "contributes": {
+       "mcpServers": [
+        {
+         "name": "stripe",
+         "remote": {
+          "url": "https://mcp.stripe.com"
+         },
+         "signIn": {
+          "oauth": true,
+          "token": {
+           "create": "https://dashboard.stripe.com/apikeys",
+           "header": "Authorization",
+           "label": "Stripe agent API key",
+           "value": "Bearer {token}"
+          }
+         },
+         "tools": [
+          {
+           "description": "Finds the Stripe API calls for a task.",
+           "name": "stripe_api_search"
+          },
+          {
+           "description": "Reads from your Stripe account.",
+           "name": "stripe_api_read"
+          },
+          {
+           "description": "Changes your Stripe account.",
+           "name": "stripe_api_write"
+          },
+          {
+           "description": "Says which account is connected.",
+           "name": "get_stripe_account_info"
+          },
+          {
+           "description": "Searches Stripe's documentation.",
+           "name": "search_stripe_documentation"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Payments, customers and Stripe's documentation, for every agent.",
+      "glint": ">=0.8.0",
+      "id": "stripe",
+      "keywords": [
+       "mcp",
+       "payments",
+       "billing"
+      ],
+      "license": "MIT",
+      "name": "Stripe",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-16T19:57:51Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/stripe",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  },
+  {
+   "byGlint": true,
+   "id": "typescript",
+   "publisher": {
+    "github": "glinthq",
+    "name": "glint"
+   },
+   "versions": [
+    {
+     "archive": {
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 1207,
+      "url": "https://extensions.tryglint.dev/a/typescript-1.0.0.tar.gz"
+     },
+     "downloads": {
+      "tsc": {
+       "linux-aarch64": 8900516,
+       "linux-x86_64": 9669334,
+       "macos-aarch64": 9270373,
+       "macos-x86_64": 10057523,
+       "windows-aarch64": 8900840,
+       "windows-x86_64": 9776626
+      }
+     },
+     "manifest": {
+      "contributes": {
+       "languageServers": [
+        {
+         "download": {
+          "args": [
+           "--lsp",
+           "--stdio"
+          ],
+          "from": "tsc"
+         },
+         "id": "typescript",
+         "languages": [
+          "typescript",
+          "typescriptreact",
+          "javascript",
+          "javascriptreact"
+         ],
+         "name": "TypeScript",
+         "programs": [
+          {
+           "args": [
+            "--lsp",
+            "--stdio"
+           ],
+           "from": "typescript",
+           "resolve": "@typescript/typescript-{npm-os}-{npm-cpu}/lib/tsc"
+          }
+         ]
+        }
+       ]
+      },
+      "description": "Completions, problems, go to definition and rename for TypeScript and JavaScript, with TypeScript 7.",
+      "downloads": {
+       "tsc": {
+        "integrity": {
+         "linux-aarch64": "sha512-",
+         "linux-x86_64": "sha512-",
+         "macos-aarch64": "sha512-",
+         "macos-x86_64": "sha512-",
+         "windows-aarch64": "sha512-",
+         "windows-x86_64": "sha512-"
+        },
+        "npm": "@typescript/typescript-{npm-os}-{npm-cpu}",
+        "program": "lib/tsc",
+        "version": "7.0.2"
+       }
+      },
+      "glint": ">=0.5.0",
+      "id": "typescript",
+      "keywords": [
+       "javascript",
+       "tsx",
+       "jsx",
+       "node"
+      ],
+      "license": "Apache-2.0",
+      "name": "TypeScript and JavaScript",
+      "publisher": "glint",
+      "repository": "https://github.com/glinthq/extensions",
+      "version": "1.0.0"
+     },
+     "published": "2026-12-01T14:21:55Z",
+     "source": {
+      "commit": "0000000000000000000000000000000000000000",
+      "path": "glint/typescript",
+      "repository": "https://github.com/glinthq/extensions"
+     }
+    }
+   ]
+  }
+ ],
+ "format": 1,
+ "published": "2026-12-28T13:10:44Z",
+ "sequence": 8,
+ "withdrawn": []
+}

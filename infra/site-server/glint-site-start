@@ -1,0 +1,35 @@
+#!/bin/bash
+# glint-site-start <node version>: creates the glint-site container anew, on that Node
+# (infra/site-server/README.md). It is installed as /usr/local/sbin/glint-site-start, root's, and
+# this is the one command the sudoers rule of glint-deploy allows:
+#
+#   glint-deploy ALL=(root) NOPASSWD: /usr/local/sbin/glint-site-start
+#
+# glint-site-deploy runs it as `sudo -n glint-site-start <version>`, the version from the live
+# release's .node-version. That version is the only value glint-deploy gives it: the mounts, network
+# and privileges of the container are in /etc/glint-site/compose.yml, root's, which nothing here
+# writes. So a commit to main can choose a Node among Docker Hub's official node images, and nothing
+# else about the container.
+#
+# docker is found through sudo's secure_path.
+set -euo pipefail
+
+if [ $# -ne 1 ] || ! [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "usage: glint-site-start <node version, like 22.23.5>" >&2
+  exit 2
+fi
+
+export GLINT_SITE_NODE=$1
+# --force-recreate: a new release is read from the start, and a new Node takes effect. The front
+# door's Caddy holds requests while the container is made anew (Caddy's lb_try_duration).
+if ! out=$(docker compose --project-name glint-site --file /etc/glint-site/compose.yml \
+  up --detach --force-recreate --remove-orphans 2>&1); then
+  printf '%s\n' "$out" >&2
+  if grep -q 'is already in use by container' <<<"$out"; then
+    echo "glint-site-start: a container named glint-site that is not Glint's is running." >&2
+    echo "Remove it, then start Glint's: docker rm -f glint-site && glint-site-start $1" >&2
+    echo "(the first switch, infra/site-server/README.md)" >&2
+  fi
+  exit 1
+fi
+[ -z "$out" ] || printf '%s\n' "$out"

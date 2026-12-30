@@ -1,0 +1,38 @@
+// A comment.
+syntax = "proto3";
+
+package demo.v1;
+
+import "google/protobuf/timestamp.proto";
+
+/* Block. */
+message User {
+  string name = 1;
+  repeated int32 ids = 2;
+  map<string, bool> flags = 3;
+  enum Role { ROLE_UNSPECIFIED = 0; ADMIN = 1; }
+}
+
+service Users {
+  rpc Get(GetRequest) returns (User);
+}
+~~~ colors
+Comment             // A comment.
+Keyword             syntax  package  import  message  repeated  enum  service  rpc
+Control             returns
+Type                User
+BuiltinType         string
+Constant            ADMIN
+Number              = «1»;
+StringSpecial       "proto3"
+PunctuationBracket  {
+~~~ outline
+Struct User
+  Field name
+  Field ids
+  Field flags
+  Enum Role
+    EnumMember ROLE_UNSPECIFIED
+    EnumMember ADMIN
+Interface Users
+  Method Get

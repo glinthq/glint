@@ -1,0 +1,35 @@
+# A comment.
+CC ?= gcc
+CFLAGS := -O2 -Wall
+SRCS = $(wildcard src/*.c)
+
+.PHONY: all clean
+
+all: app
+
+app: $(SRCS)
+	$(CC) $(CFLAGS) -o $@ $^
+
+ifeq ($(DEBUG),1)
+CFLAGS += -g
+endif
+
+clean:
+	rm -f app
+~~~ colors
+Comment             # A comment.
+Keyword             wildcard
+Control             ifeq  endif
+Function            «all»: app
+Variable            CC
+VariableBuiltin     $@
+Operator            ?=  :=
+~~~ outline
+Constant CC
+Constant CFLAGS
+Constant SRCS
+Function .PHONY
+Function all
+Function app
+  Constant CFLAGS
+Function clean

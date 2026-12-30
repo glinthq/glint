@@ -1,0 +1,17 @@
+{
+  "name": "main: only the owner",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["~DEFAULT_BRANCH"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } }
+  ],
+  "bypass_actors": [
+    { "actor_id": 348170372, "actor_type": "User", "bypass_mode": "always" }
+  ]
+}

@@ -1,0 +1,33 @@
+// glint-extension.json — the Prettier extension (spec 021)
+{
+  "id": "prettier",
+  "name": "Prettier",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Formats JavaScript, TypeScript, CSS, JSON, Markdown and more.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.7.0",
+  "keywords": ["format", "formatter", "javascript", "typescript", "css", "json"],
+  "standsInFor": ["esbenp.prettier-vscode"],
+  "contributes": {
+    "tools": [{ "id": "prettier", "download": "prettier" }]
+  },
+  "downloads": {
+    // One package for every system: a script Node.js runs.
+    "prettier": {
+      "npm": "prettier",
+      "version": "3.10.1",
+      "program": "bin/prettier.cjs",
+      "runsWith": "node",
+      "integrity": {
+        "macos-aarch64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
+        "macos-x86_64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
+        "linux-x86_64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
+        "linux-aarch64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
+        "windows-x86_64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
+        "windows-aarch64": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg=="
+      }
+    }
+  }
+}

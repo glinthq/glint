@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A comment. -->
+<!DOCTYPE note>
+<project xmlns:x="urn:x" version="4.0">
+  <name>Demo &amp; more</name>
+  <x:item id="1"/>
+  <![CDATA[ raw <text> ]]>
+</project>
+~~~ colors
+Comment             <!-- A comment. -->
+String              "urn:x"  4.0
+StringEscape        &amp;
+PunctuationBracket  «<»name>
+Attribute           xmlns
+Tag                 project  name
+~~~ outline

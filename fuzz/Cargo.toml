@@ -1,0 +1,89 @@
+[package]
+name = "glint-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "Fuzz targets for the formats Glint reads from outside."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Not part of the Glint workspace, as tooling/lints and tooling/perf are not: libFuzzer needs a
+# nightly (rust-toolchain.toml here), and nothing of this goes into a release.
+[workspace]
+
+[dependencies]
+glint-extensions = { path = "../crates/glint-extensions", features = ["fuzzing"] }
+glint-link = { path = "../crates/glint-link", features = ["fuzzing"] }
+glint-lsp = { path = "../crates/glint-lsp", features = ["fuzzing"] }
+glint-settings = { path = "../crates/glint-settings", features = ["fuzzing"] }
+glint-update = { path = "../crates/glint-update", features = ["fuzzing"] }
+libfuzzer-sys = "0.4"
+
+# A panic names its line.
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "vsix"
+path = "fuzz_targets/vsix.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vscode_manifest"
+path = "fuzz_targets/vscode_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "glint_manifest"
+path = "fuzz_targets/glint_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store_index"
+path = "fuzz_targets/store_index.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jsonc"
+path = "fuzz_targets/jsonc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keymap"
+path = "fuzz_targets/keymap.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_frames"
+path = "fuzz_targets/lsp_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "link_frames"
+path = "fuzz_targets/link_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "update_feed"
+path = "fuzz_targets/update_feed.rs"
+test = false
+doc = false
+bench = false

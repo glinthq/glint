@@ -1,0 +1,84 @@
+{
+ "name": "night",
+ "publisher": "someone",
+ "displayName": "%name%",
+ "version": "1.2.3",
+ "engines": {
+  "vscode": "^1.80.0"
+ },
+ "categories": [
+  "Themes"
+ ],
+ "icon": "icon.png",
+ "keywords": [
+  "dark"
+ ],
+ "extensionDependencies": [
+  "a.b"
+ ],
+ "contributes": {
+  "themes": [
+   {
+    "label": "Night",
+    "uiTheme": "vs-dark",
+    "path": "./themes/night.json"
+   }
+  ],
+  "iconThemes": [
+   {
+    "id": "i",
+    "label": "Icons",
+    "path": "icons.json"
+   }
+  ],
+  "snippets": [
+   {
+    "language": "rust",
+    "path": "./rust.json"
+   }
+  ],
+  "languages": [
+   {
+    "id": "toml",
+    "extensions": [
+     ".toml"
+    ],
+    "aliases": [
+     "TOML"
+    ],
+    "configuration": "./lang.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "toml",
+    "scopeName": "source.toml",
+    "path": "./toml.json"
+   }
+  ],
+  "keybindings": [
+   {
+    "command": "x.y",
+    "key": "ctrl+k",
+    "mac": "cmd+k",
+    "when": "editorFocus"
+   }
+  ],
+  "commands": [
+   {
+    "command": "x.y",
+    "title": "%title%"
+   }
+  ],
+  "configuration": {
+   "title": "T",
+   "properties": {
+    "x.z": {
+     "type": "boolean",
+     "default": true
+    }
+   }
+  }
+ },
+ "main": "./out/main.js"
+}

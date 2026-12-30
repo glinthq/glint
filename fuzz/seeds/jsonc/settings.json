@@ -1,0 +1,7 @@
+﻿// Settings pasted from the web
+{
+  "editor.fontSize": 13, /* px */
+  "editor.rulers": [80, 1e2, -0.5],
+  "[rust][python]": { "editor.formatOnSave": true, },
+  "a/b~c": null, "esc": "\u00e9\n\ud83d\ude00",
+}

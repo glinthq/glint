@@ -1,0 +1,29 @@
+[package]
+name = "glint-extension-host"
+description = "Runs the code in Glint's extensions: WASM components on wasmtime's Pulley interpreter, API v0.1, each on its own thread with time and memory limits and its permissions enforced. No UI, no tokio."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Components, compiled to Pulley's bytecode.
+wasmtime.workspace = true
+# Settings and a server's options travel as JSON text.
+serde_json.workspace = true
+# Real random for the guest's `wasi:random`, and the SHA-256 that names compiled code.
+ring.workspace = true
+log.workspace = true
+thiserror.workspace = true
+# The system as a value, for the guest's `platform()`.
+glint-platform.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

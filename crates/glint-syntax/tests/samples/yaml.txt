@@ -1,0 +1,49 @@
+# comment
+name: CI
+on:
+  push:
+    branches: [main, "dev"]
+jobs:
+  build:
+    count: 3
+    enabled: true
+    nothing: null
+    anchor: &base
+      x: 1
+    alias: *base
+~~~ colors
+Comment             # comment
+Property            name  branches
+Constant            null
+Number              3
+Boolean             true
+String              CI  "dev"
+PunctuationBracket  [
+Label               base
+~~~ text
+name: CI
+on:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: cargo test
+env: { RUST_LOG: debug }
+~~~ outline
+Field name
+Module on
+  Module push
+    Field branches
+Module jobs
+  Module build
+    Field runs-on
+    Field steps
+      Field uses
+      Field name
+      Field run
+Module env
+  Field RUST_LOG

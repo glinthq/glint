@@ -1,0 +1,200 @@
+{
+  "total_count": 5,
+  "check_runs": [
+    {
+      "id": 70001,
+      "name": "fmt + clippy",
+      "node_id": "CR_kwDO70001",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "external_id": "ext-70001",
+      "url": "https://api.github.com/repos/glinthq/glint/check-runs/70001",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70001",
+      "details_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70001",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-29T10:00:05Z",
+      "completed_at": "2026-11-29T10:00:58Z",
+      "output": {
+        "title": null,
+        "summary": null,
+        "text": null,
+        "annotations_count": 0,
+        "annotations_url": "https://api.github.com/repos/glinthq/glint/check-runs/70001/annotations"
+      },
+      "check_suite": {
+        "id": 5001
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions",
+        "node_id": "MDM6QXBwMTUzNjg=",
+        "owner": {
+          "login": "github",
+          "id": 9919,
+          "type": "Organization"
+        },
+        "name": "GitHub Actions",
+        "description": "Automate your workflow from idea to production",
+        "external_url": "https://help.github.com/en/actions",
+        "html_url": "https://github.com/apps/github-actions"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 70002,
+      "name": "test (macos-latest)",
+      "node_id": "CR_kwDO70002",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "external_id": "ext-70002",
+      "url": "https://api.github.com/repos/glinthq/glint/check-runs/70002",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70002",
+      "details_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70002",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-11-29T10:00:05Z",
+      "completed_at": "2026-11-29T10:01:40Z",
+      "output": {
+        "title": null,
+        "summary": null,
+        "text": null,
+        "annotations_count": 0,
+        "annotations_url": "https://api.github.com/repos/glinthq/glint/check-runs/70002/annotations"
+      },
+      "check_suite": {
+        "id": 5001
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions",
+        "node_id": "MDM6QXBwMTUzNjg=",
+        "owner": {
+          "login": "github",
+          "id": 9919,
+          "type": "Organization"
+        },
+        "name": "GitHub Actions",
+        "description": "Automate your workflow from idea to production",
+        "external_url": "https://help.github.com/en/actions",
+        "html_url": "https://github.com/apps/github-actions"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 70003,
+      "name": "test (ubuntu-latest)",
+      "node_id": "CR_kwDO70003",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "external_id": "ext-70003",
+      "url": "https://api.github.com/repos/glinthq/glint/check-runs/70003",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70003",
+      "details_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70003",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-11-29T10:00:05Z",
+      "completed_at": "2026-11-29T10:02:10Z",
+      "output": {
+        "title": null,
+        "summary": null,
+        "text": null,
+        "annotations_count": 0,
+        "annotations_url": "https://api.github.com/repos/glinthq/glint/check-runs/70003/annotations"
+      },
+      "check_suite": {
+        "id": 5001
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions",
+        "node_id": "MDM6QXBwMTUzNjg=",
+        "owner": {
+          "login": "github",
+          "id": 9919,
+          "type": "Organization"
+        },
+        "name": "GitHub Actions",
+        "description": "Automate your workflow from idea to production",
+        "external_url": "https://help.github.com/en/actions",
+        "html_url": "https://github.com/apps/github-actions"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 70004,
+      "name": "test (windows-latest)",
+      "node_id": "CR_kwDO70004",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "external_id": "ext-70004",
+      "url": "https://api.github.com/repos/glinthq/glint/check-runs/70004",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70004",
+      "details_url": "https://github.com/glinthq/glint/actions/runs/9001/job/70004",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-11-29T10:00:05Z",
+      "completed_at": "2026-11-29T10:01:50Z",
+      "output": {
+        "title": null,
+        "summary": null,
+        "text": null,
+        "annotations_count": 0,
+        "annotations_url": "https://api.github.com/repos/glinthq/glint/check-runs/70004/annotations"
+      },
+      "check_suite": {
+        "id": 5001
+      },
+      "app": {
+        "id": 15368,
+        "slug": "github-actions",
+        "node_id": "MDM6QXBwMTUzNjg=",
+        "owner": {
+          "login": "github",
+          "id": 9919,
+          "type": "Organization"
+        },
+        "name": "GitHub Actions",
+        "description": "Automate your workflow from idea to production",
+        "external_url": "https://help.github.com/en/actions",
+        "html_url": "https://github.com/apps/github-actions"
+      },
+      "pull_requests": []
+    },
+    {
+      "id": 80001,
+      "name": "Lint",
+      "node_id": "CR_kwDO80001",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "external_id": "lint-5",
+      "url": "https://api.github.com/repos/glinthq/glint/check-runs/80001",
+      "html_url": "https://github.com/glinthq/glint/runs/80001",
+      "details_url": "https://lint.example.com/glinthq/glint/runs/5",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-11-29T10:00:03Z",
+      "completed_at": "2026-11-29T10:00:31Z",
+      "output": {
+        "title": "35 lines are too long",
+        "summary": "crates/glint-tools/src/agent/checks.rs:11: line 1 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:12: line 2 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:13: line 3 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:14: line 4 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:15: line 5 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:16: line 6 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:17: line 7 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:18: line 8 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:19: line 9 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:20: line 10 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:21: line 11 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:22: line 12 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:23: line 13 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:24: line 14 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:25: line 15 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:26: line 16 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:27: line 17 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:28: line 18 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:29: line 19 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:30: line 20 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:31: line 21 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:32: line 22 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:33: line 23 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:34: line 24 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:35: line 25 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:36: line 26 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:37: line 27 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:38: line 28 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:39: line 29 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:40: line 30 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:41: line 31 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:42: line 32 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:43: line 33 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:44: line 34 is longer than 100 characters\ncrates/glint-tools/src/agent/checks.rs:45: line 35 is longer than 100 characters",
+        "text": "More detail that Glint does not send.",
+        "annotations_count": 35,
+        "annotations_url": "https://api.github.com/repos/glinthq/glint/check-runs/80001/annotations"
+      },
+      "check_suite": {
+        "id": 5002
+      },
+      "app": {
+        "id": 424242,
+        "slug": "lint-bot",
+        "node_id": "MDM6QXBwNDI0MjQy",
+        "owner": {
+          "login": "lint-bot-dev",
+          "id": 77,
+          "type": "Organization"
+        },
+        "name": "Lint Bot",
+        "description": "",
+        "external_url": "https://lint.example.com",
+        "html_url": "https://github.com/apps/lint-bot"
+      },
+      "pull_requests": []
+    }
+  ]
+}

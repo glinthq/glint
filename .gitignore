@@ -1,0 +1,34 @@
+/target
+.DS_Store
+/dist
+/infra/update-worker/.wrangler
+/infra/extensions-worker/.wrangler
+/infra/update-worker/node_modules
+/fixtures/tools/node_modules
+/site/.cache
+/site/node_modules
+/infra/ci/commitlint/node_modules
+/site/.next
+/site/next-env.d.ts
+/site/tsconfig.tsbuildinfo
+__pycache__/
+
+# What this checkout keeps for itself: screenshots, logs, other checkouts.
+/.local
+
+# graphify code graph (.claude/skills/graphify, /graphify): local, rebuilt with `graphify update .`.
+/graphify-out
+
+# Claude Code: the harness in .claude/ is in the repo; these parts are per checkout.
+/.claude/worktrees
+/.claude/scope.local
+/.claude/settings.local.json
+
+# The perf runner: its own build, and the runs `cargo perf-test -- --json=<name>` saves.
+/tooling/perf/target
+/.perf-runs
+
+# The specs and the research notes. The maintainers keep theirs outside this repository; a checkout
+# may have them here as folders or links.
+/docs/specs
+/docs/research

@@ -1,0 +1,26 @@
+src/errors.ts(10,7): error TS2345: Argument of type '(value: number) => number' is not assignable to parameter of type '(value: string, index: number) => Promise<void>'.
+  Types of parameters 'value' and 'value' are incompatible.
+    Type 'string' is not assignable to type 'number'.
+src/errors.ts(11,7): error TS2322: Type 'Promise<Big>' is not assignable to type 'Promise<{ a: number; d: { g: { h: number; }; }; }>'.
+  Type 'Big' is not assignable to type '{ a: number; d: { g: { h: number; }; }; }'.
+    Types of property 'a' are incompatible.
+      Type 'string' is not assignable to type 'number'.
+src/errors.ts(12,36): error TS2322: Type '"danger"' is not assignable to type '"link" | "outline" | "primary" | "secondary" | "ghost" | "destructive"'.
+src/errors.ts(14,5): error TS2339: Property 'b' does not exist on type '{ a: number; }'.
+src/errors.ts(15,25): error TS2307: Cannot find module './missing' or its corresponding type declarations.
+src/errors.ts(16,1): error TS2552: Cannot find name 'undefinedName'. Did you mean 'undefined'?
+src/errors.ts(17,6): error TS2769: No overload matches this call.
+  Overload 1 of 2, '(x: string): void', gave the following error.
+    Argument of type 'number' is not assignable to parameter of type 'string'.
+  Overload 2 of 2, '(x: boolean): void', gave the following error.
+    Argument of type 'number' is not assignable to parameter of type 'boolean'.
+src/errors.ts(18,19): error TS7006: Parameter 'x' implicitly has an 'any' type.
+src/errors.ts(19,5): error TS2367: This comparison appears to be unintentional because the types '1' and '2' have no overlap.
+src/errors.ts(20,17): error TS7053: Element implicitly has an 'any' type because expression of type '"x"' can't be used to index type '{ a: number; }'.
+  Property 'x' does not exist on type '{ a: number; }'.
+src/errors.ts(21,7): error TS2322: Type '{ a1: string; a2: string; a3: string; a4: string; a5: string; a6: string; a7: string; a8: string; a9: string; a10: string; a11: string; a12: string; a13: string; a14: string; a15: string; a16: string; a17: string; ... 23 more ...; f(x: (y: { ...; }) => void): void; }' is not assignable to type 'number'.
+src/errors.ts(22,7): error TS2322: Type '"nope"' is not assignable to type '"it's"'.
+src/errors.ts(23,7): error TS2322: Type '`pre-${string}`' is not assignable to type '() => void'.
+src/errors.ts(24,7): error TS2739: Type '{ a: string; b: number; }' is missing the following properties from type 'Big': c, d
+tsconfig.legacy.json(3,5): error TS5101: Option 'baseUrl' is deprecated and will stop functioning in TypeScript 7.0. Specify compilerOption '"ignoreDeprecations": "6.0"' to silence this error.
+  Visit https://aka.ms/ts6 for migration information.

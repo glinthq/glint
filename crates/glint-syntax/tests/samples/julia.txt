@@ -1,0 +1,43 @@
+# A comment.
+module Shapes
+
+export area
+
+"""
+    area(r)
+
+Docstring.
+"""
+function area(r::Float64; scale = 1.5)
+    if r > 0 && scale != nothing
+        return pi * r^2 * scale
+    end
+    for i in 1:3
+        println("i = $i\n")
+    end
+    @assert true
+end
+
+struct Point
+    x::Int
+end
+
+end
+~~~ colors
+Comment             # A comment.
+DocComment          area(r)
+Keyword             module  export  function  struct
+Control             if  return  for
+Function            function «area»  println
+Macro               @assert
+Type                Point
+BuiltinType         Float64
+Constant            nothing
+Number              1.5
+Boolean             true
+String              «"i = »$i
+Operator            &&
+~~~ outline
+Module Shapes
+  Function area
+  Struct Point

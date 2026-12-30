@@ -1,0 +1,115 @@
+# Where the kit differs from shadcn on purpose: component | what differs | why.
+# What differs is a name its file exports, or a class or a property in it.
+
+# What GPUI cannot draw.
+dropdown-menu | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+context-menu | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+dialog | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+alert-dialog | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+popover | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+hover-card | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+tooltip | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+select | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+combobox | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+menubar | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+navigation-menu | `zoom-in-95` | GPUI scales nothing but an SVG: the kit has the fade and the slide, in the same time
+navigation-menu | `scale-90` | GPUI scales nothing but an SVG: the surface has the fade, in the same time
+dialog | `backdrop-blur-xs` | GPUI blurs nothing but a shadow: the kit's scrim is darker, 55% dark and 20% light
+alert-dialog | `backdrop-blur-xs` | GPUI blurs nothing but a shadow: the kit's scrim is darker, 55% dark and 20% light
+sheet | `backdrop-blur-xs` | GPUI blurs nothing but a shadow: the kit's scrim is darker, 55% dark and 20% light
+drawer | `backdrop-blur-xs` | GPUI blurs nothing but a shadow: the kit's scrim is darker, 55% dark and 20% light
+drawer | `--stack-scale-base` | GPUI scales nothing but an SVG: what waits behind is drawn narrower by as much
+toast | `scale(` | GPUI scales nothing but an SVG: what waits behind is drawn narrower by as much
+dropdown-menu | `tracking-widest` | GPUI has no letter spacing: the letters stand as the font has them
+context-menu | `tracking-widest` | GPUI has no letter spacing: the letters stand as the font has them
+command | `tracking-widest` | GPUI has no letter spacing: the letters stand as the font has them
+menubar | `tracking-widest` | GPUI has no letter spacing: the letters stand as the font has them
+empty | `tracking-tight` | GPUI has no letter spacing: the letters stand as the font has them
+attachment | `scroll-fade-x` | GPUI has no mask: a strip of the background's color, from clear to full, covers the edge
+code-block | `scroll-fade-x` | GPUI has no mask: a strip of the background's color, from clear to full, covers the edge
+message-scroller | `scroll-fade-b` | GPUI has no mask: a strip of the background's color, from clear to full, covers the edge
+# The light of `shimmer` is slanted by 20° in shadcn's CSS, which no component's file names. GPUI cuts
+# letters along the pixels: the kit's light stands upright.
+message-scroller | `data-[active=false]:scale-95` | GPUI scales nothing but an SVG: the button has the fade and the slide
+avatar | `after:mix-blend-darken` | GPUI blends no element with what is under it: the edge is drawn over the picture as it is
+empty | `text-balance` | GPUI breaks a line where it is full, and does not even the lines out
+alert | `text-balance` | GPUI breaks a line where it is full, and does not even the lines out
+drawer | `text-balance` | GPUI breaks a line where it is full, and does not even the lines out
+questionnaire | `text-pretty` | GPUI breaks a line where it is full, and does not look at the last one
+questionnaire | `tabular-nums` | the digits are as the font has them: Glint's have one width
+trace | `tabular-nums` | the digits are as the font has them: Glint's have one width
+sidebar | `tabular-nums` | the digits are as the font has them: Glint's have one width
+button-group | `focus-visible:z-10` | GPUI paints a group in its order: a button's focus ring is under the button after it
+checkbox | `after:-inset-x-3` | GPUI gives an element no press outside of its box: the words beside it take one too
+switch | `after:-inset-x-3` | GPUI gives an element no press outside of its box: the words beside it take one too
+radio-group | `after:-inset-x-3` | GPUI gives an element no press outside of its box: the words beside it take one too
+sidebar | `after:-inset-2` | GPUI gives an element no press outside of its box, and a wide window has no more room there either
+table | `<table` | GPUI lays out no tables: a column is as wide as its cells are told to be, and the others share the rest
+table | `border-b transition-colors` | GPUI paints a line over the fill of its element, and the browser beside it: under a selected row, and over the footer, the faded line is a little lighter
+table | `has-aria-expanded:bg-muted/50` | GPUI's styles do not see what is in an element: a row keeps its fill only under the pointer
+table | `[&:has([role=checkbox])]:pr-0` | GPUI's styles do not see what is in an element: a cell with a checkbox is told its padding
+accordion | `[&_a]:underline` | GPUI's styles do not see what is in an element: a link in it is the kit's `Link`, underlined by itself
+item | `[&>a]:underline` | GPUI's styles do not see what is in an element: a link in it is the kit's `Link`, underlined by itself
+item | `in-data-[slot=dropdown-menu-content]:p-0` | GPUI's styles do not see what an element is in: an item in a menu is told its padding
+input-otp | `data-[active=true]:z-10` | GPUI paints a group in its order: the ring of a box is under the box after it
+toggle-group | `focus-visible:z-10` | GPUI paints a group in its order: a toggle's focus ring is under the toggle after it
+
+# What is the browser's, not shadcn's.
+scroll-area | `<ScrollAreaPrimitive.Viewport` | a browser lets Tab come to what scrolls: in the kit it does when its owner says so, for most hold controls of their own
+scroll-area | `<ScrollBar />` | a system that hides its bars hides these: a Mac until something scrolls, Windows until the pointer is over the place
+native-select | `<select` | the open list is the system's on the web: the kit opens the list of `Select`
+textarea | `<textarea` | the grip in its corner that makes it larger is the browser's, and no class of shadcn draws it
+direction | `DirectionProvider` | gpui-base has one direction for the whole application, not for a part of a page
+pagination | `hidden sm:block` | a narrow browser hides the words beside the arrows: who has a narrow place gives them no words
+input-otp | `<OTPInput` | the browser's field under the boxes lets one go back to a character and type over it: in the kit one takes back the last
+slider | `length: _values.length` | gpui-base has a value or the two ends of a range: there are no three thumbs
+resizable | `<ResizablePrimitive.Group` | a page turns the panels round where one reads from the right: in the kit they stand from left to right, and their owner turns them
+
+# What is React's own business.
+dropdown-menu | `DropdownMenuPortal` | the kit draws a menu over everything by itself: there is no tree to leave
+context-menu | `ContextMenuPortal` | the kit draws a menu over everything by itself: there is no tree to leave
+dialog | `DialogPortal` | the kit draws a dialog over everything by itself: there is no tree to leave
+alert-dialog | `AlertDialogPortal` | the kit draws a dialog over everything by itself: there is no tree to leave
+drawer | `DrawerPortal` | the kit draws a drawer over everything by itself: there is no tree to leave
+menubar | `MenubarPortal` | the kit draws a menu over everything by itself: there is no tree to leave
+sidebar | `SIDEBAR_COOKIE_NAME` | a page remembers in a cookie: in the kit its owner is told, and remembers as it likes
+toast | `ToastPortal` | the toasts are drawn where the application puts the `Toaster`: there is no tree to leave
+toast | `useToastManager` | a hook that finds the manager: in the kit the `Toaster` is an entity that its owner has
+toast | `createToastManager` | makes a manager outside of React's tree: in the kit the `Toaster` is an entity
+toast | `toast` | one manager for a whole page: an application has a `Toaster` in every window
+tooltip | `TooltipProvider` | how long a tooltip waits is the window's, one time for all
+button | `buttonVariants` | a function that returns class names: in the kit the variant is `ButtonVariant`
+button-group | `buttonGroupVariants` | a function that returns class names: in the kit the variant is the group's orientation
+toggle | `toggleVariants` | a function that returns class names: in the kit the variant is `ToggleVariant`
+badge | `badgeVariants` | a function that returns class names: in the kit the variant is `BadgeVariant`
+marker | `markerVariants` | a function that returns class names: in the kit the variant is `MarkerVariant`
+tabs | `tabsListVariants` | a function that returns class names: in the kit the variant is `TabsVariant`
+
+# Where a layer stands, how wide it is and how it goes are the application's ("What stays Glint's").
+dropdown-menu | `w-(--anchor-width)` | a menu is as wide as its longest label, not as the button it opens from
+context-menu | `alignOffset = 4` | a menu opens with its corner at the pointer, not 4 px under it
+dropdown-menu | `data-closed:animate-out` | a menu is gone at once: what a row does shows without waiting for a fade
+context-menu | `data-closed:animate-out` | a menu is gone at once: what a row does shows without waiting for a fade
+menubar | `data-closed:animate-out` | a menu is gone at once: what a row does shows without waiting for a fade
+combobox | `data-closed:animate-out` | a list is gone at once: what was chosen shows without waiting for a fade
+dialog | `data-closed:animate-out` | a dialog is gone at once: what is under it shows without waiting for a fade
+alert-dialog | `data-closed:animate-out` | a question is gone at once: what is under it shows without waiting for a fade
+popover | `data-closed:animate-out` | a popover is gone at once: what is under it shows without waiting for a fade
+hover-card | `data-closed:animate-out` | a card is gone at once: what is under it shows without waiting for a fade
+tooltip | `data-closed:animate-out` | a tooltip is gone at once: what is under it shows without waiting for a fade
+
+# What shadcn's own classes miss.
+radio-group | `disabled:opacity-50` | it does not reach Base UI's `span`: the kit fades an answer as it does a checkbox
+slider | `focus-visible:ring-3` | no browser shows it, for Base UI gives the focus to a field inside the thumb: the kit draws it
+menubar | `outline-hidden select-none hover:bg-muted` | the original shows nothing for the keyboard: the kit lights the name it is on as one under the pointer
+navigation-menu | `disabled:pointer-events-none disabled:opacity-50` | it does not reach Base UI's button, which is not disabled for the browser: the kit fades a name as it does a button
+sidebar | `mx-2 w-auto` | it loses to the line's own `w-full`, and the line sticks out over the page: in the kit it ends before its margin
+combobox | `<InputGroupInput disabled={disabled} />` | the words of an empty field that is off are fainter by half too, as the whole field is
+combobox | `<ComboboxPrimitive.Input` | Esc in a closed one lets go of what is chosen: in the kit it goes to what the field is in
+sidebar | `data-slot="sidebar-inner"` | folded to its icons, the words of its foot are cut at its edge and do not run over the page
+carousel | `useCarousel` | React's way to the state around a part: the kit's parts ask their context, and an owner holds a `CarouselApi`
+carousel | `plugins?` | Embla's own plugins are JavaScript: an owner moves a carousel by its `CarouselApi`
+carousel | `onKeyDownCapture` | an arrow in a field that is on a slide moves its caret, and not the slides
+sonner | `toaster group` | the original's font is the system's: in the kit a toast has the font of the page
+chart | `[&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground` | Recharts 3.8 keeps the words of a tick elsewhere and they stay #666, dim on a dark page: the kit gives them this color
+chart | `border-[1.5px]` | the browser that measures draws a line of 1 px of it on each side: the kit's dashes are 3 px wide, as on a screen of two pixels to a px

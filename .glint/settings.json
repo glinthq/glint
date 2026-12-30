@@ -1,0 +1,12 @@
+{
+  // Tasks live with Glint's other files in .glint, outside git.
+  "glint.work.folder": ".glint/tasks",
+  // Import Specs reads this folder. Only task folders reserve numbers.
+  "glint.work.alsoNumbered": ["docs/specs"],
+  // The plan agent writes this repository's spec with /spec, the build agent builds it with
+  // /implement.
+  "glint.work.planPrompt": "/spec for task {number} ({title}). Read {lessons} first if it exists. Ask me when a choice is mine. Write the spec as docs/specs/{number}-<slug>.md, a folder that git ignores: the task's number, not the next free one in docs/specs, which a task planned at the same time also takes. If that number is already in docs/specs, ask me. Use the spec's project-relative path in place of PATH below. If {task}/task.json exists, read it with `\"$GLINT\" task show`, write research.md in {task}, record decisions and pain points with `\"$GLINT\" task decision \"text\"` and `\"$GLINT\" task note \"text\"`, then run `\"$GLINT\" task spec PATH` followed by `\"$GLINT\" task ready` and stop. Never edit task.json. For a legacy Markdown task only, read {task}/task.md, record decisions and pain points there and set `spec: PATH` and `ready: true` in its header.",
+  "glint.work.buildPrompt": "/implement {spec}. Read {lessons} first if it exists. For a JSON task run `\"$GLINT\" task show`, record decisions and pain points with `\"$GLINT\" task decision \"text\"` and `\"$GLINT\" task note \"text\"`. When the work is committed and the project checks pass, run `\"$GLINT\" task status review` and stop. Never edit task.json. For a legacy Markdown task only, use {task}/task.md for notes and set `stage: review` there after the same checks.",
+  // The reviewer and every task agent read the harness's lessons, and the reviewer adds to them.
+  "glint.work.lessons": "docs/harness/LESSONS.md"
+}

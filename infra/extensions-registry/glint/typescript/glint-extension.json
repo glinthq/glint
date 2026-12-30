@@ -1,0 +1,43 @@
+// glint-extension.json — the TypeScript extension (spec 020 publishes it)
+{
+  "id": "typescript",
+  "name": "TypeScript and JavaScript",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Completions, problems, go to definition and rename for TypeScript and JavaScript, with TypeScript 7.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.5.0",
+  "keywords": ["javascript", "tsx", "jsx", "node"],
+  "contributes": {
+    "languageServers": [
+      {
+        "id": "typescript",
+        "name": "TypeScript",
+        "languages": ["typescript", "typescriptreact", "javascript", "javascriptreact"],
+        // the project's own TypeScript 7, run without its Node.js launcher: the system's
+        // package found as Node.js finds it from the project's `typescript` (npm, pnpm, Yarn)
+        "programs": [
+          { "resolve": "@typescript/typescript-{npm-os}-{npm-cpu}/lib/tsc", "from": "typescript", "args": ["--lsp", "--stdio"] }
+        ],
+        "download": { "from": "tsc", "args": ["--lsp", "--stdio"] }
+      }
+    ]
+  },
+  "downloads": {
+    "tsc": {
+      "npm": "@typescript/typescript-{npm-os}-{npm-cpu}",
+      "version": "7.0.2",
+      "program": "lib/tsc",
+      // npm's dist.integrity of each system's package, pinned so the signed index covers the program
+      "integrity": {
+        "macos-aarch64": "sha512-gowzar9MwS/aRWp6f3a4KUqzRjAZjOsmGNCM6LcTgXum+dBfgsBVMN+AgvOCCbguXyick6LJhpBszxMebJ8syA==",
+        "macos-x86_64": "sha512-SZ9xZInqApNlNGc9s0W1VSsktYSOe9cFqNOIqmN1Gs8SmkjKZYFt017G4VwPxASInODuAdbTW7sXiFUf893RgA==",
+        "linux-x86_64": "sha512-EYdf2cNg7rgCWJnxCdJ+F3V39O8ihb37eHAu1LK8oAFizgTQbPOK7zHHXbPt8rX24COqODXeI3sIf0fCXG7H/A==",
+        "linux-aarch64": "sha512-Qh4eU4/y3yDjnfjjyPYihMj5/ODIlmt+Bzu17OI+fiSRDW57QmU5SiN63exPRNJPKUzcc1INa1NXdrJ+MqHjUQ==",
+        "windows-x86_64": "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g==",
+        "windows-aarch64": "sha512-Gyl1Vy6OsWesLzmq+EP0Fb7b4Nid5232AvcA2SFcdYreldpNtYFFofPjnt62y9hQy7VTaZp65ICJjuAQRaVcIQ=="
+      }
+    }
+  }
+}

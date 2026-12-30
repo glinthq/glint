@@ -1,0 +1,67 @@
+# How cargo-nextest runs Glint's tests: scripts/check.sh and the three CI jobs. Every test runs in a
+# process of its own, beside the tests of the other crates.
+#
+#   cargo nextest run --workspace                     what the oracle runs (profile default)
+#   cargo nextest run --workspace --profile ci        what CI runs: the same, and a JUnit report
+#
+# nextest does not run doctests: `cargo test --doc` runs them after it, in both.
+
+# The version CI installs (ci.yml, NEXTEST_VERSION; infra/ci/test_repository.py keeps the two the
+# same). An older nextest refuses this file and names the version it needs, rather than reading
+# options it does not know.
+nextest-version = { required = "0.9.154" }
+
+[test-groups]
+# glint-platform's process tests, one at a time. Inside one process
+# `glint_platform::process::start_alone` keeps two program starts apart, so that a child cannot take
+# another start's pipes along. Separate processes cannot take each other's pipes, so nextest's own
+# process per test already covers that. The group is a margin, not a need: these tests start many
+# programs (one starts 1,200 at once to catch a stray pipe), and taking turns costs seconds.
+start-alone = { max-threads = 1 }
+
+[profile.default]
+# A flaky test is fixed, not retried (out of scope). Until it is fixed it waits in quarantine: the
+# tests named in `[profile.quarantine]` below are left out of every run, here and in CI (whose
+# profile takes this one's), so that a red run means something broke. None is there now.
+default-filter = "not ( none() )"
+retries = 0
+# Every test to the end: one run shows all that fails.
+fail-fast = false
+# Named as slow after a minute (HANG_GUARD, the longest a test waits for an event), stopped and
+# failed after five: a test that waits longer than that waits for something that never comes.
+slow-timeout = { period = "60s", terminate-after = 5 }
+# A failure's output where the run ends, beside the list of what failed: the oracle shows the
+# tail of its log.
+failure-output = "immediate-final"
+status-level = "fail"
+final-status-level = "slow"
+
+[[profile.default.overrides]]
+filter = "package(glint-platform) & test(/^process::/)"
+test-group = "start-alone"
+
+# CI: the default profile's settings and groups, which every profile takes, and a JUnit report.
+[profile.ci]
+
+[profile.ci.junit]
+# target/nextest/ci/junit.xml in the checkout (nextest's store is the workspace's target/ even when
+# CARGO_TARGET_DIR is elsewhere), which the jobs upload.
+path = "junit.xml"
+
+# The quarantine: tests that failed on runs that broke nothing they test. It is empty, which nextest
+# writes `none()`. With tests in it, run them alone with
+#
+#   cargo nextest run --workspace --profile quarantine
+#
+# A test is named here one by one, as `(binary_id(glint-app::tests) & test(=module::name))` joined
+# with `|`, in both filters, and a note here says why it waits and what is known of its cause. Of
+# the five that waited here until 2026-12-26 only one was just slow: one met a race in Glint, one
+# an endless loop in it, and two a turn's end it missed. Look for a bug first.
+#
+# A fixed test leaves this list, the default profile's filter above and the notes here in the same
+# change (infra/ci/test_repository.py checks that the three agree). A test is quarantined, not deleted
+# or `#[ignore]`d, so that it is still built, still listed and still one command away. A test that
+# fails only on one system is quarantined in its code instead (`#[cfg_attr(windows, ignore =
+# "quarantine: …")]`), since a filter cannot name a system: glint-link `finding::mdns` on Windows.
+[profile.quarantine]
+default-filter = "none()"

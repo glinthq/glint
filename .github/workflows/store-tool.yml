@@ -1,0 +1,45 @@
+# Store tool: builds glint-store for glinthq/extensions, whose workflows check a pull request with it,
+# build the archives and sign the store's index. That repository keeps the program in its release
+# `tools` and pins its SHA-256, which this run prints, so anyone can see which commit the program that
+# signs the store was built from.
+#
+# Started by hand, when the store needs a newer one. It publishes nothing and holds no secret.
+# infra/ci/test_workflows.py checks this file.
+name: Store tool
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  linux:
+    name: Linux
+    # The system the store's workflows run on: the program needs its C library.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # Without the cache: nothing another run left behind goes into the program that gets the
+      # store's key. The build's own folder is outside the checkout, since its path ends up in the
+      # program: like this one commit gives the same bytes in a repository of any name.
+      - name: glint-store
+        run: |
+          cargo build --release --locked -p glint-extensions --bin glint-store --target-dir "$RUNNER_TEMP/target"
+          mv "$RUNNER_TEMP/target/release/glint-store" glint-store-linux-x86_64
+          sha256sum glint-store-linux-x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glint-store-linux-x86_64
+          path: glint-store-linux-x86_64
+          if-no-files-found: error

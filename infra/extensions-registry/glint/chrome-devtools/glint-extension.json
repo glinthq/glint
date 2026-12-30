@@ -1,0 +1,50 @@
+// glint-extension.json — the Chrome DevTools connector (spec 026)
+{
+  "id": "chrome-devtools",
+  "name": "Chrome DevTools",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Chrome's DevTools for your agents: pages, console, network and performance.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "browser",
+    "debugging",
+    "performance"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "chrome-devtools",
+        "local": {
+          "npx": "chrome-devtools-mcp@1.16.0",
+          "args": []
+        },
+        "tools": [
+          {
+            "name": "navigate_page",
+            "description": "Opens a page."
+          },
+          {
+            "name": "take_snapshot",
+            "description": "Reads the page's text."
+          },
+          {
+            "name": "list_console_messages",
+            "description": "Lists the console's messages."
+          },
+          {
+            "name": "list_network_requests",
+            "description": "Lists the network requests."
+          },
+          {
+            "name": "performance_start_trace",
+            "description": "Records a performance trace."
+          }
+        ]
+      }
+    ]
+  }
+}

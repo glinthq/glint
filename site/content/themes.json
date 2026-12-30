@@ -1,0 +1,434 @@
+[
+  {
+    "id": "dracula-theme.theme-dracula",
+    "version": "2.25.1",
+    "theme": "Dracula Theme",
+    "name": "Dracula",
+    "search": "dracula",
+    "light": false,
+    "colors": {
+      "b": "#282a36",
+      "x": "#f8f8f2",
+      "k": "#ff79c6",
+      "s": "#f1fa8c",
+      "f": "#50fa7b",
+      "t": "#8be9fd",
+      "n": "#bd93f9",
+      "c": "#6272a4"
+    }
+  },
+  {
+    "id": "GitHub.github-vscode-theme",
+    "version": "6.8.0",
+    "theme": "GitHub Light",
+    "name": "GitHub Light",
+    "search": "github",
+    "light": true,
+    "colors": {
+      "b": "#ffffff",
+      "x": "#24292e",
+      "k": "#d73a49",
+      "s": "#032f62",
+      "f": "#6f42c1",
+      "t": "#6f42c1",
+      "n": "#005cc5",
+      "c": "#6a737d"
+    }
+  },
+  {
+    "id": "Catppuccin.catppuccin-vsc",
+    "version": "3.19.0",
+    "theme": "Catppuccin Mocha",
+    "name": "Catppuccin Mocha",
+    "search": "catppuccin",
+    "light": false,
+    "colors": {
+      "b": "#1e1e2e",
+      "x": "#cdd6f4",
+      "k": "#cba6f7",
+      "s": "#a6e3a1",
+      "f": "#89b4fa",
+      "t": "#f9e2af",
+      "n": "#fab387",
+      "c": "#9399b2"
+    }
+  },
+  {
+    "id": "vscode.theme-solarized-light",
+    "version": "1.95.3",
+    "theme": "Solarized Light",
+    "name": "Solarized Light",
+    "search": "solarized",
+    "light": true,
+    "colors": {
+      "b": "#fdf6e3",
+      "x": "#657b83",
+      "k": "#859900",
+      "s": "#2aa198",
+      "f": "#268bd2",
+      "t": "#cb4b16",
+      "n": "#d33682",
+      "c": "#93a1a1"
+    }
+  },
+  {
+    "id": "jdinhlife.gruvbox",
+    "version": "1.29.2",
+    "theme": "Gruvbox Dark Medium",
+    "name": "Gruvbox Dark",
+    "search": "gruvbox",
+    "light": false,
+    "colors": {
+      "b": "#282828",
+      "x": "#ebdbb2",
+      "k": "#fb4934",
+      "s": "#b8bb26",
+      "f": "#fabd2f",
+      "t": "#fabd2f",
+      "n": "#d3869b",
+      "c": "#928374"
+    }
+  },
+  {
+    "id": "arcticicestudio.nord-visual-studio-code",
+    "version": "0.19.0",
+    "theme": "Nord",
+    "name": "Nord",
+    "search": "nord",
+    "light": false,
+    "colors": {
+      "b": "#2e3440",
+      "x": "#d8dee9",
+      "k": "#81a1c1",
+      "s": "#a3be8c",
+      "f": "#88c0d0",
+      "t": "#8fbcbb",
+      "n": "#b48ead",
+      "c": "#616e88"
+    }
+  },
+  {
+    "id": "enkia.tokyo-night",
+    "version": "1.1.2",
+    "theme": "Tokyo Night",
+    "name": "Tokyo Night",
+    "search": "tokyo night",
+    "light": false,
+    "colors": {
+      "b": "#1a1b26",
+      "x": "#a9b1d6",
+      "k": "#bb9af7",
+      "s": "#9ece6a",
+      "f": "#7aa2f7",
+      "t": "#c0caf5",
+      "n": "#ff9e64",
+      "c": "#51597d"
+    }
+  },
+  {
+    "id": "zhuangtongfa.material-theme",
+    "version": "3.20.7",
+    "theme": "One Dark Pro",
+    "name": "One Dark Pro",
+    "search": "onedark",
+    "light": false,
+    "colors": {
+      "b": "#282c34",
+      "x": "#abb2bf",
+      "k": "#c678dd",
+      "s": "#98c379",
+      "f": "#61afef",
+      "t": "#e5c07b",
+      "n": "#d19a66",
+      "c": "#7f848e"
+    }
+  },
+  {
+    "id": "Catppuccin.catppuccin-vsc",
+    "version": "3.19.0",
+    "theme": "Catppuccin Latte",
+    "name": "Catppuccin Latte",
+    "search": "catppuccin",
+    "light": true,
+    "colors": {
+      "b": "#eff1f5",
+      "x": "#4c4f69",
+      "k": "#8839ef",
+      "s": "#40a02b",
+      "f": "#1e66f5",
+      "t": "#df8e1d",
+      "n": "#fe640b",
+      "c": "#7c7f93"
+    }
+  },
+  {
+    "id": "mvllow.rose-pine",
+    "version": "2.15.2",
+    "theme": "Rosé Pine",
+    "name": "Rosé Pine",
+    "search": "rose pine",
+    "light": false,
+    "colors": {
+      "b": "#191724",
+      "x": "#e0def4",
+      "k": "#31748f",
+      "s": "#f6c177",
+      "f": "#ebbcba",
+      "t": "#9ccfd8",
+      "n": "#ebbcba",
+      "c": "#6e6a86"
+    }
+  },
+  {
+    "id": "sdras.night-owl",
+    "version": "2.1.1",
+    "theme": "Night Owl",
+    "name": "Night Owl",
+    "search": "night owl",
+    "light": false,
+    "colors": {
+      "b": "#011627",
+      "x": "#d6deeb",
+      "k": "#c792ea",
+      "s": "#ecc48d",
+      "f": "#82aaff",
+      "t": "#ffcb8b",
+      "n": "#f78c6c",
+      "c": "#637777"
+    }
+  },
+  {
+    "id": "teabyii.ayu",
+    "version": "1.6.0",
+    "theme": "Ayu Light",
+    "name": "Ayu Light",
+    "search": "ayu",
+    "light": true,
+    "colors": {
+      "b": "#fcfcfc",
+      "x": "#5c6166",
+      "k": "#fa8532",
+      "s": "#86b300",
+      "f": "#eba400",
+      "t": "#22a4e6",
+      "n": "#a37acc",
+      "c": "#adaeb1"
+    }
+  },
+  {
+    "id": "vscode.theme-monokai",
+    "version": "1.95.3",
+    "theme": "Monokai",
+    "name": "Monokai",
+    "search": "monokai",
+    "light": false,
+    "colors": {
+      "b": "#272822",
+      "x": "#f8f8f2",
+      "k": "#f92672",
+      "s": "#e6db74",
+      "f": "#a6e22e",
+      "t": "#a6e22e",
+      "n": "#ae81ff",
+      "c": "#88846f"
+    }
+  },
+  {
+    "id": "GitHub.github-vscode-theme",
+    "version": "6.8.0",
+    "theme": "GitHub Dark",
+    "name": "GitHub Dark",
+    "search": "github",
+    "light": false,
+    "colors": {
+      "b": "#24292e",
+      "x": "#e1e4e8",
+      "k": "#f97583",
+      "s": "#9ecbff",
+      "f": "#b392f0",
+      "t": "#b392f0",
+      "n": "#79b8ff",
+      "c": "#6a737d"
+    }
+  },
+  {
+    "id": "mvllow.rose-pine",
+    "version": "2.15.2",
+    "theme": "Rosé Pine Dawn",
+    "name": "Rosé Pine Dawn",
+    "search": "rose pine",
+    "light": true,
+    "colors": {
+      "b": "#faf4ed",
+      "x": "#575279",
+      "k": "#286983",
+      "s": "#ea9d34",
+      "f": "#d7827e",
+      "t": "#56949f",
+      "n": "#d7827e",
+      "c": "#9893a5"
+    }
+  },
+  {
+    "id": "RobbOwen.synthwave-vscode",
+    "version": "0.1.20",
+    "theme": "SynthWave '84",
+    "name": "SynthWave '84",
+    "search": "synthwave",
+    "light": false,
+    "colors": {
+      "b": "#262335",
+      "x": "#bbbbbb",
+      "k": "#fede5d",
+      "s": "#ff8b39",
+      "f": "#36f9f6",
+      "t": "#fe4450",
+      "n": "#f97e72",
+      "c": "#848bbd"
+    }
+  },
+  {
+    "id": "johnpapa.winteriscoming",
+    "version": "1.5.1",
+    "theme": "Winter is Coming (Dark Blue)",
+    "name": "Winter is Coming",
+    "search": "winter",
+    "light": false,
+    "colors": {
+      "b": "#011627",
+      "x": "#a7dbf7",
+      "k": "#00bff9",
+      "s": "#bcf0c0",
+      "f": "#87aff4",
+      "t": "#d29ffc",
+      "n": "#8dec95",
+      "c": "#999999"
+    }
+  },
+  {
+    "id": "antfu.theme-vitesse",
+    "version": "1.0.1",
+    "theme": "Vitesse Light",
+    "name": "Vitesse Light",
+    "search": "vitesse",
+    "light": true,
+    "colors": {
+      "b": "#ffffff",
+      "x": "#393a34",
+      "k": "#1e754f",
+      "s": "#b56959",
+      "f": "#59873a",
+      "t": "#2e8f82",
+      "n": "#2f798a",
+      "c": "#a0ada0"
+    }
+  },
+  {
+    "id": "wesbos.theme-cobalt2",
+    "version": "2.4.3",
+    "theme": "Cobalt2",
+    "name": "Cobalt2",
+    "search": "cobalt2",
+    "light": false,
+    "colors": {
+      "b": "#193549",
+      "x": "#ffffff",
+      "k": "#ffc600",
+      "s": "#a5ff90",
+      "f": "#ffc600",
+      "t": "#80ffbb",
+      "n": "#ff628c",
+      "c": "#0088ff"
+    }
+  },
+  {
+    "id": "metaphore.kanagawa-vscode-color-theme",
+    "version": "0.5.0",
+    "theme": "Kanagawa Wave",
+    "name": "Kanagawa",
+    "search": "kanagawa",
+    "light": false,
+    "colors": {
+      "b": "#1f1f28",
+      "x": "#dcd7ba",
+      "k": "#957fb8",
+      "s": "#98bb6c",
+      "f": "#7e9cd8",
+      "t": "#7aa89f",
+      "n": "#d27e99",
+      "c": "#727169"
+    }
+  },
+  {
+    "id": "akamud.vscode-theme-onelight",
+    "version": "2.3.0",
+    "theme": "Atom One Light",
+    "name": "Atom One Light",
+    "search": "onelight",
+    "light": true,
+    "colors": {
+      "b": "#fafafa",
+      "x": "#383a42",
+      "k": "#a626a4",
+      "s": "#50a14f",
+      "f": "#4078f2",
+      "t": "#c18401",
+      "n": "#986801",
+      "c": "#a0a1a7"
+    }
+  },
+  {
+    "id": "daltonmenezes.aura-theme",
+    "version": "2.1.2",
+    "theme": "Aura Dark",
+    "name": "Aura Dark",
+    "search": "aura",
+    "light": false,
+    "colors": {
+      "b": "#15141b",
+      "x": "#edecee",
+      "k": "#a277ff",
+      "s": "#61ffca",
+      "f": "#ffca85",
+      "t": "#82e2ff",
+      "n": "#61ffca",
+      "c": "#6d6d6d"
+    }
+  },
+  {
+    "id": "ahmadawais.shades-of-purple",
+    "version": "7.3.6",
+    "theme": "Shades of Purple",
+    "name": "Shades of Purple",
+    "search": "shades",
+    "light": false,
+    "colors": {
+      "b": "#2d2b55",
+      "x": "#ffffff",
+      "k": "#ff9d00",
+      "s": "#a5ff90",
+      "f": "#fad000",
+      "t": "#80ffbb",
+      "n": "#ff628c",
+      "c": "#b362ff"
+    }
+  },
+  {
+    "id": "vscode.theme-solarized-dark",
+    "version": "1.95.3",
+    "theme": "Solarized Dark",
+    "name": "Solarized Dark",
+    "search": "solarized",
+    "light": false,
+    "colors": {
+      "b": "#002b36",
+      "x": "#839496",
+      "k": "#859900",
+      "s": "#2aa198",
+      "f": "#268bd2",
+      "t": "#cb4b16",
+      "n": "#d33682",
+      "c": "#586e75"
+    }
+  }
+]

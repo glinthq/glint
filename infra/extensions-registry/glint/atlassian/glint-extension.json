@@ -1,0 +1,31 @@
+// glint-extension.json — the Atlassian connector (spec 026)
+{
+  "id": "atlassian",
+  "name": "Atlassian",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Jira issues and Confluence pages, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "jira",
+    "confluence",
+    "issues",
+    "wiki"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "atlassian",
+        "remote": {
+          "url": "https://mcp.atlassian.com/v2/mcp"
+        },
+        "signIn": {
+          "oauth": true
+        }
+      }
+    ]
+  }
+}

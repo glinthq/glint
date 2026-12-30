@@ -1,0 +1,65 @@
+Glint
+Copyright 2026 The Glint Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes software developed by others:
+
+- vendor/gpui-pre: GPUI, Copyright 2022 - 2025 Zed Industries, Inc., Apache License 2.0
+  (vendor/gpui-pre/LICENSE-APACHE), with Glint's patches listed in vendor/README.md.
+- vendor/tree-sitter: tree-sitter, Copyright (c) 2018 Max Brunsfeld, MIT License
+  (vendor/tree-sitter/LICENSE), with the change vendor/README.md names.
+- vendor/tree-sitter-scss: the SCSS grammar for tree-sitter, Copyright (c) 2024 Amaan Qureshi, MIT
+  License (vendor/tree-sitter-scss/LICENSE), with the change vendor/README.md names.
+- vendor/tree-sitter-powershell: the PowerShell grammar for tree-sitter, Copyright (c) 2023 Airbus
+  CERT, MIT License (vendor/tree-sitter-powershell/LICENSE), with the change vendor/README.md names.
+- crates/glint-syntax/queries/julia/highlights.scm: a copy of tree-sitter-julia's highlight query,
+  Copyright (c) 2018 Max Brunsfeld, GitHub, MIT License (crates/glint-syntax/queries/julia/LICENSE),
+  with Glint's changes noted at its top.
+- crates/glint-syntax/queries/javascript/injections.scm: adapted from tree-sitter-javascript's
+  query, Copyright (c) 2014 Max Brunsfeld, MIT License.
+- crates/glint-terminal/src/model/selection_text.rs: adapted from alacritty_terminal 0.26, Copyright
+  the Alacritty contributors, Apache License 2.0, with the fix its top describes.
+- crates/glint-agent/src/handoff.rs: the choice of what history goes to another agent is a port
+  of T3 Code's handoffBudget.ts (packages/provider-core/src/server/handoffBudget.ts),
+  Copyright (c) 2026 T3 Tools Inc., MIT License.
+- crates/glint-theme/src/palette.rs: the colour values of Tailwind CSS 4.1.11's palette, Copyright
+  (c) Tailwind Labs, Inc., MIT License (assets/licences/tailwindcss.txt).
+- crates/glint-kit: how its components look is shadcn/ui's, Copyright (c) 2023 shadcn, MIT License
+  (assets/licences/shadcn-ui.txt), whose files are in crates/glint-kit/shadcn/registry/. In its
+  src/, menu.rs, dropdown_menu.rs, context_menu.rs, menubar.rs, typing.rs, message_scroller.rs,
+  shimmer.rs and window_frame.rs are adapted from gpui-component 0.13.0, Copyright 2024 - 2026
+  Longbridge, Apache License 2.0, with Glint's changes noted at their tops. The numbers and colours in
+  sonner.rs are those of Sonner 2.0.8's stylesheet, Copyright (c) 2023 Emil Kowalski, MIT License
+  (assets/licences/sonner.txt). Three parts behave as the libraries under shadcn/ui's do, and are
+  written after them: calendar.rs after React Day Picker, Copyright (c) 2014-2026 Giampaolo
+  Bellavite and contributors, MIT License (assets/licences/react-day-picker.txt); carousel_engine.rs
+  is a port of Embla Carousel 8.6, Copyright (c) 2019-present David Jerleke, MIT License
+  (assets/licences/embla-carousel.txt); chart.rs and the files whose names start with chart_ after
+  Recharts 3.8, Copyright (c) 2015-present recharts, MIT License (assets/licences/recharts.txt), and
+  d3-array, d3-scale and d3-shape, Copyright 2010-2026 Mike Bostock, ISC License
+  (assets/licences/d3.txt).
+- assets/fonts/: JetBrains Mono, SIL Open Font License 1.1.
+- crates/glint-ui/assets/file-types/: file icons from Seti UI, devicon and VS Code, under the
+  licences next to them.
+- The interface's other icons, which come with the crate gpui-kit-assets: Lucide, Copyright (c) 2026
+  Lucide Icons and Contributors, ISC License. Some of them are from Feather, Copyright (c)
+  2013-present Cole Bemis, MIT License.
+- tooling/lints: Zed's dylint lints, Copyright 2022 - 2025 Zed Industries, Inc., Apache License
+  2.0 (tooling/lints/LICENSE-APACHE), with Glint's changes listed in tooling/lints/README.md. It
+  is a development tool and no part of a release.
+- tooling/perf and crates/glint-perf-macros: Zed's perf runner and its `#[perf]` attribute
+  (from crates/util_macros), Copyright 2022 - 2025 Zed Industries, Inc., Apache License 2.0
+  (tooling/perf/LICENSE-APACHE, crates/glint-perf-macros/LICENSE-APACHE), with Glint's
+  changes noted at the top of their sources. They are development tools and no part of a
+  release.
+- .claude/skills/graphify: the skill of Graphify 0.9.102, Copyright 2026 Safi Shamsi and the
+  Graphify contributors, Apache License 2.0, with Glint's own rules at the top of its SKILL.md. It is
+  a development tool and no part of a release.
+
+THIRD-PARTY-LICENSES.md holds the licences of the Rust crates a release links, and of the font, the
+icons, the colours and the code named here.
+
+The marks in assets/agents/ and site/brand/ that name Claude, OpenAI and Cursor belong to their
+owners (assets/agents/README.md says where they come from). They are not under the Apache License,
+and neither are Glint's own name and logo (the licence's section 6).

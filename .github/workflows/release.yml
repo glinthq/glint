@@ -1,0 +1,321 @@
+# Builds a release of Glint for Linux, Windows and macOS, signs the archives, joins the platforms
+# into one update feed and leaves everything in a DRAFT GitHub release. Publishing the draft is a
+# person's step: that is the moment installed copies start to update (docs/RELEASING.md).
+#
+#   prepare  the tag is the workspace's version; the public key to compile in
+#   linux    built in an Ubuntu 22.04 container, so it runs on glibc 2.35 and later
+#   windows  the archive and the installer
+#   macos    the universal archive and the disk image, signed ad hoc
+#   publish  glint-release built from the tag, the archives signed, the feed joined and checked,
+#            the draft release
+#
+# Every job runs on a machine of GitHub's that is thrown away after it. The release key reaches only
+# prepare and publish. The build jobs get no secret and make unsigned archives
+# (GLINT_RELEASE_UNSIGNED=1 in the release scripts), and no job uses a cache. publish runs no program
+# they made: it builds glint-release itself, and takes from them only the eight release files
+# (infra/ci/sign-release.sh).
+#
+# Runs when a tag v<version> is pushed (the version must be the workspace's), or from "Run
+# workflow" on such a tag.
+#
+# Secret, in the environment `release`, which only a tag v* may use (docs/OPEN-SOURCE.md):
+#   GLINT_RELEASE_KEY   the contents of the release key file
+#                       (~/.config/glint-release/release.key)
+# Variables of the repository (Settings → Secrets and variables → Actions → Variables):
+#   GLINT_UPDATE_URL    the address latest.json is served at; every build carries it, so it is no
+#                       secret
+#   GLINT_NEXT_PUBLIC_KEY  only while changing the release key: the next key's public half,
+#                       compiled into the builds instead of the current one (docs/RELEASING.md)
+# infra/ci/test_workflows.py checks this file.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  GLINT_DIST: dist
+
+jobs:
+  prepare:
+    name: Version and key
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      public_key: ${{ steps.key.outputs.public_key }}
+    steps:
+      # Only the owner releases (docs/OPEN-SOURCE.md, "Who may release and merge"). The tag
+      # ruleset already lets no one else push a tag v*; this also stops "Run workflow" and
+      # re-runs that anyone else starts. The tag's own commit supplies this file, so this is
+      # the second lock, not the first.
+      # The owner is checked by the account's number, which stays when the login is renamed.
+      - name: The owner starts it
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER_ID: "348170372"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "users/$ACTOR" --jq .id)"
+          if [[ "$id" != "$OWNER_ID" ]]; then
+            echo "::error::only the owner (account $OWNER_ID) releases Glint; $ACTOR ($id) started this run"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      # The tag names the version the workspace builds.
+      - id: version
+        run: |
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)"
+          if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::this runs on the tag v$version (the workspace's version), not on $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A build with no address would never look for an update.
+      - name: The feed's address is set
+        env:
+          UPDATE_URL: ${{ vars.GLINT_UPDATE_URL }}
+        run: |
+          if [[ ! "$UPDATE_URL" =~ ^https://[^[:space:]]+/latest\.json$ ]]; then
+            echo "::error::the repository variable GLINT_UPDATE_URL is not an https address of a latest.json: '$UPDATE_URL'"
+            exit 1
+          fi
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # No cache: one could carry a program that another run made.
+      - name: glint-release
+        run: cargo build --release --locked -p glint-update --bin glint-release
+
+      # Key rotation (docs/RELEASING.md, «Changing the release key»): the builds carry the next
+      # key while it changes, and the current key's own public half otherwise.
+      - id: key
+        env:
+          RELEASE_KEY: ${{ secrets.GLINT_RELEASE_KEY }}
+          NEXT_PUBLIC_KEY: ${{ vars.GLINT_NEXT_PUBLIC_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/release.key"
+          public_key="$(target/release/glint-release public-key "$RUNNER_TEMP/release.key")"
+          rm -f "$RUNNER_TEMP/release.key"
+          embed="${NEXT_PUBLIC_KEY:-$public_key}"
+          if [[ ! "$embed" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+            echo "::error::GLINT_NEXT_PUBLIC_KEY is not a public key (base64 of 32 bytes, as glint-release public-key prints it)"
+            exit 1
+          fi
+          [[ "$embed" == "$public_key" ]] || echo "Key rotation: signed with the current key, the next public key compiled in"
+          echo "public_key=$embed" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Linux
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The machine has 14 GB free. What its image brings for other languages goes first.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Rust toolchain and crates
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          # The container has no network: everything it builds from is fetched here.
+          cargo fetch --locked
+
+      - name: The system it is built on
+        run: docker build --tag glint-linux-release --file packaging/linux/release.Dockerfile packaging/linux
+
+      # With no network and no capabilities, as this job's own user, whose toolchain and crates it
+      # reads. HOME is a folder of the container's.
+      - name: Build in Ubuntu 22.04, unsigned
+        env:
+          GLINT_RELEASE_UNSIGNED: "1"
+          GLINT_UPDATE_URL: ${{ vars.GLINT_UPDATE_URL }}
+          GLINT_UPDATE_PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /build-home:rw,mode=1777 --env HOME=/build-home \
+            --volume "$HOME/.cargo:/cargo" --env CARGO_HOME=/cargo --env CARGO_NET_OFFLINE=true \
+            --volume "$HOME/.rustup:/rustup" --env RUSTUP_HOME=/rustup \
+            --env PATH=/cargo/bin:/usr/local/bin:/usr/bin:/bin \
+            --env CARGO_TERM_COLOR --env CARGO_INCREMENTAL --env GLINT_DIST \
+            --env GLINT_RELEASE_UNSIGNED --env GLINT_UPDATE_URL --env GLINT_UPDATE_PUBLIC_KEY \
+            --volume "$PWD:/glint" --workdir /glint \
+            glint-linux-release scripts/release-linux.sh
+
+      # The release must run on Ubuntu 22.04's C library and later.
+      - name: No glibc newer than 2.35
+        run: |
+          archive="dist/Glint-$VERSION-linux-x86_64.tar.gz"
+          check="$RUNNER_TEMP/glibc"
+          mkdir -p "$check"
+          tar -xzf "$archive" -C "$check"
+          newest="$(objdump -T "$check/glint.app/bin/glint" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -uV | tail -n 1)"
+          echo "The newest glibc symbol the binary needs: $newest"
+          if [ "$(printf '%s\n' GLIBC_2.35 "$newest" | sort -V | tail -n 1)" != GLIBC_2.35 ]; then
+            echo "::error::the Linux build needs $newest, newer than Ubuntu 22.04's GLIBC_2.35"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: |
+            dist/Glint-${{ needs.prepare.outputs.version }}-linux-x86_64.tar.gz
+            dist/Glint-${{ needs.prepare.outputs.version }}-linux-x86_64-symbols.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        shell: pwsh
+        run: rustup show active-toolchain; if ($LASTEXITCODE -ne 0) { rustup toolchain install }
+
+      # 6.3 or later, since the installer's script names the architecture x64compatible. Installs
+      # it, or brings the image's copy up to date.
+      - name: Inno Setup
+        shell: pwsh
+        run: choco upgrade innosetup --no-progress -y
+
+      - name: Build, pack and make the installer, unsigned
+        shell: pwsh
+        env:
+          GLINT_RELEASE_UNSIGNED: "1"
+          GLINT_UPDATE_URL: ${{ vars.GLINT_UPDATE_URL }}
+          GLINT_UPDATE_PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+        run: ./scripts/release-windows.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            dist/Glint-${{ needs.prepare.outputs.version }}-windows-x86_64.tar.gz
+            dist/Glint-${{ needs.prepare.outputs.version }}-windows-x86_64-setup.exe
+            dist/Glint-${{ needs.prepare.outputs.version }}-windows-x86_64-symbols.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS
+    needs: prepare
+    runs-on: macos-15
+    # Two builds, one for each processor, on three cores.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # Universal (Apple Silicon and Intel), signed ad hoc: the same build the script makes on a
+      # Mac by hand. A Developer ID and notarization are not set up.
+      - name: Build, pack and make the disk image, unsigned
+        env:
+          GLINT_RELEASE_UNSIGNED: "1"
+          GLINT_UPDATE_URL: ${{ vars.GLINT_UPDATE_URL }}
+          GLINT_UPDATE_PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+        run: scripts/release-macos.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: |
+            dist/Glint-${{ needs.prepare.outputs.version }}-macos-universal.tar.gz
+            dist/Glint-${{ needs.prepare.outputs.version }}-macos-universal-symbols.tar.gz
+            dist/Glint-${{ needs.prepare.outputs.version }}.dmg
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Sign and draft the release
+    needs: [prepare, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # From the tag, here: no program from a build job runs next to the key. No cache, for the
+      # same reason.
+      - name: glint-release
+        run: cargo build --release --locked -p glint-update --bin glint-release
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: parts
+
+      # Exactly the eight files of the version, three of them symbols: each archive signed for its
+      # platforms, the feed checked against the files.
+      - name: Sign the archives and write the feed
+        env:
+          RELEASE_KEY: ${{ secrets.GLINT_RELEASE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/release.key"
+          status=0
+          infra/ci/sign-release.sh target/release/glint-release "$RUNNER_TEMP/release.key" "$VERSION" parts dist || status=$?
+          rm -f "$RUNNER_TEMP/release.key"
+          [ "$status" -eq 0 ] || exit "$status"
+          ls -l dist
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != "true" ]]; then
+              echo "::error::release $tag is already published; its files are not replaced"
+              exit 1
+            fi
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" --draft --verify-tag --title "Glint $VERSION" --notes "" dist/*
+          fi
+          {
+            echo "### Glint $VERSION is a draft release"
+            echo
+            echo "Check the files, then publish it: installed copies update within the hour."
+            echo
+            echo '```bash'
+            echo "gh release edit $tag --repo $GH_REPO --draft=false --latest"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,128 @@
+/// Glint's extension API, version 0.1.
+///
+/// A released version never changes: a later one is added beside it, and an
+/// extension's manifest says which one it was built for. The guest crate
+/// `glint-extension-api` carries this same file.
+package glint:extension@0.1.0;
+
+/// The values the host and an extension pass each other.
+interface types {
+  /// The system Glint runs on: `os` is `macos`, `linux` or `windows`; `arch` is
+  /// `aarch64` or `x86_64`.
+  record platform {
+    os: string,
+    arch: string,
+  }
+
+  /// A program for Glint to run, with its arguments and the environment
+  /// variables added to Glint's own.
+  record command {
+    program: string,
+    args: list<string>,
+    env: list<tuple<string, string>>,
+  }
+
+  /// A replacement of the bytes `start..end` of a document with `text`. Offsets
+  /// are byte offsets into the document's UTF-8 text, as everywhere in Glint.
+  record text-edit {
+    start: u64,
+    end: u64,
+    text: string,
+  }
+
+  /// An open document: its file, its language id, its text and its selections
+  /// as byte ranges (anchor, head).
+  record document {
+    path: string,
+    language: string,
+    text: string,
+    selections: list<tuple<u64, u64>>,
+  }
+
+  /// One row of a pick list.
+  record pick-item {
+    label: string,
+    detail: option<string>,
+  }
+
+  /// How serious a log line or a notification is.
+  enum level {
+    info,
+    warning,
+    error,
+  }
+}
+
+/// What Glint does for an extension. A call the extension's permissions do not
+/// allow is refused with "not permitted: …", and the extension's log says so.
+interface host {
+  // WIT gives a function and a type in one interface different names, so the record
+  // `platform` is `system` here.
+  use types.{platform as system, command, text-edit, document, pick-item, level};
+
+  /// The system Glint runs on.
+  platform: func() -> system;
+
+  /// Writes a line to the extension's log, which is in Glint's log under the
+  /// extension's id.
+  log: func(level: level, message: string);
+
+  /// The value of one of the extension's own settings keys, as JSON text. Keys
+  /// start with the extension's id and a dot; another key is refused.
+  setting: func(key: string) -> option<string>;
+
+  /// The folder of a download its manifest names, fetched first if it is
+  /// missing. Waiting for it is not counted against the call's time.
+  download: func(name: string) -> result<string, string>;
+
+  /// Where a program named in the manifest's `permissions.programs` is: the
+  /// project's own copy, then `PATH`.
+  which: func(project: string, name: string) -> option<string>;
+
+  /// The text of a file in an open project, given relative to it or as an
+  /// absolute path inside it. Needs `permissions.files: ["project"]`.
+  read-file: func(project: string, path: string) -> result<string, string>;
+
+  /// The active document. Commands only: a hook gets none.
+  active-document: func() -> option<document>;
+
+  /// Edits an open document, as one step of its undo history. Commands only, and only a
+  /// document this command got from `active-document` or a file it read with `read-file`.
+  /// The offsets are bytes of the text it got there, as the edits before these left it.
+  apply-edits: func(path: string, edits: list<text-edit>) -> result<_, string>;
+
+  /// Shows a notification with buttons, and waits for the person: the index of
+  /// the button they pressed, or none when they closed it. Waiting is not
+  /// counted against the call's time.
+  notify: func(level: level, message: string, buttons: list<string>) -> option<u32>;
+
+  /// Asks the person to pick one item, and waits: its index, or none when they
+  /// closed the list. Commands only: a hook gets none. Waiting is not counted
+  /// against the call's time.
+  pick: func(title: string, items: list<pick-item>) -> option<u32>;
+
+  /// Opens a file of an open project, given as an absolute path, at a byte offset if
+  /// one is given. Commands only, and it needs `permissions.files: ["project"]`: the
+  /// file becomes the active document.
+  open: func(path: string, offset: option<u64>) -> result<_, string>;
+}
+
+/// An extension: Glint calls these, and the extension calls `host`.
+world extension {
+  import host;
+  use types.{command};
+
+  /// The program, arguments and environment for the language server `server`
+  /// in `project` (its manifest lists the `command` hook).
+  export language-server-command: func(server: string, project: string) -> result<command, string>;
+
+  /// The server's initialization options as JSON text, or none.
+  export language-server-initialization-options: func(server: string, project: string) -> result<option<string>, string>;
+
+  /// The server's workspace configuration as JSON text, or none.
+  export language-server-workspace-configuration: func(server: string, project: string) -> result<option<string>, string>;
+
+  /// Runs the command `id` (one of the manifest's `contributes.commands`) with
+  /// the arguments of the key binding that ran it, as JSON text (`null` without).
+  export run-command: func(id: string, args: string) -> result<_, string>;
+}

@@ -1,0 +1,15 @@
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* A theme switch must not start a transition on every token in every editor. */
+  .page :is(a, button, summary, label) {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      color 150ms,
+      border-radius 150ms;
+  }
+  html:not(:has(#hero-title)) {
+    scroll-behavior: smooth;
+  }
+}

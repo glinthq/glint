@@ -1,0 +1,230 @@
+//! `toast`: the stack of the toasts lies as shadcn's does, mirrored (it hangs from the top), and a
+//! toast's time runs only while nobody is at the stack.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use glint_kit::toast::{ToastClosed, ToastOptions, Toaster, toast_action};
+use glint_theme::Theme;
+use gpui_kit::{
+    AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, ParentElement as _, Pixels,
+    Styled as _, TestAppContext, VisualTestContext, div, point, px, size,
+};
+
+use crate::shadcn::{nova, place_of};
+use crate::support::show;
+
+/// The corner that the toasts hang from.
+const CORNER: (f32, f32) = (560., 40.);
+
+struct Stack<'a> {
+    window: &'a mut VisualTestContext,
+    toaster: Entity<Toaster>,
+    closed: Rc<RefCell<Vec<u64>>>,
+}
+
+impl<'a> Stack<'a> {
+    fn new(cx: &'a mut TestAppContext, moves: bool) -> Self {
+        let shown: Rc<RefCell<Option<Entity<Toaster>>>> = Rc::default();
+        let window = show(cx, {
+            let shown = shown.clone();
+            move |_, _| {
+                div()
+                    .absolute()
+                    .left(px(CORNER.0))
+                    .top(px(CORNER.1))
+                    .children(shown.borrow().clone())
+                    .into_any_element()
+            }
+        });
+        window.simulate_resize(size(px(600.), px(600.)));
+        window.simulate_scale_factor_change(4.);
+        window.simulate_mouse_move(point(px(5.), px(500.)), None, Modifiers::default());
+        let closed: Rc<RefCell<Vec<u64>>> = Rc::default();
+        let toaster = window.update(|_, cx| {
+            glint_theme::set_theme(Theme::dark(), cx);
+            cx.set_reduce_motion(!moves);
+            let toaster = cx.new(Toaster::new);
+            let closed = closed.clone();
+            cx.subscribe(&toaster, move |_, event: &ToastClosed, _| {
+                closed.borrow_mut().push(event.0);
+            })
+            .detach();
+            toaster
+        });
+        *shown.borrow_mut() = Some(toaster.clone());
+        Self {
+            window,
+            toaster,
+            closed,
+        }
+    }
+
+    fn say(&mut self, id: u64, options: ToastOptions) {
+        self.window
+            .update(|_, cx| self.toaster.update(cx, |t, cx| t.show(id, options, cx)));
+        self.pass(0);
+    }
+
+    /// Lets `ms` go by, and draws what has come of it.
+    fn pass(&mut self, ms: u64) {
+        self.window
+            .executor()
+            .advance_clock(Duration::from_millis(ms));
+        // The first frame measures, the second one places.
+        for _ in 0..3 {
+            self.window.run_until_parked();
+            self.window.update(|window, _| window.refresh());
+        }
+        self.window.run_until_parked();
+    }
+
+    fn card(&mut self, id: u64) -> Bounds<Pixels> {
+        self.window
+            .debug_bounds(format!("toast-card {id}").leak())
+            .unwrap_or_else(|| panic!("the toast {id} is drawn"))
+    }
+
+    fn toasts(&mut self) -> Vec<u64> {
+        self.window
+            .update(|_, cx| self.toaster.read(cx).toasts().collect())
+    }
+
+    fn point_at(&mut self, id: u64) {
+        let card = self.card(id);
+        self.window
+            .simulate_mouse_move(card.center(), None, Modifiers::default());
+        self.pass(0);
+    }
+
+    fn leave(&mut self) {
+        self.window
+            .simulate_mouse_move(point(px(5.), px(500.)), None, Modifiers::default());
+        self.pass(0);
+    }
+}
+
+/// What the measured page says in each of its toasts.
+fn said() -> ToastOptions {
+    ToastOptions::new("Saved")
+        .description("Everything is there")
+        .action(|_, _| toast_action("undo").child("Undo"))
+}
+
+fn is_as_measured(stack: &mut Stack, case: &str) {
+    let nova = nova();
+    let parts = &nova["cases"][case]["dark"];
+    let front = place_of(&parts["content"]);
+    for (id, name) in [(3, "content"), (2, "second"), (1, "third")] {
+        let [x, y, width, height] = place_of(&parts[name]);
+        // shadcn's stands on its lower edge.
+        let wanted = [x, front[3] - (y + height), width, height];
+        let card = stack.card(id);
+        let drawn = [
+            card.left() - px(CORNER.0 - 336.),
+            card.top() - px(CORNER.1),
+            card.size.width,
+            card.size.height,
+        ]
+        .map(|n| f64::from(n.as_f32()));
+        assert!(
+            drawn.iter().zip(wanted).all(|(a, b)| (a - b).abs() <= 0.51),
+            "{case}: {name} is at {drawn:.2?}, and shadcn's at {wanted:.2?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn the_stack_is_shadcns(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    for id in 1..=3 {
+        stack.say(id, said());
+    }
+    is_as_measured(&mut stack, "toast/stack");
+    stack.point_at(3);
+    is_as_measured(&mut stack, "toast/stack-open");
+    // The gap between two belongs to the stack.
+    let gap = stack.card(3).bottom() + px(5.);
+    let x = stack.card(3).center().x;
+    stack
+        .window
+        .simulate_mouse_move(point(x, gap), None, Modifiers::default());
+    stack.pass(0);
+    is_as_measured(&mut stack, "toast/stack-open");
+    stack.leave();
+    is_as_measured(&mut stack, "toast/stack");
+}
+
+#[gpui_kit::test]
+fn a_fourth_takes_the_place_of_the_first(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    for id in 1..=4 {
+        stack.say(id, said());
+    }
+    assert_eq!(stack.toasts(), [2, 3, 4]);
+}
+
+#[gpui_kit::test]
+fn its_time_stands_still_under_the_pointer(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    stack.say(1, said());
+    stack.say(2, said().timeout(None));
+    stack.pass(4000);
+    stack.point_at(2);
+    stack.pass(60_000);
+    assert_eq!(stack.toasts(), [1, 2], "none goes under the pointer");
+    stack.leave();
+    stack.pass(900);
+    assert_eq!(
+        stack.toasts(),
+        [1, 2],
+        "four of its five seconds had passed"
+    );
+    stack.pass(200);
+    assert_eq!(stack.toasts(), [2]);
+    stack.pass(600_000);
+    assert_eq!(stack.toasts(), [2], "one without a time stays");
+    assert_eq!(*stack.closed.borrow(), [1], "its owner is told");
+}
+
+#[gpui_kit::test]
+fn the_cross_closes_it(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    stack.say(1, said());
+    let cross = stack.window.debug_bounds("toast-close").expect("a ×");
+    stack
+        .window
+        .simulate_click(cross.center(), Modifiers::default());
+    stack.pass(0);
+    assert_eq!(stack.toasts(), [] as [u64; 0]);
+    assert_eq!(*stack.closed.borrow(), [1]);
+}
+
+#[gpui_kit::test]
+fn it_comes_from_beyond_the_edge_and_goes_back(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, true);
+    stack.say(1, said());
+    let first = stack.card(1);
+    assert!(
+        first.bottom() < px(CORNER.1),
+        "it starts beyond the edge: {first:?}"
+    );
+    stack.pass(250);
+    let halfway = stack.card(1).top();
+    assert!(first.top() < halfway && halfway < px(CORNER.1));
+    stack.pass(300);
+    assert_eq!(stack.card(1).top(), px(CORNER.1));
+
+    stack
+        .window
+        .update(|_, cx| stack.toaster.update(cx, |t, cx| t.close(1, cx)));
+    stack.pass(0);
+    stack.pass(100);
+    assert!(stack.card(1).top() < px(CORNER.1), "it is on its way out");
+    stack.pass(500);
+    assert!(
+        stack.window.debug_bounds("toast-card 1").is_none(),
+        "it is gone"
+    );
+}

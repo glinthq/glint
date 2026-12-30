@@ -1,0 +1,143 @@
+# What Glint draws by hand where the kit or glint-ui has a component, with how many and why
+# (docs/DESIGN.md, "Own components only where shadcn has none"). The test
+# `the_owners_rules_hold_in_every_source` fails when a file under `crates/*/src` has more than its
+# number, and when it has fewer: lower the number then, so that the list only ever shrinks. Take the
+# kit's component, or `glint_ui`'s, before a new line here.
+#
+# scrim (the dimmed layer under a dialog), popup (a shadow), line (1 px), tag (rounded, padded at a
+# side, filled or outlined), field (a frame around an input), card (rounded, outlined, a column), click
+# (on a `div` without `.cursor_pointer()`), pointer (`.cursor_pointer()`, outside glint-ui). A popup in a
+# frame counts as a card too.
+# cross: a file with a `DialogCard` that neither has a × (`.on_close(`) nor is a question (`.asks()`).
+# layer: a file that draws over everything (`deferred(` or a `DialogCard`) and registers nothing with
+# `glint_ui::escape::register`; the reason says how Esc closes it.
+# tooltip: the kit's own. loader: its glyph or the kit's spinner.
+#
+# path | kind | count | reason
+crates/glint-agent-ui/src/agent.rs | popup | 1 | the field's list of slash commands and files: it completes what is typed at the caret, with the keyboard in the field
+crates/glint-agent-ui/src/agent.rs | card | 3 | the same list; the field with its row of controls; the outline that says files can be dropped on the chat
+crates/glint-agent-ui/src/agent.rs | tag | 2 | a page of Markdown that a tool gave back; the bar on the field's top edge, a tab the field covers the bottom of
+crates/glint-agent-ui/src/agent.rs | pointer | 4 | rows and cards: a changed file's row, the rows of the field's list of slash commands and files (it completes what is typed at the caret, which the kit's menu does not), the agent picker's cards (choices shown as pictures) and its dashed Add card, which is one of those cards in size and shape (a kit Button is one line high)
+crates/glint-agent-ui/src/agent/children/cards.rs | tag | 1 | a list row with what came of a chat and its buttons
+crates/glint-agent-ui/src/agent/find.rs | popup | 1 | the find bar, which floats over the conversation, as the editor's does
+crates/glint-agent-ui/src/agent/pictures.rs | pointer | 1 | a picture the agent made: a click opens its file (a kit Button is one line high)
+crates/glint-agent-ui/src/agent/preview.rs | loader | 1 | a context menu row's icon is a kit `Icon`, which cannot turn; the chip beside it spins
+crates/glint-agent-ui/src/agent/pull_request.rs | tag | 1 | the place of a field while the agent writes its text, with the words shimmering
+crates/glint-agent-ui/src/agent/queue.rs | tag | 1 | a list row with a queued message and its buttons
+crates/glint-agent-ui/src/agent/setup.rs | tag | 1 | blocks of a script's output
+crates/glint-agent-ui/src/agent/terminal_chat.rs | card | 1 | the frame of a list of rows
+crates/glint-agent-ui/src/agent/terminal_chat.rs | pointer | 2 | the agent picker's Terminal card, one of its cards as the Add card is, and the Terminal list's rows (list rows with an agent's mark)
+crates/glint-agent-ui/src/agent/workflow.rs | pointer | 1 | a fold row in a workflow's block (a phase, its Script): the whole line opens and closes what is under it, as a tool call's row does
+crates/glint-agent-ui/src/agent/worktree.rs | pointer | 1 | a row of the worktree's notes: a click shows what the note names
+crates/glint-agent-ui/src/changes.rs | pointer | 1 | list row
+crates/glint-tabs/src/chats/drag.rs | popup | 1 | a chat's row under the pointer while it is dragged
+crates/glint-tabs/src/chats/drag.rs | tag | 1 | the place in the list where a dragged chat is dropped to be pinned: a row, not a label
+crates/glint-tabs/src/chats/list.rs | pointer | 1 | list row (Chats)
+crates/glint-tabs/src/items/extensions.rs | popup | 2 | the Extensions window, a picker as ⌘K is; the filters under its field, which complete what is typed
+crates/glint-tabs/src/items/extensions.rs | card | 2 | the same two
+crates/glint-tabs/src/items/extensions.rs | tag | 1 | a list row's fill
+crates/glint-tabs/src/items/extensions.rs | pointer | 2 | list rows
+crates/glint-tabs/src/items/markdown_preview.rs | card | 2 | what the page's Markdown draws: GitHub's alert, and the dashed place of a picture that did not load
+crates/glint-tabs/src/items/media.rs | click | 1 | the picture itself: a click zooms, and the pointer is a magnifier
+crates/glint-tabs/src/items/media/audio.rs | pointer | 2 | painted waveform and volume scrubbers (kit Slider draws no waveform)
+crates/glint-tabs/src/items/media/video.rs | pointer | 3 | the picture (a click plays or pauses), painted seek and volume scrubbers
+crates/glint-tabs/src/items/release_notes.rs | card | 1 | a version of the release notes' page, in the page's own size and tint
+crates/glint-tabs/src/items/release_notes.rs | tag | 1 | a line in the page's card, with a button: the version is installed and waits for a restart
+crates/glint-tabs/src/items/release_notes.rs | pointer | 1 | list row (the version list)
+crates/glint-app/src/workspace/git_prompt.rs | layer | 1 | git's question: Workspace::close_top_layer cancels it
+crates/glint-app/src/workspace/github.rs | pointer | 1 | the Actions dot inside the title bar's branch button (a kit Button cannot hold another)
+crates/glint-app/src/workspace/github_run.rs | layer | 1 | the Run Workflow form: Workspace::close_top_layer
+crates/glint-app/src/workspace/github_sign_in.rs | layer | 1 | the GitHub sign-in dialog: Workspace::close_top_layer
+crates/glint-app/src/workspace/pane.rs | popup | 2 | an editor island and a tab under the pointer while it is dragged
+crates/glint-app/src/workspace/pane.rs | card | 1 | the editor island
+crates/glint-app/src/workspace/pane.rs | click | 1 | the empty end of the tab row: a double click gives the island the whole window
+crates/glint-app/src/workspace/store_reviews.rs | layer | 1 | the store's sign-in and review dialogs: Workspace::close_top_layer
+crates/glint-app/src/workspace/youtrack_form.rs | layer | 1 | the Connect YouTrack form: Workspace::close_top_layer
+crates/glint-base/src/open_menu.rs | layer | 1 | the tab's, the editor's and the title bar's menus: the kit's menu has the keyboard and binds Esc; without it, Workspace::close_top_layer
+crates/glint-editor/src/editor/code_actions.rs | popup | 1 | at the caret: the kit's popups open from an element, not from a place in the text
+crates/glint-editor/src/editor/code_actions.rs | card | 1 | the same popup
+crates/glint-editor/src/editor/code_actions.rs | tag | 1 | a list row's fill
+crates/glint-editor/src/editor/code_actions.rs | layer | 1 | code actions: the editor keeps the keyboard and binds Esc (HideCodeActionWidget)
+crates/glint-editor/src/editor/completion.rs | popup | 1 | at the caret: the kit's popups open from an element, not from a place in the text
+crates/glint-editor/src/editor/completion.rs | card | 1 | the same popup
+crates/glint-editor/src/editor/completion.rs | tag | 1 | a list row's fill
+crates/glint-editor/src/editor/completion.rs | layer | 1 | completions: the editor keeps the keyboard and binds Esc (HideSuggestWidget)
+crates/glint-editor/src/editor/find.rs | popup | 1 | the find bar, which floats over the text and belongs to it: it is not a popup of a button
+crates/glint-editor/src/editor/find.rs | card | 1 | the same bar
+crates/glint-editor/src/editor/find.rs | tag | 1 | the ring in the editor's color around the problems' chip, which keeps the code off it
+crates/glint-editor/src/editor/hover.rs | popup | 1 | at the caret: the kit's popups open from an element, not from a place in the text
+crates/glint-editor/src/editor/hover.rs | card | 1 | the same popup
+crates/glint-editor/src/editor/hover.rs | layer | 1 | the hover card: the editor's Esc (Cancel) hides it; it follows the mouse otherwise
+crates/glint-editor/src/editor/rename.rs | popup | 1 | at the caret: the kit's popups open from an element, not from a place in the text
+crates/glint-editor/src/editor/rename.rs | card | 1 | the same popup
+crates/glint-editor/src/editor/rename.rs | layer | 1 | the rename field has the keyboard; its Esc cancels
+crates/glint-extensions-ui/src/mcp_form.rs | tag | 1 | a block of code: the command or address a server runs
+crates/glint-extensions-ui/src/mcp_form.rs | layer | 1 | the MCP dialog: Workspace::close_top_layer cancels it
+crates/glint-git-ui/src/diff.rs | pointer | 1 | the folded-lines row across the diff
+crates/glint-git-ui/src/diff/review.rs | pointer | 1 | the gutter's 14px comment plus: a press with Shift extends a range, so it acts on mouse down, not on a click
+crates/glint-git-ui/src/git.rs | pointer | 1 | list row
+crates/glint-git-ui/src/git.rs | layer | 1 | the commit hover card: follows the mouse, holds nothing
+crates/glint-git-ui/src/git/commit.rs | pointer | 1 | list row
+crates/glint-kit/src/alert_dialog.rs | scrim | 1 | the kit's own, under a question
+crates/glint-kit/src/attachment.rs | loader | 1 | the kit's own, on a file that is being sent
+crates/glint-kit/src/breadcrumb.rs | pointer | 1 | the link itself, as in `link.rs`: a step of the way is shadcn's `a`
+crates/glint-kit/src/button.rs | loader | 1 | a kit knows nothing of glint_ui: its own spinner, which turns
+crates/glint-kit/src/context_menu.rs | layer | 1 | a menu at the pointer: it has the keyboard and binds Esc
+crates/glint-kit/src/dialog.rs | scrim | 2 | the kit's own, which `DialogCard` and the picker's window take
+crates/glint-kit/src/input_otp.rs | line | 1 | the caret of a code field, which stands in the box that is typed next and blinks: a bar of text, not a line between two parts
+crates/glint-kit/src/link.rs | pointer | 1 | the link itself, on gpui-base's `Link`: it turns the pointer to a hand, as shadcn's `a` does
+crates/glint-kit/src/marker.rs | line | 1 | the lines at both sides of a marker's words, which are its own `before:` and `after:` in shadcn
+crates/glint-kit/src/menu.rs | layer | 1 | a menu's submenus: the menu has the keyboard and binds Esc, which closes it with them
+crates/glint-kit/src/part.rs | pointer | 1 | what a part of the kit that is a button in shadcn is made of: a step, a bubble, a file
+crates/glint-kit/src/select.rs | layer | 1 | a select's list: it has the keyboard and binds Esc, which closes the list alone
+crates/glint-kit/src/spinner.rs | loader | 2 | the kit's own, which is the one that turns
+crates/glint-kit/src/toast.rs | loader | 1 | the kit's own again
+crates/glint-kit/src/tokens.rs | scrim | 1 | the color of the kit's own
+crates/glint-kit/src/typing.rs | layer | 1 | a field's own menu: the field keeps the keyboard, and the menu hears Esc before it
+crates/glint-shot/src/scenes/editor.rs | tag | 1 | a block between lines of code that a scene puts there to show the editor's layers
+crates/glint-tools/src/actions.rs | click | 1 | a tree row's chevron
+crates/glint-tools/src/actions.rs | pointer | 1 | list row
+crates/glint-tools/src/dialog.rs | layer | 1 | the confirm dialog: the owning tool keeps the keyboard, its list Cancel answers
+crates/glint-tools/src/files.rs | popup | 1 | the rows under the pointer while they are dragged
+crates/glint-tools/src/files.rs | click | 1 | the empty space under the rows: a click selects the folder itself
+crates/glint-tools/src/onboarding.rs | card | 2 | choices shown as pictures
+crates/glint-tools/src/onboarding.rs | tag | 2 | small pictures of a theme's window
+crates/glint-tools/src/onboarding.rs | pointer | 7 | choice cards shown as pictures (theme, editor, preset, accent, base, style, look)
+crates/glint-tools/src/problems.rs | pointer | 1 | list row
+crates/glint-tools/src/search.rs | pointer | 1 | list row
+crates/glint-tools/src/settings_view.rs | pointer | 1 | list row (the settings sections)
+crates/glint-tools/src/structure.rs | click | 1 | a tree row's chevron
+crates/glint-tools/src/structure.rs | pointer | 1 | list row
+crates/glint-tools/src/ui.rs | pointer | 1 | a section header that collapses its section
+crates/glint-tools/src/welcome.rs | pointer | 2 | list rows (actions, recent projects)
+crates/glint-ui/src/dialog.rs | layer | 1 | the card of every dialog: the view that builds it closes it, and is listed here itself
+crates/glint-ui/src/dialog.rs | scrim | 1 | the same card
+crates/glint-ui/src/island.rs | popup | 1 | an island, the window's own surface
+crates/glint-ui/src/island.rs | card | 1 | the same island
+crates/glint-ui/src/picker.rs | scrim | 1 | the kit's, under the window of a picker, which is no dialog
+crates/glint-ui/src/picker.rs | card | 1 | the preview under the list
+crates/glint-ui/src/picker.rs | tag | 1 | the filter field (`FilterField` says why)
+crates/glint-ui/src/pieces.rs | tag | 1 | the count on the corner of an icon: shadcn has no component for it
+crates/glint-ui/src/spinner.rs | loader | 1 | the spinner itself
+crates/glint-ui/src/title_bar.rs | click | 1 | the title bar itself: a double click zooms the window
+crates/glint-kit/src/window_frame.rs | popup | 1 | the window's own shadow on Linux, where no system draws it
+crates/glint-kit/src/code_block.rs | tooltip | 1 | the tooltip of the button that copies, which is a part of the kit itself
+crates/glint-kit/src/combobox.rs | layer | 1 | a combobox's list: the field in it or under it has the keyboard and binds Esc, which closes the list alone
+crates/glint-kit/src/drawer.rs | scrim | 1 | the kit's own, behind a drawer
+crates/glint-kit/src/layer.rs | layer | 1 | the kit's own sheets, drawers and the sidebar of a narrow window: each has the keyboard and binds Esc
+crates/glint-kit/src/layer.rs | unnamed | 1 | a macro: the doc of each part it makes is given to it, with its name in shadcn
+crates/glint-kit/src/menubar.rs | layer | 1 | a menu of a bar: it has the keyboard and binds Esc
+crates/glint-kit/src/navigation_menu.rs | layer | 1 | the surface under the names: the menu closes it by Esc wherever the keyboard is
+crates/glint-kit/src/navigation_menu.rs | pointer | 2 | a name and a link themselves, which turn the pointer to a hand as shadcn's do
+crates/glint-kit/src/sheet.rs | scrim | 1 | the kit's own, behind a sheet
+crates/glint-kit/src/sidebar.rs | popup | 1 | a sidebar that floats has a shadow of its own in shadcn
+crates/glint-kit/src/sidebar.rs | tooltip | 2 | the names of the rail and of a row that is folded to its icon, which are parts of the kit itself
+crates/glint-kit/src/sonner.rs | loader | 1 | the kit's own, on a toast that waits
+crates/glint-ui/src/tooltip.rs | tooltip | 2 | the tooltip itself: it holds the kit's to one width
+crates/glint-work-ui/src/board.rs | click | 1 | the folded Done column, a drop target as tall as the board
+crates/glint-work-ui/src/new_task.rs | layer | 1 | New Task takes the keyboard; escape is bound to Cancel in its context
+crates/glint-work-ui/src/panel.rs | click | 2 | list rows: an artifact, a changed file
+crates/glint-work-ui/src/panel/gates.rs | tag | 1 | a list row with a lesson's text and its buttons
+crates/glint-work-ui/src/panel/rounds.rs | pointer | 1 | list row (a round of a loop: a click opens its chat)
+crates/glint-kit/src/carousel.rs | unnamed | 1 | a macro: the doc of each of its two buttons is given to it, with its name in shadcn
+crates/glint-kit/src/chart_plot.rs | layer | 1 | the numbers at the pointer: they take no press and no keyboard, and the chart closes them by Esc itself

@@ -1,0 +1,6 @@
+{
+  "glint.tools": { "ruff": { "path": null, "args": ["--fix", "-q"] }, "none": {} },
+  // a comment, and the trailing comma above none of these
+  "files.exclude": { "**/.git": true, "**/a b": false },
+  "list": [[], [[]], { "": "" }]
+}

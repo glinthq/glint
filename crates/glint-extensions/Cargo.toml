@@ -1,0 +1,39 @@
+[package]
+name = "glint-extensions"
+description = "VS Code extensions in Glint, without UI: reads what an extension contributes (color themes, icon themes, snippets, languages), finds the extensions installed in Glint and in VS Code-family editors, unpacks .vsix files and installs from Open VSX. Also Glint's own extensions and their store, and what Glint knows of the tools they bring (Prettier, Biome, Ruff)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The bodies of the fuzz targets in fuzz/. Only fuzz/Cargo.toml turns it on.
+[features]
+fuzzing = []
+
+[dependencies]
+# Downloads: the asset for a system is a value of Platform; npm's tarballs and Ruff's releases are
+# tar.gz; npm's checksum is base64. Permission sentences are worded in the interface's language.
+glint-l10n.workspace = true
+# Code in extensions: what the host is told is read from the manifest here, and a component is
+# checked when it is installed or published. No GPUI, no tokio.
+glint-extension-host.workspace = true
+glint-platform.workspace = true
+tar.workspace = true
+base64.workspace = true
+serde_json.workspace = true
+jsonc-parser.workspace = true
+ureq.workspace = true
+flate2.workspace = true
+ring.workspace = true
+semver.workspace = true
+log.workspace = true
+# Its error types.
+thiserror.workspace = true
+
+# The store's tool, which the registry's CI runs.
+[[bin]]
+name = "glint-store"
+path = "src/bin/glint-store.rs"

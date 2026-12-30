@@ -1,0 +1,52 @@
+[package]
+name = "glint-git-ui"
+description = "Glint's Git tool, commits and the diff with its review."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform and headless rendering, for tests, examples and glint-shot only: the shipped
+# app builds without it. The crate lists itself under [dev-dependencies] with it.
+test-support = ["gpui-kit/test-support", "glint-editor/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-tools/test-support", "glint-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-editor.workspace = true
+glint-text.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-tools.workspace = true
+glint-platform.workspace = true
+glint-ui.workspace = true
+glint-l10n.workspace = true
+glint-project.workspace = true
+glint-settings.workspace = true
+glint-syntax.workspace = true
+glint-agent.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+glint-git-ui = { workspace = true, features = ["test-support"] }
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+# The gallery draws the Actions tool too.
+glint-github.workspace = true
+
+[[example]]
+name = "tools-gallery"
+path = "examples/gallery/main.rs"
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

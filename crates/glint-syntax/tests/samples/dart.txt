@@ -1,0 +1,43 @@
+import 'package:flutter/material.dart';
+
+/// A counter.
+@immutable
+class Counter extends Base {
+  static const int max = 10;
+  final String label = "c\n";
+
+  Counter(this.label);
+
+  Future<int> increment(int by) async {
+    if (by > 0 && label != null) {
+      return await compute(by) * 2;
+    }
+    for (var i = 0; i < 3; i++) { print('i=$i'); }
+    var ok = true;
+    return label.length;
+  }
+}
+// plain comment
+~~~ colors
+Comment             // plain comment
+DocComment          /// A counter.
+Keyword             import  class  static  async
+Control             if  return  await  for
+Function            compute  print
+Method              increment
+Type                Counter  Base
+BuiltinType         int  String
+VariableBuiltin     this
+Parameter           by
+Constant            null
+Number              10
+Boolean             true
+String              "c
+StringEscape        \n
+Operator            &&
+PunctuationBracket  {
+Attribute           @immutable
+~~~ outline
+Class Counter
+  Method Counter
+  Method increment

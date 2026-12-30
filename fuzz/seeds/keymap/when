@@ -1,0 +1,1 @@
+editorTextFocus && !(editorLangId == 'rust' || editorTabSize >= 4) || resourceFilename =~ /^a.*\.rs$/i && x not in activeViewlet

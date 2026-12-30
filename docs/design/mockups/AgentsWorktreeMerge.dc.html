@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Worktrees · merging</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.st{--win:#0A0A0A;--isl:#171717;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.15);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--faint:#737373;--acc:#00BC7D;--accsoft:rgba(0,188,125,.06);--accbd:rgba(0,188,125,.40);--fill:#006045;--onfill:#ECFDF5;--sel:#262626;--hov:rgba(255,255,255,.06);--err:#FF6467;--errsoft:rgba(255,100,103,.06);--errbd:rgba(255,100,103,.40);--errfill:#B4232A;--warn:#FFB86A;--warnsoft:rgba(255,184,106,.06);--warnbd:rgba(255,184,106,.40);--add:#00BC7D;--del:#FF6467;--well:#0F0F0F;--bubble:#262626;--pop:#1F1F1F;box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;border-radius:12px;padding:18px 8px 8px;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px 8px}
+.st.light{--win:#F5F5F5;--isl:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--faint:#737373;--acc:#009966;--accsoft:rgba(0,153,102,.05);--accbd:rgba(0,153,102,.40);--fill:#007A55;--onfill:#ECFDF5;--sel:#F0F0F0;--hov:rgba(0,0,0,.04);--err:#DC2626;--errsoft:rgba(220,38,38,.04);--errbd:rgba(220,38,38,.35);--errfill:#DC2626;--warn:#B45309;--warnsoft:rgba(180,83,9,.05);--warnbd:rgba(180,83,9,.35);--add:#009966;--del:#DC2626;--well:#F7F7F7;--bubble:#F0F0F0;--pop:#FFFFFF}
+.st *{box-sizing:border-box}
+.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.i.s{width:12px;height:12px}
+.cell{display:flex;flex-direction:column;gap:8px;min-height:0}
+.cap{font-size:12px;color:var(--mut);font-weight:600;padding:0 6px}
+.isl{flex:1;min-height:0;background:var(--isl);border:1px solid var(--bd);border-radius:14px;display:flex;flex-direction:column;gap:10px;overflow:hidden;position:relative}
+.tabs{height:36px;display:flex;align-items:center;gap:2px;padding:0 6px;flex:none}
+.tab{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:8px;font-size:12px;color:var(--mut);border:1px solid transparent;white-space:nowrap;max-width:190px}
+.tab span{overflow:hidden;text-overflow:ellipsis}
+.tab.on{color:var(--fg);border-color:var(--bd2);background:var(--hov)}
+.tab .bang{color:var(--warn);font-weight:700}
+.tab .dot{width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.hdr{display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;height:30px;flex:none;font-size:12.5px;font-weight:600}
+.hdr .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hdr .sp{flex:1}
+.hdr .ib{color:var(--mut)}
+.spark{color:var(--acc)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 7px;border:1px solid var(--bd2);border-radius:6px;font-size:11.5px;font-weight:500;color:var(--fg2);max-width:200px;white-space:nowrap;flex:none}
+.chip span{overflow:hidden;text-overflow:ellipsis}
+.chip.open{background:var(--sel)}
+.chip.faint{color:var(--faint)}
+.thread{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:4px 14px 0;overflow:hidden}
+.msg{align-self:flex-end;max-width:85%;background:var(--bubble);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--fg);line-height:1.5}
+.step{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--fg2);line-height:1.4}
+.step .i{color:var(--mut)}
+.step.shim{color:var(--mut)}
+.step.err{color:var(--err)}
+.step.err .i{color:var(--err)}
+.step u{text-decoration:none;border-bottom:1px dotted var(--mut)}
+.step .n{color:var(--faint)}
+.add{color:var(--add)}
+.del{color:var(--del)}
+.reply{font-size:12.5px;line-height:1.6;color:var(--fg)}
+.ic{border:1px solid var(--accbd);border-radius:12px;background:var(--accsoft);padding:12px 14px;display:flex;flex-direction:column;gap:10px;margin:0 10px;flex:none}
+.ic.warn{border-color:var(--warnbd);background:var(--warnsoft)}
+.ic.danger{border-color:var(--errbd);background:var(--errsoft)}
+.ih{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.ih .i{color:var(--acc)}
+.ic.warn .ih .i{color:var(--warn)}
+.ic.danger .ih .i{color:var(--err)}
+.ip{font-size:12px;color:var(--mut);line-height:1.6;margin:0}
+.ip b{color:var(--fg2);font-weight:500}
+.lbl{font-size:11.5px;color:var(--mut)}
+.field{border:1px solid var(--bd2);border-radius:8px;background:var(--well);padding:7px 10px;font-size:12px;color:var(--fg)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.b{height:28px;border-radius:7px;font:inherit;font-size:12px;font-weight:500;padding:0 10px;display:flex;align-items:center;gap:6px;border:1px solid var(--bd2);background:transparent;color:var(--fg)}
+.b.pri{background:var(--fill);border-color:var(--fill);color:var(--onfill)}
+.b.danger{background:var(--errfill);border-color:var(--errfill);color:#FFFFFF}
+.b.ghost{border-color:transparent}
+.b.dim{color:var(--faint);border-color:var(--bd)}
+.bar{flex:none;margin:0 10px -10px;border:1px solid var(--bd2);border-bottom:0;border-radius:12px 12px 0 0;background:var(--well);padding:6px 6px 6px 12px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg2)}
+.bar .sp{flex:1}
+.bar .b{height:24px;font-size:11.5px;padding:0 8px}
+.comp{flex:none;margin:0 10px 10px;border:1px solid var(--bd2);border-radius:12px;background:var(--isl);padding:10px 10px 6px 12px;display:flex;flex-direction:column;gap:10px;position:relative}
+.ph{font-size:12.5px;color:var(--mut)}
+.typed{font-size:12.5px;color:var(--fg)}
+.cbar{display:flex;align-items:center;gap:2px;font-size:12px}
+.mm{border:0;background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;white-space:nowrap}
+.mm .i{width:11px;height:11px;color:var(--mut)}
+.mm .i.lead{width:12px;height:12px;color:var(--fg2)}
+.mm.open{background:var(--sel)}
+.plus{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--mut);border:0;background:transparent;padding:0}
+.send{width:24px;height:24px;border-radius:50%;background:var(--sel);color:var(--mut);display:flex;align-items:center;justify-content:center;border:0;padding:0;margin-left:auto}
+.send.stop{background:var(--fg);color:var(--isl)}
+.mic{color:var(--mut);margin-left:auto;margin-right:6px}
+.note{flex:none;margin:-4px 14px 10px;font-size:11.5px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.work{flex:none;margin:0 14px -4px;font-size:11.5px;color:var(--mut)}
+.menu{position:absolute;background:var(--pop);border:1px solid var(--bd2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.35);padding:4px;display:flex;flex-direction:column;gap:1px;z-index:2}
+.st.light .menu{box-shadow:0 12px 32px rgba(0,0,0,.12)}
+.row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:6px;font-size:12px;color:var(--fg)}
+.row.hl{background:var(--sel)}
+.row .i{margin-top:1px;color:var(--fg2)}
+.row .tx{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.row .d{color:var(--mut);font-size:11.5px;line-height:1.45}
+.row .tick{margin-left:auto;color:var(--acc)}
+.row.dim{color:var(--faint)}
+.row.dim .i{color:var(--faint)}
+.row.red{color:var(--err)}
+.row.red .i{color:var(--err)}
+.row .k{margin-left:auto;color:var(--faint);font-size:11px}
+.sep{height:1px;background:var(--bd);margin:3px 4px}
+.tip{position:absolute;z-index:3;background:var(--fg);color:var(--isl);font-size:11.5px;line-height:1.45;border-radius:6px;padding:5px 8px;max-width:260px}
+.blank{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--mut);font-size:12.5px}
+.blank .h{font-size:15px;font-weight:600;color:var(--fg)}
+.gone{flex:none;margin:0 10px 10px;border:1px dashed var(--bd2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.gone .ip{color:var(--fg2)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--mut);border:1px solid var(--bd);border-radius:4px;padding:0 5px;height:17px;white-space:nowrap;flex:none}
+.files{display:flex;flex-direction:column;gap:1px;padding:0 6px}
+.fr{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--fg2)}
+.fr.on{background:var(--sel);color:var(--fg)}
+.fr .k{width:12px;font-weight:700;font-size:11px}
+.fr .k.m{color:var(--warn)}
+.fr .k.a{color:var(--add)}
+.fr .sp{flex:1}
+.diff{margin:0 10px;border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:12px;line-height:20px;flex:none}
+.diff .dh{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--bd);color:var(--fg2)}
+.diff .l{padding:0 10px;white-space:pre;color:var(--fg2)}
+.diff .l.a{background:rgba(0,188,125,.10);color:var(--fg)}
+.diff .l.r{background:rgba(255,100,103,.10);color:var(--fg)}
+.st.light .diff .l.a{background:rgba(0,153,102,.08)}
+.st.light .diff .l.r{background:rgba(220,38,38,.07)}
+.pop{position:absolute;z-index:2;background:var(--pop);border:1px solid var(--bd2);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden}
+.st.light .pop{box-shadow:0 12px 32px rgba(0,0,0,.12)}
+.search{display:flex;align-items:center;gap:8px;margin:8px;border:1px solid var(--bd2);border-radius:8px;padding:6px 10px;font-size:12px;color:var(--mut)}
+.grp{font-size:11px;color:var(--faint);padding:8px 14px 4px}
+.hr{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px 0 14px;font-size:12px;color:var(--fg2)}
+.hr.on{background:var(--sel)}
+.hr .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hr .age{margin-left:auto;color:var(--faint);font-size:11px;flex:none}
+.hr .d{width:6px;height:6px;border-radius:50%;background:var(--acc);flex:none}
+.hr .d.off{background:transparent}
+.code{flex:1;min-height:0;font-size:12px;line-height:21px;padding:4px 0;overflow:hidden}
+.cl{display:flex;white-space:pre}
+.cl .ln{width:42px;text-align:right;padding-right:16px;color:var(--faint);flex:none}
+.kw{color:#C586C0}.fn{color:#61AFEF}.ty{color:#E5C07B}.cm{color:var(--faint);font-style:italic}
+.st.light .kw{color:#A626A4}.st.light .fn{color:#4078F2}.st.light .ty{color:#986801}
+.crumb{flex:none;height:28px;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:11.5px;color:var(--mut);border-top:1px solid var(--bd)}
+.crumb .sp{flex:1}
+.crumb .lsp{display:flex;align-items:center;gap:6px;color:var(--fg2)}
+.crumb a{color:var(--acc);text-decoration:none}
+.tabbr{color:var(--faint);font-weight:400}
+.side{display:flex;gap:8px;flex:1;min-height:0}
+</style>
+</helmet>
+<div class="st {{theme}}" style="width: 1440px; height: 1000px; grid-template-rows: repeat(2, minmax(0, 1fr))">
+
+<div class="cell">
+<div class="cap">clean · what goes, then Merge</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread"><div class="msg">Fix the caret blink while typing: it should stay solid until I stop.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Created <u>glint/fix-the-caret-blink</u> from main at d7f0879</span></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg>Edited caret.rs, element.rs, read 3 files<span class="n">6 steps</span><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Ran cargo test -p glint-editor</div><div class="reply">The caret now stops blinking while you type and starts again after 500 ms. The new test covers it.</div></div><div class="ic"><div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>Merge glint/fix-the-caret-blink into main</div><p class="ip">3 files changed <span class="add">+42</span> <span class="del">−7</span> · 2 commits</p><div class="btns"><button class="b pri">Merge</button><button class="b ghost">Cancel</button></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+<div class="cell">
+<div class="cap">uncommitted work · a commit message first, filled with the chat's title</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread"><div class="msg">Fix the caret blink while typing: it should stay solid until I stop.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Created <u>glint/fix-the-caret-blink</u> from main at d7f0879</span></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg>Edited caret.rs, element.rs, read 3 files<span class="n">6 steps</span><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Ran cargo test -p glint-editor</div><div class="reply">The caret now stops blinking while you type and starts again after 500 ms. The new test covers it.</div></div><div class="ic"><div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>Merge glint/fix-the-caret-blink into main</div><p class="ip">3 files changed <span class="add">+42</span> <span class="del">−7</span> · 2 commits</p><span class="lbl">Commit message</span><div class="field">Fix the caret blink</div><div class="btns"><button class="b pri">Merge</button><button class="b ghost">Cancel</button></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+<div class="cell">
+<div class="cap">merged · a line in the thread, a click opens the commit; the bar is gone</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread"><div class="msg">Fix the caret blink while typing: it should stay solid until I stop.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Created <u>glint/fix-the-caret-blink</u> from main at d7f0879</span></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg>Edited caret.rs, element.rs, read 3 files<span class="n">6 steps</span><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Ran cargo test -p glint-editor</div><div class="reply">The caret now stops blinking while you type and starts again after 500 ms. The new test covers it.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg><span>Merged glint/fix-the-caret-blink into main · <u>9c1d2e4</u></span></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+<div class="cell">
+<div class="cap">the project on another branch · Switch to main</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread"><div class="msg">Fix the caret blink while typing: it should stay solid until I stop.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Created <u>glint/fix-the-caret-blink</u> from main at d7f0879</span></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg>Edited caret.rs, element.rs, read 3 files<span class="n">6 steps</span><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Ran cargo test -p glint-editor</div><div class="reply">The caret now stops blinking while you type and starts again after 500 ms. The new test covers it.</div></div><div class="ic warn"><div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>Merge glint/fix-the-caret-blink into main</div><p class="ip">3 files changed <span class="add">+42</span> <span class="del">−7</span> · 2 commits</p><p class="ip"><b>The project is on feature-x. Merge goes into main.</b></p><div class="btns"><button class="b pri">Switch to main</button><button class="b ghost">Cancel</button></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+<div class="cell">
+<div class="cap">local changes in the files the merge changes · named, with Open Git</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread"><div class="msg">Fix the caret blink while typing: it should stay solid until I stop.</div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>Created <u>glint/fix-the-caret-blink</u> from main at d7f0879</span></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7z"></path><path d="m2 17 10 5 10-5"></path><path d="m2 12 10 5 10-5"></path></svg>Edited caret.rs, element.rs, read 3 files<span class="n">6 steps</span><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></div><div class="step"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Ran cargo test -p glint-editor</div><div class="reply">The caret now stops blinking while you type and starts again after 500 ms. The new test covers it.</div></div><div class="ic warn"><div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>Merge glint/fix-the-caret-blink into main</div><p class="ip">3 files changed <span class="add">+42</span> <span class="del">−7</span> · 2 commits</p><p class="ip"><b>Commit or stash these in the project first: caret.rs, element.rs.</b></p><div class="btns"><button class="b">Open Git</button><button class="b ghost">Cancel</button></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+<div class="cell">
+<div class="cap">the other cases, each in place of Merge</div>
+<div class="isl"><div class="hdr"><svg class="i spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"></path></svg><span class="t">Fix the caret blink</span><span class="chip "><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg><span>glint/fix-the-caret-blink</span></span><span class="sp"></span><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="Past Chats"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><svg class="i ib" viewBox="0 0 24 24" role="img" aria-label="New Chat"><path d="M5 12h14M12 5v14"></path></svg></div><div class="thread" style="justify-content: flex-end; gap: 8px"><div class="ic warn" style="margin: 0"><div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 0 0 9 9"></path></svg>Merge glint/fix-the-caret-blink into main</div><p class="ip"><b>Merge when Claude Code is done.</b></p></div><div class="ic warn" style="margin: 0"><p class="ip"><b>The project is in the middle of a merge. Finish it first.</b></p></div><div class="ic warn" style="margin: 0"><p class="ip"><b>This chat started from 4f2c1e9, not a branch. Merge glint/fix-the-caret-blink yourself.</b></p></div><div class="ic warn" style="margin: 0"><p class="ip"><b>Merging needs git 2.38 or newer. This is git 2.30.</b></p></div></div><div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm "><svg class="i lead" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" x2="6" y1="3" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>fix-the-caret-blink<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><svg class="i mic" viewBox="0 0 24 24" role="img" aria-label="Dictate"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><path d="M12 19v3"></path></svg><button class="send" aria-label="Send"><svg class="i s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div></div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

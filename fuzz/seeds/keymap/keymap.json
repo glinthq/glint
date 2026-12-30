@@ -1,0 +1,6 @@
+[
+  { "key": "ctrl+k ctrl+s", "command": "workbench.action.openGlobalKeybindings" },
+  { "key": "shift+[Slash]", "command": "a.b", "when": "editorTextFocus && !(editorLangId == 'rust' || editorTabSize >= 4)", "args": { "x": [1] } },
+  { "key": "cmd-shift-p", "command": "-c.d", "when": "resourceFilename =~ /^a.*\\.rs$/i" },
+  { "key": "f12", "command": "e", "when": "x in activeViewlet && y not in activeViewlet" }
+]

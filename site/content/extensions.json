@@ -1,0 +1,172 @@
+{
+  "figma": {
+    "logo": "figma",
+    "ru": {
+      "text": "Макеты, компоненты и переменные",
+      "about": "Макеты, компоненты и переменные Figma для любого агента. Агент смотрит на макет сам, скриншоты слать не нужно.",
+      "tools": {
+        "get_design_context": "Код и устройство макета",
+        "get_screenshot": "Снимок фрейма",
+        "get_metadata": "Слои фрейма",
+        "get_variable_defs": "Переменные, которые использует фрейм",
+        "search_design_system": "Поиск по вашей дизайн-системе"
+      }
+    }
+  },
+  "github": {
+    "logo": "github",
+    "ru": {
+      "text": "Репозитории, задачи и пул-реквесты",
+      "about": "Репозитории, задачи и пул-реквесты на GitHub для любого агента."
+    }
+  },
+  "linear": {
+    "logo": "linear",
+    "ru": {
+      "text": "Задачи, проекты и комментарии",
+      "about": "Задачи, проекты и комментарии Linear для любого агента."
+    }
+  },
+  "notion": {
+    "logo": "notion",
+    "ru": {
+      "text": "Страницы, базы данных и комментарии",
+      "about": "Страницы, базы данных и комментарии Notion для любого агента.",
+      "tools": {
+        "notion-search": "Поиск по рабочему пространству",
+        "notion-create-pages": "Создаёт страницы",
+        "notion-update-page": "Меняет страницу",
+        "notion-query-data-sources": "Запрос к базе данных",
+        "notion-create-comment": "Добавляет комментарий"
+      }
+    }
+  },
+  "sentry": {
+    "logo": "sentry",
+    "ru": {
+      "text": "Ошибки, трассировки и логи",
+      "about": "Ошибки, задачи, трассировки и логи Sentry для любого агента.",
+      "tools": {
+        "search_errors": "Находит ошибки в ваших проектах Sentry",
+        "search_issues": "Находит задачи",
+        "search_traces": "Находит трассировки",
+        "search_logs": "Находит логи"
+      }
+    }
+  },
+  "stripe": {
+    "logo": "stripe",
+    "ru": {
+      "text": "Платежи, клиенты и документация Stripe",
+      "about": "Платежи, клиенты и документация Stripe для любого агента.",
+      "tools": {
+        "stripe_api_search": "Находит вызовы Stripe API для задачи",
+        "stripe_api_read": "Читает данные вашего аккаунта Stripe",
+        "stripe_api_write": "Меняет данные вашего аккаунта Stripe",
+        "get_stripe_account_info": "Говорит, какой аккаунт подключён",
+        "search_stripe_documentation": "Ищет в документации Stripe"
+      }
+    }
+  },
+  "atlassian": {
+    "logo": "atlassian",
+    "ru": {
+      "text": "Задачи Jira и страницы Confluence",
+      "about": "Задачи Jira и страницы Confluence для любого агента."
+    }
+  },
+  "context7": {
+    "logo": "context7",
+    "ru": {
+      "text": "Свежая документация библиотек",
+      "about": "Свежая документация библиотек для любого агента.",
+      "tools": {
+        "resolve-library-id": "Находит библиотеку в Context7",
+        "query-docs": "Читает документацию библиотеки"
+      }
+    }
+  },
+  "playwright": {
+    "logo": "playwright",
+    "ru": {
+      "text": "Браузер, которым управляет агент",
+      "about": "Браузер, которым управляют ваши агенты: страницы, нажатия, формы и снимки экрана.",
+      "tools": {
+        "browser_navigate": "Открывает страницу",
+        "browser_snapshot": "Читает дерево доступности страницы",
+        "browser_click": "Нажимает на элемент",
+        "browser_type": "Вводит текст в поле",
+        "browser_take_screenshot": "Делает снимок экрана"
+      }
+    }
+  },
+  "chrome-devtools": {
+    "logo": "chrome",
+    "ru": {
+      "text": "Консоль, сеть и скорость страниц",
+      "about": "Инструменты разработчика Chrome для ваших агентов: страницы, консоль, сеть и скорость.",
+      "tools": {
+        "navigate_page": "Открывает страницу",
+        "take_snapshot": "Читает текст страницы",
+        "list_console_messages": "Показывает сообщения консоли",
+        "list_network_requests": "Показывает сетевые запросы",
+        "performance_start_trace": "Записывает трассировку скорости"
+      }
+    }
+  },
+  "typescript": {
+    "logo": "typescript",
+    "files": [
+      ".ts",
+      ".tsx",
+      ".js",
+      ".jsx"
+    ],
+    "ru": {
+      "name": "TypeScript и JavaScript",
+      "text": "Подсказки, ошибки, переход к определению и переименование",
+      "about": "Подсказки, ошибки, переход к определению и переименование для TypeScript и JavaScript. Внутри TypeScript 7."
+    }
+  },
+  "prettier": {
+    "logo": "prettier",
+    "files": [
+      ".js",
+      ".jsx",
+      ".ts",
+      ".tsx",
+      ".css",
+      ".json",
+      ".md"
+    ],
+    "ru": {
+      "text": "Форматирует код, стили, JSON и Markdown",
+      "about": "Форматирует JavaScript, TypeScript, CSS, JSON, Markdown и не только."
+    }
+  },
+  "biome": {
+    "logo": "biome",
+    "files": [
+      ".js",
+      ".jsx",
+      ".ts",
+      ".tsx",
+      ".json",
+      ".css"
+    ],
+    "ru": {
+      "text": "Проверяет и форматирует код для веба",
+      "about": "Проверяет и форматирует JavaScript, TypeScript, JSON и CSS."
+    }
+  },
+  "ruff": {
+    "logo": "ruff",
+    "files": [
+      ".py"
+    ],
+    "ru": {
+      "text": "Проверяет и форматирует Python",
+      "about": "Проверяет и форматирует код на Python."
+    }
+  }
+}

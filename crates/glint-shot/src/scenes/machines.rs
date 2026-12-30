@@ -1,0 +1,429 @@
+//! Agents and tasks on another machine, and this one as a host.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use glint_app::workspace::Workspace;
+use glint_base::tools::ToolId;
+use gpui_kit::App;
+
+use super::work::make_work_tasks;
+use crate::demo::Demo;
+use crate::scene::{Scene, Step, StepFn, scene, step};
+
+/// The scenes of this file drawn in the light theme too.
+pub(crate) const LIGHT: &[&str] = &[
+    // Agents on another machine.
+    "machines",
+    "work-on-pc",
+    "remote-file",
+];
+
+/// The scenes of this file.
+pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
+    let open_files = &demo.open_files;
+    let mut scenes = Vec::new();
+    // Tasks on a paired PC.
+    for (name, shot, locale) in [
+        ("send-where", SendShot::Where, glint_l10n::Locale::En),
+        ("send-away", SendShot::Away, glint_l10n::Locale::En),
+        ("send-move", SendShot::Move, glint_l10n::Locale::En),
+        ("send-filter", SendShot::Filter, glint_l10n::Locale::En),
+        ("send-list", SendShot::List, glint_l10n::Locale::En),
+        ("send-status", SendShot::Status, glint_l10n::Locale::En),
+        ("ru-send-where", SendShot::Where, glint_l10n::Locale::Ru),
+    ] {
+        scenes.push(Scene {
+            fresh: true,
+            locale,
+            ..scene(name, send_steps(shot, locale))
+        });
+    }
+    // The PC's page with "Only when nobody is using this PC" on.
+    scenes.push(scene(
+        "host-idle",
+        vec![
+            step(|ws, window, cx| {
+                glint_base::config::set_user_settings_text(
+                    r#"{ "glint.host.onlyWhenIdle": true, "glint.host.folder": "~/GlintWork" }"#,
+                    cx,
+                );
+                ws.stand_in_link_page(Vec::new(), Vec::new(), None, None, Vec::new());
+                ws.open_link_page(glint_pickers::link_picker::Page::Host, window, cx);
+            }),
+            step(|_, _, _| {}),
+        ],
+    ));
+    scenes.extend(machine_scenes(open_files));
+    scenes
+}
+
+/// The settings of the scenes of other machines: the agent profiles, a PC and an old laptop, and
+/// tasks placed on the PC first.
+const MACHINE_SETTINGS: &str = r#"{
+    "glint.agent.profiles": [
+        {"id": "work", "name": "Claude · work", "agent": "claude", "model": "opus"},
+        {"id": "personal", "name": "Claude · personal", "agent": "claude"},
+        {"id": "codex-team", "name": "Codex · team", "agent": "codex"}
+    ],
+    "glint.machines": [
+        {"id": "pc", "name": "Home PC", "ssh": "anna@100.64.0.7", "folder": "D:/glint-work", "maxAgents": 4},
+        {"id": "laptop", "name": "Old laptop", "ssh": "laptop", "folder": "~/glint-work", "maxAgents": 1}
+    ],
+    "glint.work.runOn": ["pc", "local"]
+}"#;
+
+/// The Machines part of Agent Profiles (one machine online, one unreachable), in English and
+/// Russian; a task's card and chat on the PC; a file of the PC read-only.
+fn machine_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
+    use glint_pickers::profiles_picker::{Account, MachineState};
+    let files = || {
+        let f = open_files.clone();
+        step(move |ws, window, cx| f(ws, window, cx))
+    };
+    let settings =
+        || step(|_, _, cx| glint_base::config::set_user_settings_text(MACHINE_SETTINGS, cx));
+    let page = || {
+        step(|ws, window, cx| {
+            let accounts = [
+                ("claude", Account::SignedIn("anna@example.com · max".into())),
+                ("codex", Account::SignedIn("Logged in using ChatGPT".into())),
+                (
+                    "work",
+                    Account::SignedIn("anna@company.example · team".into()),
+                ),
+                (
+                    "personal",
+                    Account::SignedIn("anna@example.com · pro".into()),
+                ),
+                (
+                    "codex-team",
+                    Account::SignedIn("Logged in using an API key".into()),
+                ),
+            ]
+            .into_iter()
+            .map(|(key, account)| (key.to_owned(), account))
+            .collect();
+            ws.stand_in_profile_accounts(accounts);
+            let there = |list: &[(&str, Account)]| -> Vec<(String, Account)> {
+                list.iter()
+                    .map(|(key, account)| ((*key).to_owned(), account.clone()))
+                    .collect()
+            };
+            ws.stand_in_machines(std::collections::HashMap::from([
+                (
+                    "pc".to_owned(),
+                    (
+                        MachineState::Online("Windows".into()),
+                        there(&[
+                            ("claude", Account::SignedIn("anna@example.com · max".into())),
+                            (
+                                "work",
+                                Account::SignedIn("anna@company.example · team".into()),
+                            ),
+                            ("personal", Account::SignedOut),
+                            ("codex-team", Account::Unknown),
+                        ]),
+                    ),
+                ),
+                (
+                    "laptop".to_owned(),
+                    (
+                        MachineState::Unreachable(
+                            "ssh: connect to host laptop port 22: Operation timed out".into(),
+                        ),
+                        Vec::new(),
+                    ),
+                ),
+            ]));
+            ws.open_profiles(window, cx);
+            if let Some(picker) = ws.profiles_picker() {
+                picker.update(cx, |picker, cx| {
+                    picker.delegate.select("personal");
+                    cx.notify();
+                });
+            }
+        })
+    };
+    vec![
+        scene("machines", vec![files(), settings(), page()]),
+        Scene {
+            locale: glint_l10n::Locale::Ru,
+            ..scene("ru-machines", vec![files(), settings(), page()])
+        },
+        // On a project of its own, as the other scenes with tasks: no later scene shows these.
+        Scene {
+            fresh: true,
+            ..scene("work-on-pc", work_on_pc_steps())
+        },
+        scene(
+            "remote-file",
+            vec![
+                files(),
+                settings(),
+                step(|ws, window, cx| {
+                    // A stand-in `ssh` whose "machine" is a folder of the sandbox.
+                    let Some(data) = glint_base::persistence::data_dir() else {
+                        return;
+                    };
+                    let home = data.join("pc-home");
+                    let file = home.join("glint-work/.glint-worktrees/glint/068-runner/crates/glint-tasks/src/runner.rs");
+                    if let Some(parent) = file.parent() {
+                        std::fs::create_dir_all(parent).ok();
+                    }
+                    std::fs::write(&file, REMOTE_FILE_TEXT).ok();
+                    let Ok(ssh) = glint_platform::remote::stand_in_ssh(&data.join("pc-bin"), &home)
+                    else {
+                        return;
+                    };
+                    let machine = glint_platform::remote::Machine {
+                        ssh,
+                        target: "anna@100.64.0.7".into(),
+                        platform: glint_platform::Platform::Linux,
+                        shell: glint_platform::remote::Shell::Posix,
+                        carrier: glint_platform::remote::Carrier::Ssh,
+                    };
+                    let Some(root) = ws.host().read(cx).root().map(Path::to_path_buf) else {
+                        return;
+                    };
+                    ws.open_remote_file(
+                        machine,
+                        "Home PC".into(),
+                        file.display().to_string(),
+                        root.join("crates/glint-tasks/src/runner.rs"),
+                        None,
+                        window,
+                        cx,
+                    );
+                }),
+                // The file comes over the stand-in `ssh`, off the main thread.
+                step(|_, _, _| std::thread::sleep(Duration::from_millis(400))),
+                step(|_, _, _| {}),
+            ],
+        ),
+    ]
+}
+
+/// What `remote-file` shows of the PC's file.
+const REMOTE_FILE_TEXT: &str = "//! Which tasks the runner takes next.\n\n\
+use std::collections::HashSet;\n\n\
+/// Why a runnable task waits.\n\
+pub enum Wait {\n    /// Every slot is taken: the limit.\n    Limit(usize),\n    /// A task in its `after` is not done.\n    After(u32),\n}\n";
+
+/// `work-on-pc`: the board with 068 on the PC (its card says so), its panel's Roles, and a
+/// chat set to run there.
+fn work_on_pc_steps() -> Vec<Step> {
+    let mut steps = vec![
+        step(|_, _, cx| glint_base::config::set_user_settings_text(MACHINE_SETTINGS, cx)),
+        step(move |ws, window, cx| {
+            let Some(root) = ws.host().read(cx).root().map(Path::to_path_buf) else {
+                return;
+            };
+            if let Err(err) = make_work_tasks(&root) {
+                eprintln!("work tasks: {err}");
+            }
+            if let Err(err) = place_on_pc(&root, "068-runner") {
+                eprintln!("068 on the PC: {err}");
+            }
+            ws.pause_runner();
+            ws.focus_tool(ToolId::Work, window, cx);
+            ws.focus_tool(ToolId::Task, window, cx);
+            ws.open_board(window, cx);
+            ws.read_work(cx);
+        }),
+    ];
+    // The read runs off the main thread.
+    steps.push(step(|_, _, _| {
+        std::thread::sleep(Duration::from_millis(300))
+    }));
+    steps.push(step(|_, _, _| {}));
+    steps.push(step(|ws, window, cx| {
+        ws.show_task(68, window, cx);
+        ws.open_agent_chat(window, cx);
+        let machine = glint_platform::remote::Machine {
+            ssh: PathBuf::from("ssh"),
+            target: "anna@100.64.0.7".into(),
+            platform: glint_platform::Platform::Windows,
+            shell: glint_platform::remote::Shell::PowerShell,
+            carrier: glint_platform::remote::Carrier::Ssh,
+        };
+        let remote = glint_agent::remote::Remote {
+            machine,
+            id: "pc".into(),
+            name: "Home PC".into(),
+            cwd: r"D:\glint-work\.glint-worktrees\glint\068-runner".into(),
+            folder: "D:/glint-work".into(),
+            claude: String::new(),
+            codex: String::new(),
+            session: None,
+            max: 0,
+        };
+        for item in ws.items_of::<glint_tabs::items::tools::AgentItem>(cx) {
+            let view = item.read(cx).tool().clone();
+            let remote = remote.clone();
+            view.update(cx, |view, cx| view.set_machine(remote, cx));
+        }
+    }));
+    steps.push(step(|_, _, _| {}));
+    steps
+}
+
+/// Moves the task `name` of `root` onto the PC, as the runner leaves it: its record and the
+/// mirror of its folder there, under Glint's data folder; nothing goes over SSH.
+fn place_on_pc(root: &Path, name: &str) -> Result<(), Box<dyn Error>> {
+    let data = glint_base::persistence::data_dir().ok_or("no data folder")?;
+    let placed = glint_pickers::machines::Placed {
+        machine: "pc".into(),
+        task: name.into(),
+        branch: format!("glint/{name}"),
+        project: r"D:\glint-work\glint".into(),
+        worktree: format!(r"D:\glint-work\.glint-worktrees\glint\{name}"),
+        shell: "windows:powershell".into(),
+    };
+    let dir = glint_pickers::machines::task_dir(&data, root, name);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join(glint_pickers::machines::RECORD),
+        serde_json::to_string_pretty(&placed)?,
+    )?;
+    let mirror = glint_pickers::machines::mirror_of(&dir)
+        .join("tasks")
+        .join(name);
+    std::fs::create_dir_all(&mirror)?;
+    std::fs::write(
+        mirror.join("task.md"),
+        format!(
+            "---\nstage: in-progress\nbranch: glint/{name}\ncreated: 2026-12-14\n---\n# Runner and gates\n"
+        ),
+    )?;
+    Ok(())
+}
+
+/// What a scene of sending tasks to a PC shows: tasks on the paired "Home PC".
+#[derive(Clone, Copy, PartialEq)]
+enum SendShot {
+    /// The panel on 066, which runs on Home PC: Where, the fourth row of Roles, with Move to….
+    Where,
+    /// The board: 066's turn ended on Home PC while this Mac was away.
+    Away,
+    /// The panel on 066 after a move to this Mac failed at its first step.
+    Move,
+    /// The board filtered to Home PC, with the per-machine Agents chip.
+    Filter,
+    /// The List with its Where column.
+    List,
+    /// The status bar with both machines, Home PC in use.
+    Status,
+}
+
+/// The settings of the scenes of sending tasks to a PC: one PC paired by code.
+const SEND_SETTINGS: &str = r#"{ "glint.machines": [{ "id": "pc", "name": "Home PC", "kind": "link",
+    "key": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c", "addresses": ["192.168.1.20:47107"], "folder": "~/GlintWork",
+    "maxAgents": 4 }] }"#;
+
+fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
+    use glint_tabs::items::work::BoardItem;
+    use glint_work_ui::{Away, MachineCount, MoveFailed};
+    use std::collections::HashMap;
+    let board = |ws: &Workspace, cx: &App| {
+        ws.items_of::<BoardItem>(cx)
+            .first()
+            .map(|item| item.read(cx).board().clone())
+    };
+    let mut steps = vec![step(move |ws, window, cx| {
+        glint_base::config::set_user_settings_text(SEND_SETTINGS, cx);
+        let Some(root) = ws.host().read(cx).root().map(Path::to_path_buf) else {
+            return;
+        };
+        if let Err(err) = make_work_tasks(&root) {
+            eprintln!("work tasks: {err}");
+        }
+        // The scenes draw tasks; no agent starts for them.
+        ws.pause_runner();
+        ws.focus_tool(ToolId::Task, window, cx);
+        ws.open_board(window, cx);
+        ws.read_work(cx);
+    })];
+    // The read runs off the main thread.
+    steps.push(step(|_, _, _| {
+        std::thread::sleep(Duration::from_millis(300))
+    }));
+    steps.push(step(|_, _, _| {}));
+    steps.push(step(move |ws, window, cx| {
+        let in_use = shot == SendShot::Status;
+        let machines = vec![
+            MachineCount {
+                id: "local".into(),
+                // As Glint names this machine, in the scene's language.
+                name: glint_l10n::tr!(locale, "This Mac").to_string(),
+                running: 1,
+                limit: 2,
+                in_use: false,
+            },
+            MachineCount {
+                id: "pc".into(),
+                name: "Home PC".into(),
+                running: 1,
+                limit: 4,
+                in_use,
+            },
+        ];
+        let mut away = HashMap::new();
+        if shot == SendShot::Away {
+            away.insert(
+                66,
+                Away {
+                    machine: "Home PC".into(),
+                    since: std::time::SystemTime::now() - Duration::from_secs(50 * 60),
+                },
+            );
+        }
+        let mut moves = HashMap::new();
+        if shot == SendShot::Move {
+            moves.insert(
+                66,
+                MoveFailed {
+                    to: "This Mac".into(),
+                    step: "Commit and push the branch".into(),
+                    why: "origin refused the push: the branch moved on there.".into(),
+                },
+            );
+        }
+        ws.show_places(&[(66, "pc")], machines, away, moves, HashMap::new(), cx);
+        match shot {
+            SendShot::Where | SendShot::Move => ws.show_task(66, window, cx),
+            SendShot::Away | SendShot::Status => {
+                if let Some(board) = board(ws, cx) {
+                    board.update(cx, |board, cx| board.select(66, cx));
+                }
+            }
+            SendShot::Filter => {
+                if let Some(board) = board(ws, cx) {
+                    board.update(cx, |board, cx| {
+                        board.select(66, cx);
+                        board.set_filter(
+                            glint_work_ui::BoardFilter {
+                                machine: Some("pc".into()),
+                                ..Default::default()
+                            },
+                            window,
+                            cx,
+                        );
+                    });
+                }
+            }
+            SendShot::List => {
+                if let Some(board) = board(ws, cx) {
+                    board.update(cx, |board, cx| {
+                        board.select(66, cx);
+                        board.set_mode(glint_work_ui::BoardViewMode::List, cx);
+                    });
+                }
+            }
+        }
+    }));
+    steps.push(step(|_, _, _| {}));
+    steps
+}

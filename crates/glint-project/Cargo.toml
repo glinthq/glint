@@ -1,0 +1,38 @@
+[package]
+name = "glint-project"
+description = "UI-independent project layer: file tree, fuzzy finder, project search, file watching, git status and diff hunks."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-platform.workspace = true
+ignore.workspace = true
+nucleo-matcher.workspace = true
+notify.workspace = true
+imara-diff.workspace = true
+regex.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+log.workspace = true
+
+# The Recycle Bin (Windows) and the freedesktop.org Trash (Linux). macOS has
+# `/usr/bin/trash`, which also records where a file came from for Finder's "Put Back".
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+trash = "=5.4.0"
+
+[dev-dependencies]
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+proptest.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

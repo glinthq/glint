@@ -1,0 +1,41 @@
+package com.example;
+
+import java.util.List;
+
+// A comment.
+/** Doc. */
+@CompileStatic
+class Greeter extends Base implements Runnable {
+    private String name = "x\n";
+    static final int MAX = 10;
+
+    def greet(String who, int times) {
+        if (who == null) {
+            return "none";
+        }
+        for (i in 0..times) { println("Hello ${who}"); }
+        def list = [1, 2, 3].collect { it * 2 };
+        return true;
+    }
+}
+~~~ colors
+Comment             // A comment.
+DocComment          /** Doc. */
+Keyword             package  class  def
+Control             if  return  for
+Method              greet  println  collect
+Type                Greeter  Base
+BuiltinType         String  int
+VariableBuiltin     it
+Parameter           who
+Constant            MAX  null
+Number              10
+Boolean             true
+String              "x
+PunctuationBracket  {
+Attribute           @CompileStatic
+~~~ outline
+Class Greeter
+  Field name
+  Field MAX
+  Method greet

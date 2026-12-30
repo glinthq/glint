@@ -1,0 +1,18 @@
+[package]
+name = "glint-extension-api"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Write Glint extensions in Rust: the bindings of Glint's extension API 0.1 (glint:extension@0.1.0), for components built for wasm32-wasip2."
+repository = "https://github.com/glinthq/extensions"
+readme = "README.md"
+keywords = ["glint", "editor", "extension", "wasm", "component"]
+
+[dependencies]
+# The guest side of the component model. Pinned: the bindings it writes are part of
+# what an extension is built from.
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc"] }
+
+# Its own workspace: this folder is built on its own, in Glint's repository and in the
+# registry's.
+[workspace]

@@ -1,0 +1,37 @@
+(* A comment. *)
+open Printf
+
+(** Doc comment. *)
+type shape = Circle of float | Square of float
+
+let area = function
+  | Circle r -> 3.14 *. r *. r
+  | Square s -> s *. s
+
+module M = struct
+  let greet name = printf "Hello %s\n" name
+end
+
+let () =
+  let xs = [1; 2; 3] in
+  if List.length xs > 0 && true then M.greet "x" else ()
+~~~ colors
+Comment             (* A comment. *)
+Keyword             open  type  let  module
+Control             if  then
+Function            area  greet  length
+Type                shape
+BuiltinType         float
+Constructor         Circle
+Number              3.14
+Boolean             true
+String              «"Hello »%s
+StringEscape        \n
+Operator            &&
+PunctuationBracket  [
+Namespace           Printf
+~~~ outline
+TypeAlias shape
+Function area
+Module M
+  Function greet

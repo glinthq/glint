@@ -1,0 +1,122 @@
+[package]
+name = "glint-video"
+description = "Glint video playback engine: decodes video files into GPU-ready frames (UI-free)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.cargo-shear]
+# Only here for its feature: with `IOSurfaceRef` on, objc2-core-video has the function that says
+# whether a frame lies on an IOSurface, which the playback test and the probe call.
+ignored = ["objc2-io-surface"]
+
+[[test]]
+# AVFoundation needs the main thread and its run loop: the target has its own main.
+name = "playback"
+harness = false
+
+[dependencies]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+glint-platform.workspace = true
+thiserror.workspace = true
+objc2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "NSValue",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2",
+    "CFBase",
+    "CFCGTypes",
+    "CFDictionary",
+    "CFString",
+] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVReturn",
+] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2",
+    "objc2-core-audio-types",
+    "CMBase",
+    "CMBlockBuffer",
+    "CMFormatDescription",
+    "CMSampleBuffer",
+    "CMTime",
+] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2",
+    "CoreAudioBaseTypes",
+] }
+objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-audio-types",
+    "AudioConverter",
+] }
+objc2-video-toolbox = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2",
+    "objc2-core-media",
+    "objc2-core-video",
+    "VTBase",
+    "VTDecompressionProperties",
+    "VTDecompressionSession",
+    "VTErrors",
+    "VTPixelTransferProperties",
+    "VTSession",
+    "VTUtilities",
+] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "objc2-core-media",
+    "objc2-core-video",
+    "AVAsset",
+    "AVAssetTrack",
+    "AVMediaFormat",
+    "AVPlayer",
+    "AVPlayerItem",
+    "AVPlayerItemOutput",
+    "AVPlayerItemTrack",
+    "AVQueuedSampleBufferRendering",
+    "AVSampleBufferAudioRenderer",
+    "AVSampleBufferRenderSynchronizer",
+    "AVVideoComposition",
+    "AVVideoSettings",
+] }
+
+[dev-dependencies]
+glint-platform.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["CFRunLoop"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = [
+    "CVPixelBufferIOSurface",
+    "objc2-io-surface",
+] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "IOSurfaceRef",
+] }

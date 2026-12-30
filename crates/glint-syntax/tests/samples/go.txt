@@ -1,0 +1,81 @@
+package main
+
+import "fmt"
+
+// Point is a point.
+type Point struct {
+	X, Y int
+	name string
+}
+
+type Shape interface {
+	Area() float64
+}
+
+const MaxSize = 10
+
+func (p *Point) Area() float64 {
+	if p.X > 0 {
+		return float64(p.X) * 2.5
+	}
+	for i := range 3 {
+		fmt.Println("x\n", i, nil, true, 'c')
+	}
+	go func() { defer close(ch) }()
+	return 0
+}
+
+func main() {
+	p := Point{X: 1, name: "a"}
+	_ = len(p.name)
+}
+~~~ colors
+Comment             // Point is a point.
+Keyword             package  type  struct  func
+Control             if  return  range  go  defer
+Function            func «main»  len
+Method              Area  *Point) «Area»  Println
+Type                type «Point»
+BuiltinType         Y «int»
+Parameter           («p» *Point)
+Property            X
+Constant            MaxSize  nil
+Number              2.5
+Boolean             true
+String              "fmt"
+StringEscape        \n
+Character           'c'
+Operator            :=
+PunctuationBracket  {
+Namespace           main
+~~~ text
+package main
+
+const Version = "1"
+
+var debug = false
+
+type Point struct {
+	X, Y int
+}
+
+type Shape interface {
+	Area() float64
+}
+
+type ID string
+
+func (p *Point) Area() float64 { return 0 }
+
+func main() {}
+~~~ outline
+Constant Version
+Variable debug
+Struct Point
+  Field X
+  Field Y
+Interface Shape
+  Method Area
+TypeAlias ID
+Method Area
+Function main

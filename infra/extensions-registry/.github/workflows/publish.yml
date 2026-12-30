@@ -1,0 +1,324 @@
+# publish: builds every extension the published index lacks from its source,
+# uploads each archive as the release <id>-<version>, writes the index with the next
+# sequence, signs it with the store key, uploads it to the release `index` and
+# commits the new sequence to index-state.json (README.md, "Publishing").
+#
+# What it builds is what the index lacks, not what one push changed: a run that was
+# cancelled while it waited, failed half-way or is run again by hand loses nothing,
+# and builds nothing twice. With nothing to build it signs the index again with a new
+# sequence and expiry. So it also runs once a week (README.md, "Keeping the index fresh"):
+# an index is taken for 30 days after it is published.
+#
+# Two jobs. `code` builds the code of the extensions that have some (docs/EXTENSIONS.md in Glint's
+# repository), which runs their build scripts: it has no secret and its token can only read this
+# public repository (.github/scripts/components.sh). `publish` has the store key and takes the
+# components as files: it runs nothing of an extension's. The key is a secret of the environment
+# `store`, which main alone may use.
+#
+# Runs never overlap (one concurrency group): each starts from the sequence the last
+# one committed.
+name: publish
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "glint/**"
+      - "entries/**"
+      - "withdrawn.json"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-index
+  cancel-in-progress: false
+
+env:
+  GLINT_STORE_SHA256: c81be127dbf4f703fb4f4d709c7f0203427c71dd31aa38808966dee87ffc3da6
+
+jobs:
+  code:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.commit.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      # The job `publish` publishes this very commit, whatever is merged meanwhile.
+      - id: commit
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: The store's tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$RUNNER_TEMP/glint-store"
+          echo "$GLINT_STORE_SHA256  $RUNNER_TEMP/glint-store" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-store"
+
+      # A question that fails ends the run, and so does a release `index` that has lost its file. Without
+      # the index that was there, the next one would lack every version that nothing here names any more.
+      # A draft is none yet: nobody has seen it.
+      - name: The index published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          there=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name == "index" and (.draft | not)) | .tag_name')
+          if [ -z "$there" ]; then
+            echo "No index yet: this is the first."
+          elif ! gh release download index --pattern index.json --dir "$RUNNER_TEMP/published"; then
+            echo "The release index gives no index.json. If it has none any more: README.md, \"If a run fails\"."
+            exit 1
+          fi
+
+      - name: Build the code of every extension the index lacks
+        run: |
+          set -euo pipefail
+          published="$RUNNER_TEMP/published/index.json"
+          extensions=()
+          # The registry's own, all of them: one without code costs nothing, and whether its
+          # version is published is the next job's to say.
+          for dir in glint/*/; do
+            [ -d "$dir" ] || continue
+            extensions+=("$(basename "$dir")=${dir%/}")
+          done
+          for entry in entries/*.json; do
+            [ -f "$entry" ] || continue
+            id=$(basename "$entry" .json)
+            repository=$(jq -r '.repository' "$entry")
+            commit=$(jq -r '.commit' "$entry")
+            folder=$(jq -r '.path // ""' "$entry")
+            if [ -f "$published" ] && jq -r '.payload' "$published" \
+              | jq -e --arg id "$id" --arg commit "$commit" \
+                '.extensions[] | select(.id == $id) | .versions[] | select(.source.commit == $commit)' >/dev/null; then
+              continue
+            fi
+            src="$RUNNER_TEMP/src-$id"
+            git init -q "$src"
+            # One that cannot be fetched fails in the next job, which says so.
+            if git -C "$src" fetch -q --depth 1 "$repository" "$commit" \
+              && git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD \
+              && [ -d "$src/$folder" ]; then
+              extensions+=("$id=$src/$folder")
+            fi
+          done
+          .github/scripts/components.sh "$RUNNER_TEMP/glint-store" "$RUNNER_TEMP/components" \
+            ${extensions[@]+"${extensions[@]}"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: components
+          path: ${{ runner.temp }}/components
+          if-no-files-found: ignore
+          retention-days: 1
+
+  publish:
+    needs: code
+    runs-on: ubuntu-24.04
+    environment: store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.code.outputs.commit }}
+
+      # From this repository's release `tools`, with the job's own token.
+      - name: The store's tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$RUNNER_TEMP/glint-store"
+          echo "$GLINT_STORE_SHA256  $RUNNER_TEMP/glint-store" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-store"
+
+      # A question that fails ends the run, and so does a release `index` that has lost its file. Without
+      # the index that was there, the next one would lack every version that nothing here names any more.
+      # A draft is none yet: nobody has seen it.
+      - name: The index published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          there=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name == "index" and (.draft | not)) | .tag_name')
+          if [ -z "$there" ]; then
+            echo "No index yet: this is the first."
+          elif ! gh release download index --pattern index.json --dir "$RUNNER_TEMP/published"; then
+            echo "The release index gives no index.json. If it has none any more: README.md, \"If a run fails\"."
+            exit 1
+          fi
+
+      # None when nothing here has code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: components
+          merge-multiple: true
+          path: ${{ runner.temp }}/components
+
+      - name: Build every extension the index lacks
+        id: build
+        run: |
+          set -uo pipefail
+          # One extension that fails to build does not hold the others back:
+          # they are published, and the run goes red at its end, naming it.
+          failed=()
+          store="$RUNNER_TEMP/glint-store"
+          dist="$RUNNER_TEMP/dist"
+          # Always given: glint-store takes the code from the job `code` and never builds it
+          # here, beside the store key. One whose code did not build fails, and says so.
+          components="$RUNNER_TEMP/components"
+          mkdir -p "$dist"
+          published="$RUNNER_TEMP/published/index.json"
+          index=()
+          [ -f "$published" ] && index=(--index "$published")
+          sha=$(git rev-parse HEAD)
+          # The registry's own extensions: a version the index lists is left as it is. Their source is
+          # named as this repository is called for good, since the first index is signed before it has
+          # that name, and a version keeps what the index said of it first.
+          for dir in glint/*/; do
+            [ -d "$dir" ] || continue
+            id=$(basename "$dir")
+            "$store" build "glint/$id" --owner glinthq --glint --registry . --id "$id" "${index[@]}" \
+              --component "$components/$id.wasm" \
+              --skip-published --repository https://github.com/glinthq/extensions \
+              --commit "$sha" --path "glint/$id" --out "$dist" || failed+=("glint/$id")
+          done
+          # Everyone else's: an entry whose commit the index has built already is
+          # not fetched again.
+          for entry in entries/*.json; do
+            [ -f "$entry" ] || continue
+            id=$(basename "$entry" .json)
+            repository=$(jq -r '.repository' "$entry")
+            commit=$(jq -r '.commit' "$entry")
+            folder=$(jq -r '.path // ""' "$entry")
+            if [ -f "$published" ] && jq -r '.payload' "$published" \
+              | jq -e --arg id "$id" --arg commit "$commit" \
+                '.extensions[] | select(.id == $id) | .versions[] | select(.source.commit == $commit)' >/dev/null; then
+              continue
+            fi
+            owner=$(printf '%s' "$repository" | cut -d/ -f4)
+            src="$RUNNER_TEMP/src-$id"
+            git init -q "$src"
+            if ! { git -C "$src" fetch -q --depth 1 "$repository" "$commit" \
+              && git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD; }; then
+              failed+=("$entry")
+              continue
+            fi
+            "$store" build "$src/$folder" --owner "$owner" --id "$id" "${index[@]}" --skip-published \
+              --component "$components/$id.wasm" \
+              --repository "$repository" --commit "$commit" --path "$folder" --out "$dist" \
+              || failed+=("$entry")
+          done
+          echo "failed=${failed[*]:-}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload each archive as its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for archive in "$RUNNER_TEMP"/dist/*.tar.gz; do
+            tag=$(basename "$archive" .tar.gz)
+            file=$(basename "$archive")
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" "$archive" --title "$tag" --notes "Built by CI from source."
+              continue
+            fi
+            # A run that stopped here, before the index had this version.
+            if gh release download "$tag" --pattern "$file" --dir "$RUNNER_TEMP/existing-$tag" 2>/dev/null; then
+              # A version is published once, so what is there must be these very bytes
+              # (the build is deterministic).
+              cmp -s "$archive" "$RUNNER_TEMP/existing-$tag/$file" \
+                || { echo "The release $tag holds other bytes than this build: not replaced."; exit 1; }
+            else
+              gh release upload "$tag" "$archive"
+            fi
+            # gh makes a release a draft until its file is there, and nobody else can load a draft's.
+            gh release edit "$tag" --draft=false
+          done
+
+      # The steps above read other people's sources on this machine. The key is only
+      # handed to a fresh copy of the tool, fetched and checked again here, so nothing
+      # an earlier step could have left behind runs with it.
+      - name: Write and sign the index
+        env:
+          STORE_KEY: ${{ secrets.STORE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          signer="$(mktemp -d)/glint-store"
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$signer"
+          echo "$GLINT_STORE_SHA256  $signer" | /usr/bin/sha256sum -c -
+          chmod +x "$signer"
+          previous=()
+          [ -f "$RUNNER_TEMP/published/index.json" ] && previous=(--previous "$RUNNER_TEMP/published/index.json")
+          built=()
+          [ -f "$RUNNER_TEMP/dist/built.json" ] && built=(--built "$RUNNER_TEMP/dist/built.json")
+          "$signer" index --state index-state.json "${previous[@]}" "${built[@]}" \
+            --withdrawn withdrawn.json --url https://extensions.tryglint.dev --out "$RUNNER_TEMP/index.json"
+
+      - name: Upload the index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # gh drops the old file before it sends the new one, so a try that breaks off leaves none. The first
+          # index comes out together with its release: one that everyone sees without a file had one before.
+          for _ in 1 2 3; do
+            if gh release view index >/dev/null 2>&1; then
+              gh release upload index "$RUNNER_TEMP/index.json" --clobber \
+                && gh release edit index --draft=false && exit 0
+            else
+              gh release create index "$RUNNER_TEMP/index.json" --title index \
+                --notes "The store's signed index. Glint reads it from https://extensions.tryglint.dev/index.json." \
+                && exit 0
+            fi
+            sleep 5
+          done
+          echo "The index did not get to its release, which may have none now: README.md, \"If a run fails\"."
+          exit 1
+
+      # Through GitHub's API, which signs the commit: a branch that takes main in is refused for one without
+      # a signature. It goes on top of whatever was merged while this ran, and nothing else writes this file.
+      # A commit a week also keeps the schedule above alive, which GitHub turns off after 60 quiet days.
+      - name: Commit the new sequence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file="repos/$GITHUB_REPOSITORY/contents/index-state.json"
+          for _ in 1 2 3; do
+            there=$(gh api "$file?ref=main" --jq .sha) \
+              && gh api -X PUT "$file" --silent -f branch=main -f "sha=$there" \
+                -f "message=chore(index): sequence $(jq -r .sequence index-state.json)" \
+                -f "content=$(base64 -w 0 index-state.json)" \
+              && exit 0
+            sleep 5
+          done
+          echo "Could not write index-state.json; the next run takes the higher sequence of the state and the index."
+          exit 1
+
+      - name: What failed to build
+        if: steps.build.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.build.outputs.failed }}
+        run: |
+          echo "These did not build, and are not published: $FAILED. The log above says why."
+          echo "Fix them, or run this workflow again by hand once the cause is gone."
+          exit 1

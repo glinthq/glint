@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Glint — первый запуск: переезд</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.step{display:flex;align-items:center;gap:8px;font-size:12px;color:#737373}
+.dot{width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;border:1px solid rgba(255,255,255,0.15)}
+.ed{display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.10)}
+.ed.on{border-color:#006045;background:rgba(0,96,69,0.18)}
+.ed.off{opacity:0.45}
+.logo{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
+.radio{width:16px;height:16px;border-radius:50%;border:1px solid rgba(255,255,255,0.25);margin-left:auto;flex:none;box-sizing:border-box}
+.radio.on{border:5px solid #00BC7D;background:#0A0A0A}
+.found{font-size:11.5px;color:#A1A1A1}
+.opt{display:flex;align-items:flex-start;gap:10px;padding:8px 2px}
+.cb{width:16px;height:16px;border-radius:4px;flex:none;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.cb.on{background:#006045;color:#ECFDF5}
+.cb.off{border:1px solid rgba(255,255,255,0.25);box-sizing:border-box}
+.ot{font-size:12.5px;color:#FAFAFA}
+.od{font-size:11.5px;color:#737373;margin-top:3px}
+.km{flex:1;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.10);display:flex;flex-direction:column;gap:6px}
+.km.on{border-color:#006045;background:rgba(0,96,69,0.18)}
+.kmn{font-size:12.5px;color:#FAFAFA;display:flex;align-items:center;gap:6px}
+.kmd{font-size:11px;color:#737373}
+.kbd{height:20px;min-width:20px;padding:0 5px;box-sizing:border-box;border-radius:5px;background:#262626;color:#A1A1A1;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+a{color:#00BC7D}a:hover{color:#5EE9B5}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0A0A0A;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;font-family:'JetBrains Mono',Menlo,monospace;color:#FAFAFA;border:1px solid #262626">
+  <div style="height:38px;flex:none;display:flex;align-items:center;padding:0 14px;gap:8px">
+    <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57;display:block"></span>
+    <span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E;display:block"></span>
+    <span style="width:12px;height:12px;border-radius:50%;background:#28C840;display:block"></span>
+  </div>
+  <div style="flex:1;margin:0 8px 8px;background:#171717;border:1px solid rgba(255,255,255,0.10);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center">
+    <div style="width:920px;display:flex;flex-direction:column;gap:22px">
+      <div style="display:flex;align-items:center;gap:18px">
+        <div class="step"><span class="dot" style="background:#006045;border-color:#006045;color:#ECFDF5">✓</span>Тема</div>
+        <span style="width:40px;height:1px;background:rgba(255,255,255,0.12)"></span>
+        <div class="step" style="color:#FAFAFA"><span class="dot" style="border-color:#FAFAFA;color:#FAFAFA">2</span>Переезд</div>
+        <span style="width:40px;height:1px;background:rgba(255,255,255,0.12)"></span>
+        <div class="step"><span class="dot">3</span>Проект</div>
+        <span style="margin-left:auto;font-size:12px;color:#737373">Пропустить <span class="kbd">esc</span></span>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <span style="font-size:22px;font-weight:600">Переезжаете из другого редактора?</span>
+        <span style="font-size:13px;color:#A1A1A1">Glint нашёл на этом Mac установленные редакторы. Выберите, откуда перенести привычки — файлы только читаются, ничего не уходит в сеть.</span>
+      </div>
+      <div style="display:flex;gap:22px">
+        <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+          <div class="ed on"><span class="logo" style="background:rgba(125,211,252,0.14);color:#7DD3FC">VS</span><div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:13px">Visual Studio Code</span><span class="found">settings.json · keybindings.json</span></div><span class="radio on"></span></div>
+          <div class="ed"><span class="logo" style="background:rgba(250,250,250,0.10);color:#FAFAFA">Cu</span><div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:13px">Cursor</span><span class="found">settings.json · keybindings.json</span></div><span class="radio"></span></div>
+          <div class="ed off"><span class="logo" style="background:rgba(253,186,116,0.12);color:#FDBA74">Ze</span><div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:13px">Zed</span><span class="found">не найден</span></div><span class="radio"></span></div>
+          <div class="ed off"><span class="logo" style="background:rgba(196,181,253,0.12);color:#C4B5FD">JB</span><div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:13px">IntelliJ IDEA, PyCharm, RustRover…</span><span class="found">не найдены</span></div><span class="radio"></span></div>
+          <div class="ed off"><span class="logo" style="background:rgba(253,164,175,0.12);color:#FDA4AF">ST</span><div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:13px">Sublime Text</span><span class="found">не найден</span></div><span class="radio"></span></div>
+        </div>
+        <div style="width:400px;display:flex;flex-direction:column;gap:2px;padding:4px 6px">
+          <span style="font-size:11.5px;color:#737373;padding-bottom:6px">Что перенести из VS Code</span>
+          <div class="opt"><span class="cb on"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg></span><div><div class="ot">Сочетания клавиш</div><div class="od">ваши переназначения поверх раскладки VS Code</div></div></div>
+          <div class="opt"><span class="cb on"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg></span><div><div class="ot">Настройки редактора</div><div class="od">шрифт, размер, отступы, автосохранение, форматирование, линейки</div></div></div>
+          <div class="opt"><span class="cb on"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"></path></svg></span><div><div class="ot">Настройки языков</div><div class="od">блоки "[rust]", "[python]" и форматтеры</div></div></div>
+          <div class="opt"><span class="cb off"></span><div><div class="ot">Недавние проекты</div><div class="od">появятся на стартовом экране</div></div></div>
+          <div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#0A0A0A;border:1px solid rgba(255,255,255,0.08);font-size:11.5px;line-height:18px;color:#A1A1A1">Перед переносом покажем, что совпало, а что не имеет аналога в Glint — ничего не меняется без вашего подтверждения.</div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <span style="font-size:11.5px;color:#737373">Или выберите раскладку клавиш — её всегда можно сменить в keymap.json</span>
+        <div style="display:flex;gap:8px">
+          <div class="km on"><span class="kmn">VS Code<span style="font-size:10.5px;color:#ECFDF5;padding:1px 6px;border-radius:999px;background:#006045">по умолчанию</span></span><span class="kmd"><span class="kbd">⌘</span><span class="kbd">P</span> файлы · <span class="kbd">⇧⌘P</span> команды</span></div>
+          <div class="km"><span class="kmn">JetBrains</span><span class="kmd"><span class="kbd">⇧⇧</span> искать везде · <span class="kbd">⌘O</span></span></div>
+          <div class="km"><span class="kmn">Sublime Text</span><span class="kmd"><span class="kbd">⌘</span><span class="kbd">P</span> · <span class="kbd">⌘D</span> выделить</span></div>
+          <div class="km"><span class="kmn">Zed</span><span class="kmd"><span class="kbd">⌘</span><span class="kbd">P</span> · <span class="kbd">⌘⇧P</span></span></div>
+          <div class="km"><span class="kmn">Vim<span style="font-size:10.5px;color:#737373">позже</span></span><span class="kmd">модальный режим</span></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button style="height:34px;border-radius:9px;border:0;background:#006045;color:#ECFDF5;font-family:inherit;font-size:13px;font-weight:500;padding:0 18px">Перенести из VS Code</button>
+        <button style="height:34px;border-radius:9px;border:1px solid rgba(255,255,255,0.15);background:transparent;color:#FAFAFA;font-family:inherit;font-size:13px;padding:0 14px">Начать с чистого листа</button>
+        <span style="margin-left:auto;font-size:11.5px;color:#737373">Можно повторить позже: ⌘K → «Импорт настроек»</span>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+[package]
+name = "glint-perf-macros"
+description = "The #[perf] test attribute, from Zed's util_macros: a test that cargo test runs once and cargo perf-test times."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+test = false
+
+[dependencies]
+quote.workspace = true
+syn.workspace = true
+perf.workspace = true

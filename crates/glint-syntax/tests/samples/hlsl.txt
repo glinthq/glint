@@ -1,0 +1,8 @@
+// A comment.
+float4 main(float4 pos : POSITION) : SV_Position { return pos; }
+~~~ colors
+Comment             // A comment.
+Control             return
+Function            main
+~~~ outline
+Function main

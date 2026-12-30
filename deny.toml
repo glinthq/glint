@@ -1,0 +1,158 @@
+# cargo-deny's configuration: what Glint's dependencies may be. `scripts/check.sh deny` and CI's
+# Linux job run `cargo deny --locked check advisories licenses bans sources` with it.
+#
+# Four checks:
+# - advisories: a published vulnerability (RUSTSEC), an unsound crate or a yanked version fails;
+# - licenses: a crate under a licence outside the list below fails;
+# - bans: the layers. GPUI comes in only through the UI crates, tokio only through GPUI's HTTP
+#   client; and no `*` versions;
+# - sources: crates come only from crates.io and the paths in this repository (vendor/, crates/).
+#
+# An `ignore` entry says why and until when. The date is the day to look again: by then the
+# finding is fixed by its own task, or the entry gets a new date and a new reason.
+
+[graph]
+# The systems a release is built for, as about.toml has them: a crate used only on another
+# target (wasm, iOS, Android) is not in what Glint ships.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+# Vulnerabilities always fail. Unsound crates fail wherever they are in the tree; unmaintained
+# ones fail when a Glint crate depends on them directly (one under a dependency is that
+# dependency's to replace). cargo-deny has no "warn" for these two, only a scope.
+unsound = "all"
+unmaintained = "workspace"
+yanked = "deny"
+ignore = [
+    # Found when the check was added (2026-12-17). Each is fixed by updating a dependency, a task of
+    # its own. Look again by 2027-01-17.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (direct in glint-agent, -editor, -github, -tasks); replacing it is its own task. Until 2027-01-17." },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 under spake2 (glint-link pairing): the AVX-512 backend bug is fixed in 5.1, which needs a spake2 that uses it. Its own task. Until 2027-01-17." },
+    { id = "RUSTSEC-2026-0649", reason = "serde_json 1.0.154; fixed in 1.0.157. The update is its own task. Until 2027-01-17." },
+    { id = "RUSTSEC-2026-0650", reason = "serde_json 1.0.154; fixed in 1.0.157. Its own task. Until 2027-01-17." },
+    { id = "RUSTSEC-2026-0659", reason = "serde_json 1.0.154; fixed in 1.0.156. Its own task. Until 2027-01-17." },
+    { crate = "serde@1.0.229", reason = "Yanked. Updating serde (with serde_core, serde_derive) is its own task. Until 2027-01-17." },
+    { crate = "serde_core@1.0.229", reason = "Yanked, with serde 1.0.229. Its own task. Until 2027-01-17." },
+    { crate = "serde_derive@1.0.229", reason = "Yanked, with serde 1.0.229. Its own task. Until 2027-01-17." },
+    { crate = "pin-project-lite@0.2.18", reason = "Yanked. Updating it is its own task. Until 2027-01-17." },
+]
+
+[licenses]
+# The licences about.toml accepts for THIRD-PARTY-LICENSES.md: one list, so a crate that passes here
+# also passes there. A new licence is a decision made in both files. ring and encoding_rs declare
+# SPDX expressions this list covers (Apache-2.0 AND ISC; (Apache-2.0 OR MIT) AND BSD-3-Clause), so
+# they need no `clarify` entry as they once did.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "WTFPL",
+    "BSL-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+# A `*` version fails; the workspace's own path dependencies are not versions, so they pass.
+wildcards = "deny"
+allow-wildcard-paths = true
+# Two versions of one crate are reported, not failed, until the list is short.
+multiple-versions = "warn"
+deny = [
+    # The layers (AGENTS.md, docs/ARCHITECTURE.md "Crates and layering"). GPUI reaches Glint
+    # through gpui-kit, and only these crates may depend on it: they are the UI crates. Every
+    # other crate under crates/ is UI-independent, and ARCHITECTURE.md lists exactly those
+    # (infra/ci/test_deny.py checks that the two lists agree).
+    { crate = "gpui-kit", reason = "GPUI only in the UI crates; the others are UI-independent", wrappers = [
+        "glint-agent-ui",
+        "glint-app",
+        "glint-base",
+        "glint-editor",
+        "glint-extensions-ui",
+        "glint-git-ui",
+        "glint-kit",
+        "glint-pickers",
+        "glint-project-host",
+        "glint-shot",
+        "glint-tabs",
+        "glint-terminal",
+        "glint-theme",
+        "glint-tools",
+        "glint-ui",
+        "glint-work-ui",
+    ] },
+    # A ban looks only at the crates that depend on the banned one directly, so a UI-independent
+    # crate could reach GPUI through a UI crate (glint-lint -> glint-theme -> gpui-kit). The UI
+    # crates themselves are banned too: only the UI crates may depend on them.
+    { crate = "glint-agent-ui", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-app", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-base", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-pickers", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-project-host", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-tabs", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-extensions-ui", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-editor", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-git-ui", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-kit", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-shot", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-terminal", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-theme", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-tools", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-ui", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    { crate = "glint-work-ui", reason = "A UI crate: only the UI crates may depend on it", wrappers = ["glint-agent-ui", "glint-app", "glint-base", "glint-editor", "glint-extensions-ui", "glint-git-ui", "glint-kit", "glint-pickers", "glint-project-host", "glint-shot", "glint-tabs", "glint-terminal", "glint-theme", "glint-tools", "glint-ui", "glint-work-ui"] },
+    # Under gpui-kit: no Glint crate may reach for GPUI or GPUI Kit's parts past it. glint-app names
+    # gpui-pre only to turn on its `profiler` feature; the code still calls it through
+    # `gpui_kit::profiler`.
+    { crate = "gpui-pre", reason = "GPUI comes through gpui-kit", wrappers = [
+        "glint-app",
+        "gpui-base",
+        "gpui-kit",
+        "gpui-kit-assets",
+        "gpui-pre-apple",
+        "gpui-pre-d3d11",
+        "gpui-pre-linux",
+        "gpui-pre-macos",
+        "gpui-pre-platform",
+        "gpui-pre-wgpu",
+        "gpui-pre-windows",
+    ] },
+    # Glint's components are its own, crates/glint-kit: gpui-kit is taken without its `component`
+    # feature, and this fails when a crate turns it on again.
+    { crate = "gpui-component", reason = "Glint's components are glint-kit's: leave gpui-kit's `component` feature off" },
+    # The rest of what brings gpui-pre along, for the same reason as the UI crates above: past a ban
+    # on GPUI alone, a UI-independent crate could take one of these and have GPUI in its build.
+    # glint-base names gpui-pre-apple for the Mac's Keychain.
+    { crate = "gpui-base", reason = "GPUI Kit comes through gpui-kit", wrappers = ["gpui-kit"] },
+    { crate = "gpui-kit-assets", reason = "GPUI Kit comes through gpui-kit", wrappers = ["gpui-kit"] },
+    { crate = "gpui-pre-apple", reason = "GPUI comes through gpui-kit", wrappers = ["glint-base", "gpui-pre-macos"] },
+    { crate = "gpui-pre-d3d11", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-pre-windows"] },
+    { crate = "gpui-pre-linux", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-pre-platform"] },
+    { crate = "gpui-pre-macos", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-pre-platform"] },
+    { crate = "gpui-pre-platform", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-kit"] },
+    { crate = "gpui-pre-wgpu", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-pre-linux", "gpui-pre-platform"] },
+    { crate = "gpui-pre-windows", reason = "GPUI comes through gpui-kit", wrappers = ["gpui-pre-platform"] },
+    # No tokio (AGENTS.md): background work runs on the GPUI executor or on std threads. On the
+    # systems Glint ships for, no crate in the tree brings it today (GPUI's HTTP client,
+    # gpui-pre-reqwest, uses it only on the web). So any crate that brings it fails: a Glint crate
+    # that names it, or a new dependency built on it. Letting one in is a decision: name it here
+    # in `wrappers`, with the reason.
+    { crate = "tokio", reason = "No tokio: GPUI executor or std threads (AGENTS.md)" },
+]
+
+[sources]
+# crates.io only (the default list), and no git dependencies: vendor/ holds the patched ones.
+unknown-registry = "deny"
+unknown-git = "deny"

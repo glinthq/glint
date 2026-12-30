@@ -1,0 +1,46 @@
+[package]
+name = "glint-work-ui"
+description = "Glint's Work tool: the list of the project's tasks, the board, New Task and the task panel."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform and headless rendering, for tests and glint-shot only.
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-git-ui/test-support", "glint-tools/test-support", "glint-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-agent.workspace = true
+glint-agent-ui.workspace = true
+glint-github.workspace = true
+glint-l10n.workspace = true
+glint-platform.workspace = true
+glint-project.workspace = true
+glint-tasks.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-tools.workspace = true
+glint-git-ui.workspace = true
+glint-ui.workspace = true
+glint-youtrack.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+glint-editor.workspace = true
+glint-work-ui = { workspace = true, features = ["test-support"] }
+glint-settings.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

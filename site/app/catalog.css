@@ -1,0 +1,561 @@
+@import "./pages.css";
+
+/* /extensions/ and an extension's page: shadcn's Input Group, Toggle Group, Item, Card, Button,
+   Empty and Breadcrumb in the site's tokens. A theme's colors are classes in themes.css. */
+
+.x-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 24px var(--col-gap);
+  align-items: end;
+  padding-top: 72px;
+}
+.x-head h1,
+.x-name h1 {
+  color: var(--foreground);
+  font-size: var(--t-num);
+  line-height: 1.04;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.x-head p,
+.x-about {
+  color: var(--muted-foreground);
+  font-size: var(--t-lede);
+  line-height: 1.5;
+}
+.page :is(.x-head, .x-steps) kbd {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-xs);
+  background: var(--card);
+  color: var(--foreground);
+  font: 500 14px/24px var(--font-mono), ui-monospace, monospace;
+}
+
+/* One file across six themes: each strip shows its own part of the same wide text. */
+.x-code {
+  overflow: hidden;
+  background: var(--b);
+  color: var(--x);
+}
+.x-code i {
+  font-style: normal;
+}
+.x-code .k { color: var(--k); }
+.x-code .s { color: var(--s); }
+.x-code .f { color: var(--f); }
+.x-code .t { color: var(--t); }
+.x-code .n { color: var(--n); }
+.x-code .c { color: var(--c); }
+.x-bands {
+  --strips: 6;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: repeat(var(--strips), minmax(0, 1fr));
+  margin-top: 48px;
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.x-bands pre {
+  position: relative;
+  left: calc(var(--strip, 0) * -100cqw / var(--strips));
+  width: 100cqw;
+  padding: 24px 32px;
+  font: 1.52cqw/1.75 var(--font-mono), ui-monospace, monospace;
+}
+.x-bands > :nth-child(2) { --strip: 1; }
+.x-bands > :nth-child(3) { --strip: 2; }
+.x-bands > :nth-child(4) { --strip: 3; }
+.x-bands > :nth-child(5) { --strip: 4; }
+.x-bands > :nth-child(6) { --strip: 5; }
+.page .x-bands b {
+  display: block;
+  padding: 0 8px 12px 16px;
+  color: light-dark(#18181b, #fafafa);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* The search and the categories. They need a script, so without one they are not there. */
+.x-find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 48px;
+}
+.x-find label {
+  display: flex;
+  flex: 1 1 300px;
+  align-items: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 16px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-btn);
+  background: color-mix(in oklab, var(--input) 30%, transparent);
+  color: var(--muted-foreground);
+}
+.x-find input {
+  flex: 1;
+  min-width: 0;
+  outline: 0;
+  color: var(--foreground);
+  font-size: 16px;
+}
+.x-find input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.x-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.x-cats button,
+.x-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 16px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-btn);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.x-cats span {
+  font-weight: 400;
+}
+.x-cats button:is(:hover, [aria-pressed="true"]),
+.x-more:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.x-more {
+  display: flex;
+  margin: 32px auto 0;
+  color: var(--foreground);
+}
+.x-find label:focus-within,
+.page .x-cats button:focus-visible,
+.page .x-more:focus-visible,
+.page :is(.x-item, .x-card):focus-visible {
+  outline: 0;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+@media (scripting: enabled) {
+  .x-group:not([data-all], [data-searched]) .x-themes > :nth-child(n + 13) {
+    display: none;
+  }
+}
+@media not (scripting: enabled) {
+  .x-find,
+  .x-more {
+    display: none;
+  }
+}
+.x-group:is([data-all], [data-searched]) .x-more {
+  display: none;
+}
+
+/* The groups. */
+.x-group {
+  margin-top: var(--near);
+  scroll-margin-top: 96px;
+}
+.x-group .lead {
+  margin-bottom: 24px;
+  font-size: 32px;
+}
+.x-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.x-rows + .x-cards {
+  margin-top: 16px;
+}
+.page :is(.x-item, .x-card) {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  text-decoration: none;
+}
+.page :is(.x-item, .x-card):hover {
+  background: var(--muted);
+}
+.x-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+.x-media {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+}
+.x-media img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+.x-letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--muted);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.x-text {
+  flex: 1;
+  min-width: 0;
+}
+.page :is(.x-item, .x-card, .x-found) b {
+  display: block;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.x-text small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.x-item .badge,
+.x-foot .badge {
+  flex: none;
+}
+.x-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.x-themes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.x-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  overflow: hidden;
+}
+.x-card .x-text {
+  padding: 16px 20px;
+}
+.x-card .x-media {
+  justify-items: start;
+  margin-bottom: 8px;
+}
+.x-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font: 13px var(--font-mono), ui-monospace, monospace;
+}
+.x-foot b {
+  display: block;
+  font: 500 16px var(--font-sans), ui-sans-serif, sans-serif;
+}
+.x-foot small {
+  font: 14px var(--font-sans), ui-sans-serif, sans-serif;
+}
+.x-themes pre {
+  padding: 20px;
+  font: 14px/24px var(--font-mono), ui-monospace, monospace;
+}
+.x-note {
+  max-width: 68ch;
+  margin-top: 24px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.x-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--near);
+  padding: 48px 24px;
+  border: 1px dashed var(--input);
+  border-radius: var(--r-card);
+  text-align: center;
+}
+.x-empty span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 8px;
+  border-radius: var(--r-sm);
+  background: var(--muted);
+  color: var(--foreground);
+}
+.page .x-empty b {
+  font-size: 18px;
+  font-weight: 500;
+}
+.x-empty p {
+  max-width: 44ch;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ an extension's page */
+
+.x-path {
+  padding-top: 48px;
+}
+.x-path ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.page .x-path a {
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.page .x-path a:hover,
+.x-path span {
+  color: var(--foreground);
+}
+.x-path svg {
+  color: var(--muted-foreground);
+}
+.x-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
+  gap: var(--col-gap);
+  align-items: center;
+  margin-top: 24px;
+}
+.x-name {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.x-name .x-media {
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--muted);
+}
+.x-name img {
+  width: 48px;
+  height: 48px;
+}
+.x-name .x-letter {
+  border: 0;
+  background: none;
+  font-size: 32px;
+}
+.x-about {
+  max-width: 44ch;
+  margin-top: 20px;
+}
+.x-steps {
+  display: grid;
+  gap: 16px;
+  margin-top: 32px;
+  counter-reset: step;
+}
+.x-steps li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  counter-increment: step;
+}
+.x-steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--foreground);
+  font: 500 14px var(--font-mono), ui-monospace, monospace;
+}
+.x-panel {
+  padding: 12px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-lg);
+  background: var(--w-bg);
+  color: var(--w-tx);
+  font-size: 14px;
+  box-shadow: var(--shadow);
+}
+.x-panel > div {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-md);
+  background: var(--w-isl);
+}
+.page .x-panel b {
+  color: var(--w-tx);
+}
+.x-panel small {
+  color: var(--w-mu);
+  font-size: 13px;
+}
+.x-typed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--w-br);
+  border-radius: var(--r-sm);
+}
+.x-found {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px;
+  border-radius: var(--r-sm);
+  background: var(--w-sel);
+}
+.x-install {
+  padding: 4px 12px;
+  border-radius: var(--r-sm);
+  background: var(--w-fill);
+  color: var(--w-onf);
+  font-size: 13px;
+  font-weight: 500;
+}
+.x-more-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  gap: var(--near) var(--col-gap);
+  align-items: start;
+  margin-top: var(--near);
+}
+.x-more-about section + section {
+  margin-top: 48px;
+}
+.x-more-about h2 {
+  margin-bottom: 24px;
+  color: var(--foreground);
+  font-size: var(--t-title);
+  line-height: 1.1;
+}
+.x-more-about li {
+  display: grid;
+  gap: 4px 24px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.x-tools li {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+.page .x-tools code {
+  justify-self: start;
+  align-self: center;
+  padding: 0;
+  background: none;
+  font-size: 14px;
+}
+.x-may li {
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 12px;
+}
+.x-may svg {
+  margin-top: 4px;
+  color: var(--brand-text);
+}
+.x-facts {
+  display: grid;
+  gap: 16px;
+  padding: var(--card-pad);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+}
+.x-facts dt {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.x-facts dd {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ narrower */
+
+@container (max-width: 1080px) {
+  .x-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .x-head,
+  .x-top,
+  .x-more-about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 860px) {
+  .x-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 560px) {
+  .x-head {
+    padding-top: 48px;
+  }
+  .x-bands {
+    --strips: 3;
+    margin-top: 32px;
+  }
+  .x-bands > :nth-child(n + 4),
+  .x-rows .badge {
+    display: none;
+  }
+  .x-bands pre {
+    padding: 16px;
+    font-size: 13px;
+  }
+  .x-bands b {
+    padding-inline-start: 8px;
+  }
+  .x-group .lead {
+    font-size: 24px;
+  }
+  .x-cards,
+  .x-tools li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .x-name {
+    gap: 16px;
+  }
+  .x-name .x-media {
+    width: 64px;
+    height: 64px;
+  }
+  .x-name img {
+    width: 32px;
+    height: 32px;
+  }
+}

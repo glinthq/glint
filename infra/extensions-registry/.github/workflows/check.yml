@@ -1,0 +1,221 @@
+# check: a pull request's checks and the bot's comment (README.md, "What a pull
+# request is checked for").
+#
+# It runs on `pull_request_target`: GitHub runs this file as it is on main, never a
+# pull request's copy of it, so a pull request cannot change what checks it or what
+# the bot says. glint-store, pinned by its SHA-256, reads the manifest, fetches the
+# downloads it names to check their checksums, and builds the archive.
+#
+# Two jobs. `code` builds the code of extensions that have some (docs/EXTENSIONS.md in Glint's
+# repository), which runs their build scripts: it has no secret, its token can only read this public
+# repository, and .github/scripts/components.sh builds each as a user of its own. `check` takes the
+# components as files and runs nothing of the pull request's; its token can read the repository and
+# comment on the pull request, nothing else.
+name: check
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+env:
+  # The store's tool for linux-x86_64, from the release `tools` (README.md, "The first switch").
+  # Its SHA-256 is pinned here.
+  GLINT_STORE_SHA256: c81be127dbf4f703fb4f4d709c7f0203427c71dd31aa38808966dee87ffc3da6
+
+jobs:
+  code:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # This repository as it is on main: the script that builds.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: registry
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+          # A stranger's code, on purpose: this job is made for it (above).
+          allow-unsafe-pr-checkout: true
+
+      - name: The store's tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$RUNNER_TEMP/glint-store"
+          echo "$GLINT_STORE_SHA256  $RUNNER_TEMP/glint-store" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-store"
+
+      # The job `check` refuses an entry that is not what it should be, and says why; here it
+      # is only not built.
+      - name: Build the code of each changed extension
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          changed=$(git -C pr diff --name-only "$BASE" HEAD)
+          extensions=()
+          # The guest crate is what the examples are built with: a change to it builds them all.
+          examples=$(printf '%s\n' "$changed" | grep -q '^api/' && cd pr && ls -d examples/*/ || true)
+          for folder in $({ printf '%s\n' "$changed"; printf '%s\n' "$examples"; } \
+            | sed -nE 's#^((glint|examples)/[a-z0-9][a-z0-9-]{1,39})/.*#\1#p' | sort -u); do
+            [ -d "pr/$folder" ] || continue
+            extensions+=("$(basename "$folder")=pr/$folder")
+          done
+          for entry in $(printf '%s\n' "$changed" | grep -E '^entries/[a-z0-9][a-z0-9-]{1,39}\.json$' || true); do
+            [ -f "pr/$entry" ] || continue
+            repository=$(jq -r '.repository' "pr/$entry")
+            commit=$(jq -r '.commit' "pr/$entry")
+            folder=$(jq -r '.path // ""' "pr/$entry")
+            printf '%s' "$repository" | grep -Eq '^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$' || continue
+            printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$' || continue
+            case "$folder" in /*|*..*) continue ;; esac
+            id=$(basename "$entry" .json)
+            src="$RUNNER_TEMP/src-$id"
+            git init -q "$src"
+            # One that cannot be fetched fails in the next job, which says so.
+            if git -C "$src" fetch -q --depth 1 "$repository" "$commit" \
+              && git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD \
+              && [ -d "$src/$folder" ]; then
+              extensions+=("$id=$src/$folder")
+            fi
+          done
+          registry/.github/scripts/components.sh "$RUNNER_TEMP/glint-store" "$RUNNER_TEMP/components" \
+            ${extensions[@]+"${extensions[@]}"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: components
+          path: ${{ runner.temp }}/components
+          if-no-files-found: ignore
+          retention-days: 1
+
+  check:
+    needs: code
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # The pull request's files, as data: nothing in this folder is run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
+
+      # From this repository's release `tools`, with the job's own token.
+      - name: The store's tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$RUNNER_TEMP/glint-store"
+          echo "$GLINT_STORE_SHA256  $RUNNER_TEMP/glint-store" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-store"
+
+      # None when nothing here has code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: components
+          merge-multiple: true
+          path: ${{ runner.temp }}/components
+
+      - name: The published index
+        run: curl -fsSL -o "$RUNNER_TEMP/published.json" https://extensions.tryglint.dev/index.json || rm -f "$RUNNER_TEMP/published.json"
+
+      - name: Check each changed extension
+        id: check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/glint-store"
+          # Always given: glint-store takes the code from the job `code` and never builds it
+          # here. An extension without code needs none; one whose code did not build says so.
+          components="$RUNNER_TEMP/components"
+          index=()
+          [ -f "$RUNNER_TEMP/published.json" ] && index=(--index "$RUNNER_TEMP/published.json")
+          comment="$RUNNER_TEMP/comment.md"
+          : > "$comment"
+          needs_review=false
+          changed=$(git -C pr diff --name-only "$BASE" HEAD)
+          # The registry's own extensions, in full. An id is lower case letters,
+          # digits and dashes; any other folder name is refused.
+          for id in $(printf '%s\n' "$changed" | sed -n 's#^glint/\([^/]*\)/.*#\1#p' | sort -u); do
+            printf '%s' "$id" | grep -Eq '^[a-z0-9][a-z0-9-]{1,39}$' || { echo "glint/$id: not an extension id"; exit 1; }
+            [ -d "pr/glint/$id" ] || continue
+            out="$RUNNER_TEMP/$id.md"
+            GITHUB_OUTPUT="$RUNNER_TEMP/$id.out" "$store" check "pr/glint/$id" --owner glinthq --glint \
+              --registry pr --id "$id" --component "$components/$id.wasm" "${index[@]}" --comment "$out"
+            cat "$out" >> "$comment"
+            grep -q 'needs_review=true' "$RUNNER_TEMP/$id.out" && needs_review=true
+          done
+          # The examples pass the same checks, since authors start from them. Nothing of them is
+          # published, so the comment does not list them.
+          # They are built with the guest crate: a change to it checks them all.
+          examples=$(printf '%s\n' "$changed" | grep -q '^api/' && cd pr && ls -d examples/*/ || true)
+          for id in $({ printf '%s\n' "$changed"; printf '%s\n' "$examples"; } \
+            | sed -nE 's#^examples/([a-z0-9][a-z0-9-]{1,39})/.*#\1#p' | sort -u); do
+            [ -d "pr/examples/$id" ] || continue
+            GITHUB_OUTPUT="$RUNNER_TEMP/$id.out" "$store" check "pr/examples/$id" --owner glinthq --glint \
+              --registry pr --id "$id" --component "$components/$id.wasm"
+          done
+          # Everyone else's: an entry names a repository, a commit and a folder.
+          for entry in $(printf '%s\n' "$changed" | grep -E '^entries/[a-z0-9][a-z0-9-]{1,39}\.json$' || true); do
+            [ -f "pr/$entry" ] || continue
+            repository=$(jq -r '.repository' "pr/$entry")
+            commit=$(jq -r '.commit' "pr/$entry")
+            folder=$(jq -r '.path // ""' "pr/$entry")
+            printf '%s' "$repository" | grep -Eq '^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$' \
+              || { echo "$entry: the repository must be https://github.com/<owner>/<name>"; exit 1; }
+            printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$' || { echo "$entry: the commit must be a full SHA"; exit 1; }
+            case "$folder" in
+              /*|*..*) echo "$entry: the path must stay inside the repository"; exit 1 ;;
+            esac
+            owner=$(printf '%s' "$repository" | cut -d/ -f4)
+            id=$(basename "$entry" .json)
+            src="$RUNNER_TEMP/src-$id"
+            git init -q "$src"
+            git -C "$src" fetch -q --depth 1 "$repository" "$commit"
+            git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD
+            out="$RUNNER_TEMP/$id.md"
+            GITHUB_OUTPUT="$RUNNER_TEMP/$id.out" "$store" check "$src/$folder" --owner "$owner" \
+              --id "$id" --component "$components/$id.wasm" "${index[@]}" --comment "$out"
+            cat "$out" >> "$comment"
+            grep -q 'needs_review=true' "$RUNNER_TEMP/$id.out" && needs_review=true
+          done
+          cat "$comment" >> "$GITHUB_STEP_SUMMARY"
+          echo "needs_review=$needs_review" >> "$GITHUB_OUTPUT"
+          [ -s "$comment" ] && echo "comment=$comment" >> "$GITHUB_OUTPUT" || true
+
+      # The number comes from the event, never from the pull request's files.
+      - name: The bot's comment
+        if: steps.check.outputs.comment != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          COMMENT: ${{ steps.check.outputs.comment }}
+        run: |
+          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$COMMENT" --edit-last \
+            || gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$COMMENT"
+
+      - name: A new permission is merged only with the label permissions-reviewed
+        if: steps.check.outputs.needs_review == 'true' && !contains(github.event.pull_request.labels.*.name, 'permissions-reviewed')
+        run: |
+          echo "A permission sentence asks for something new (marked needs review in the comment)."
+          echo "A maintainer reads it and adds the label permissions-reviewed; this check then passes."
+          exit 1

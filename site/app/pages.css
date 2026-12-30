@@ -1,0 +1,473 @@
+/* Bundle the shared rules with this route's styles so the editor and
+   the rest of the page share one compression dictionary. */
+@import "./look.css";
+@import "./globals.css";
+@import "./transitions.css";
+
+/* /install/, /changelog/, /numbers/ and the 404 page, V2
+   (docs/design/mockups/LandingReleaseNotes.dc.html, its page rules). */
+
+/* The visitor's serif is wider than the title's own. At phone widths the
+   title can lose an entire line when that arrives. Each stand-in is set
+   to its width; the last one the visitor has is the one used. */
+@font-face {
+  font-family: "Title fallback";
+  src: local("DejaVu Serif");
+  size-adjust: 70%;
+}
+@font-face {
+  font-family: "Title fallback";
+  src: local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 88.5%;
+}
+@font-face {
+  font-family: "Title fallback";
+  src: local("Noto Serif"), local("NotoSerif-Regular");
+  size-adjust: 75%;
+}
+@font-face {
+  font-family: "Title fallback";
+  src: local("Georgia");
+  size-adjust: 80%;
+}
+/* Keep the introductory text at the same measure while Inter loads. */
+@font-face {
+  font-family: "Inter fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 106.3%;
+}
+.nav-warning {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 12px;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: 13px;
+  background: var(--card);
+}
+.nav:has(details[open]) .nav-warning {
+  visibility: hidden;
+}
+.head {
+  padding: 48px 0 0;
+}
+.head h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-display);
+  line-height: 1;
+  letter-spacing: -0.018em;
+}
+@container (max-width: 384px) {
+  /* Leave room for “Cara kami mengukur” in both faces at 320 px. */
+  .head h1:where(:lang(en), :lang(es), :lang(fr), :lang(pt), :lang(id)) {
+    font-size: var(--t-num);
+    letter-spacing: -0.035em;
+  }
+}
+.head p {
+  max-width: 56ch;
+  margin: 24px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--t-lede);
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ release notes */
+
+.cols {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: var(--col-gap);
+  align-items: start;
+  margin-top: var(--near);
+}
+.rail {
+  position: sticky;
+  top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--border);
+}
+.page .rail a {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.page .rail a b {
+  color: var(--foreground);
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: var(--t-title);
+  font-weight: 400;
+  line-height: 1.1;
+}
+.rail a span {
+  font: 12px var(--font-mono), ui-monospace, monospace;
+}
+.entry {
+  margin: 0 0 48px;
+  padding: 0 0 48px;
+  border-bottom: 1px solid var(--border);
+  scroll-margin-top: 96px;
+}
+.entry:last-child {
+  border-bottom: 0;
+}
+.ver {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+}
+.ver h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-num);
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.ver .date {
+  color: var(--muted-foreground);
+  font: 12px var(--font-mono), ui-monospace, monospace;
+}
+.badge.latest {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.sum {
+  display: flex;
+  flex-direction: column;
+  margin: 24px 0 0;
+}
+.sum > li {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.sum > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.sum ul {
+  max-width: 68ch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  height: var(--chip-h);
+  padding: 0 12px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.intro p,
+.detail p {
+  max-width: 68ch;
+  margin: 0 0 12px;
+}
+.intro {
+  margin-top: var(--under);
+}
+.detail {
+  margin-top: var(--under);
+  padding: var(--card-pad);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--elev);
+}
+.detail + .detail {
+  margin-top: 12px;
+}
+.detail h3 {
+  margin: 0 0 12px;
+  color: var(--foreground);
+  font-size: var(--t-title);
+  line-height: 1.1;
+}
+.detail ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 68ch;
+  margin: 0 0 8px;
+  padding-left: 24px;
+  list-style: disc;
+}
+
+/* ------------------------------------------------------------------ install and numbers */
+
+.dl,
+.measures {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--near);
+}
+.dl-block,
+.measure {
+  padding: var(--under) 0;
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 96px;
+}
+.dl-block h2,
+.measure h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-title);
+  line-height: 1.1;
+}
+.min,
+.what,
+.measure > p {
+  max-width: 68ch;
+  margin: 12px 0 0;
+}
+.none {
+  color: var(--muted-foreground);
+}
+/* Wide enough for the longest command, the Windows checksum line, on one line at 1440 px. */
+.dl-block .cmd {
+  max-width: 92ch;
+  margin-top: 16px;
+}
+.verify {
+  max-width: 68ch;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+}
+.verify code {
+  display: block;
+  padding: 12px;
+  margin-block: 8px;
+  user-select: all;
+}
+.dl-block > .pill {
+  margin-top: 24px;
+}
+.facts-list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+.facts-list > div {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 16px;
+}
+.facts-list dt {
+  color: var(--muted-foreground);
+  font: 14px/2 var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.facts-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sha {
+  font: 14px var(--font-mono), ui-monospace, monospace;
+}
+.next {
+  margin: var(--under) 0 0;
+}
+/* The install page's first-launch steps, in each system's block. */
+.steps {
+  max-width: 72ch;
+  margin-top: 24px;
+}
+.steps h3 {
+  margin: 0 0 12px;
+  color: var(--muted-foreground);
+  font: 500 12px/2 var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.steps p {
+  margin: 0 0 12px;
+}
+.steps ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding-inline-start: 24px;
+  list-style: decimal;
+}
+.steps .cmd {
+  margin: 0 0 16px;
+}
+.measure .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+.measure .chips > li {
+  display: inline-flex;
+  align-items: center;
+  height: var(--chip-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  font: 14px var(--font-mono), ui-monospace, monospace;
+}
+
+@container (max-width: 980px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    position: static;
+    /* The number of rows must not depend on the width of the serif digits. */
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(124px, 100%), 1fr));
+    gap: 8px 16px;
+    padding: 0;
+    border-inline-start: 0;
+  }
+  .page .rail a {
+    gap: 4px;
+  }
+  .page .rail a b {
+    line-height: 27px;
+  }
+  .sum > li,
+  .facts-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+/* ------------------------------------------------------------------ the guides */
+
+/* Their headings are sentences, longer than the names of the other pages. */
+.guide .head h1 {
+  max-width: 18ch;
+  font-size: var(--t-num);
+  text-wrap: balance;
+}
+.guide .head p {
+  max-width: 68ch;
+}
+.guide .head .checked {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.shot {
+  max-width: 1200px;
+  margin: 48px 0 0;
+}
+.guide section .shot {
+  margin-block: 24px;
+}
+.shot img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.guide section {
+  max-width: 1200px;
+  margin-top: var(--near);
+}
+.guide section h2 {
+  max-width: 28ch;
+  margin: 0 0 24px;
+  color: var(--foreground);
+  font-size: var(--t-title);
+  line-height: 1.1;
+}
+.guide h3 {
+  margin: 24px 0 4px;
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 600;
+}
+.guide section p,
+.guide :is(ul, ol) {
+  max-width: 68ch;
+  margin: 0 0 16px;
+}
+.guide :is(ul, ol) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-inline-start: 24px;
+  list-style: disc;
+}
+.guide ol {
+  list-style: decimal;
+}
+.guide .cmd {
+  align-items: start;
+  max-width: 92ch;
+  margin-bottom: 16px;
+}
+.cmd pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-block: 4px;
+  overflow-x: auto;
+  font: inherit;
+  line-height: 24px;
+}
+.scroll {
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+.scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  text-align: start;
+}
+/* Two programs fit a phone side by side; three scroll. */
+.scroll .wide {
+  min-width: 720px;
+}
+.scroll code {
+  overflow-wrap: anywhere;
+}
+.scroll :is(th, td) {
+  padding: 12px 24px 12px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+.scroll th {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.scroll th[scope="row"] {
+  width: 24%;
+  font-weight: 500;
+}
+.guide > .pill {
+  margin-top: 48px;
+}
+@container (max-width: 560px) {
+  .scroll :is(th, td) {
+    padding-inline-end: 12px;
+  }
+}

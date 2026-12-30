@@ -1,0 +1,50 @@
+// glint-extension.json — the Figma connector (spec 026)
+{
+  "id": "figma",
+  "name": "Figma",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Designs, components and variables in Figma, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "design"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "figma",
+        "remote": {
+          "url": "https://mcp.figma.com/mcp"
+        },
+        "signIn": {
+          "oauth": true
+        },
+        "tools": [
+          {
+            "name": "get_design_context",
+            "description": "Gives the code context of a design."
+          },
+          {
+            "name": "get_screenshot",
+            "description": "Takes a screenshot of a frame."
+          },
+          {
+            "name": "get_metadata",
+            "description": "Gives a frame's layers."
+          },
+          {
+            "name": "get_variable_defs",
+            "description": "Gives the variables a frame uses."
+          },
+          {
+            "name": "search_design_system",
+            "description": "Searches your design system."
+          }
+        ]
+      }
+    ]
+  }
+}

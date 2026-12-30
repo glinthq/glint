@@ -1,0 +1,41 @@
+[package]
+name = "glint-extensions-ui"
+description = "Extensions in Glint: their picker, store, updates, reviews, and the MCP connectors."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform, for tests, examples and glint-shot only: the shipped app builds without it.
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-base/test-support", "glint-editor/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-agent.workspace = true
+glint-agent-ui.workspace = true
+glint-base.workspace = true
+glint-editor.workspace = true
+glint-extension-host.workspace = true
+glint-extensions.workspace = true
+glint-l10n.workspace = true
+glint-lint.workspace = true
+glint-lsp.workspace = true
+glint-platform.workspace = true
+glint-project.workspace = true
+glint-settings.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-ui.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+log.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+glint-syntax.workspace = true
+# `#[gpui_kit::test]` of the crate's own tests.
+gpui-kit = { workspace = true, features = ["test-support"] }

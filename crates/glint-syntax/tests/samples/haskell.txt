@@ -1,0 +1,36 @@
+module Main (main) where
+
+import qualified Data.Map as Map
+
+-- | Doc comment.
+data Shape = Circle Double | Square Double
+  deriving (Show, Eq)
+
+-- A comment.
+area :: Shape -> Double
+area (Circle r) = pi * r * r
+area (Square s) = s * s
+
+main :: IO ()
+main = do
+  let xs = [1, 2, 3]
+  if null xs then putStrLn "empty\n" else print (sum xs)
+  mapM_ (\x -> print (x + 1.5)) xs
+~~~ colors
+Comment             -- A comment.
+DocComment          -- | Doc comment.
+Keyword             module  import  data  do  let
+Control             «if» null  then
+Function            area  print
+Type                data «Shape»  Double
+Constructor         Circle
+Number              1  1.5
+String              "empty
+Operator            ::
+PunctuationBracket  [
+Namespace           Main  Map
+~~~ outline
+Module Main
+Enum Shape
+Function area
+Function main

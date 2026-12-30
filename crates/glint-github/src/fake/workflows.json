@@ -1,0 +1,41 @@
+{
+  "total_count": 3,
+  "workflows": [
+    {
+      "id": 101,
+      "node_id": "W_kwDO101",
+      "name": "CI",
+      "path": ".github/workflows/ci.yml",
+      "state": "active",
+      "created_at": "2026-10-02T12:00:00.000Z",
+      "updated_at": "2026-11-20T08:30:00.000Z",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/workflows/101",
+      "html_url": "https://github.com/glinthq/glint/blob/main/.github/workflows/ci.yml",
+      "badge_url": "https://github.com/glinthq/glint/workflows/CI/badge.svg"
+    },
+    {
+      "id": 102,
+      "node_id": "W_kwDO102",
+      "name": "Release",
+      "path": ".github/workflows/release.yml",
+      "state": "active",
+      "created_at": "2026-10-02T12:00:00.000Z",
+      "updated_at": "2026-11-20T08:30:00.000Z",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/workflows/102",
+      "html_url": "https://github.com/glinthq/glint/blob/main/.github/workflows/release.yml",
+      "badge_url": "https://github.com/glinthq/glint/workflows/Release/badge.svg"
+    },
+    {
+      "id": 103,
+      "node_id": "W_kwDO103",
+      "name": "Site",
+      "path": ".github/workflows/site.yml",
+      "state": "active",
+      "created_at": "2026-10-02T12:00:00.000Z",
+      "updated_at": "2026-11-20T08:30:00.000Z",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/workflows/103",
+      "html_url": "https://github.com/glinthq/glint/blob/main/.github/workflows/site.yml",
+      "badge_url": "https://github.com/glinthq/glint/workflows/Site/badge.svg"
+    }
+  ]
+}

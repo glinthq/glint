@@ -1,0 +1,28 @@
+; A comment.
+# Another comment.
+[database]
+host = localhost
+port = 5432
+
+[server.http]
+enabled = true
+~~~ colors
+Comment             ; A comment.  # Another comment.
+Type                database
+Property            host
+String              localhost
+Operator            =
+PunctuationBracket  [
+~~~ text
+; c
+[database]
+host = localhost
+port = 5432
+[server]
+enabled = true
+~~~ outline
+Module database
+  Field host
+  Field port
+Module server
+  Field enabled

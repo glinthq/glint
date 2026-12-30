@@ -1,0 +1,43 @@
+[package]
+name = "glint-lsp"
+description = "Glint's language-server client without UI: finds and starts language servers (rust-analyzer, typescript-language-server, pyright, gopls), speaks JSON-RPC over their stdio and keeps the documents they read in sync."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+# The bodies of the fuzz targets in fuzz/. Only fuzz/Cargo.toml turns it on.
+[features]
+fuzzing = []
+
+[dependencies]
+# Finding and starting programs the way each system expects (no console
+# window on Windows, `PATHEXT`, killing a `.cmd` shim's tree).
+glint-platform.workspace = true
+# `PATH` as a terminal has it (a GUI app's own is bare on macOS).
+glint-lint.workspace = true
+# The text the servers read: positions are converted against it.
+glint-text.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+# Its error types.
+thiserror.workspace = true
+# LSP 3.18 types generated from the protocol's metamodel (MIT). Zerover: a protocol-compatible
+# change can break Rust code, so the version is exact.
+gen-lsp-types = "=0.11.0"
+# file:// URIs from paths and back (Windows drive letters, percent-encoding);
+# already in the tree through other crates.
+url = "2.5"
+# The home folder (`~/.cargo/bin`, `~/go/bin`).
+dirs.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

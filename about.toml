@@ -1,0 +1,61 @@
+# cargo-about's configuration: which licences the crates Glint links may carry. It makes
+# THIRD-PARTY-LICENSES.md (scripts/third-party-licenses.sh). A crate under any other licence stops
+# the script, so a new licence is a decision, not an accident. MPL-2.0 is copyleft per file: Glint
+# uses those crates unchanged, from crates.io, where their source is.
+accepted = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "WTFPL",
+    "BSL-1.0",
+]
+
+# What a release links on every system it ships for; dev- and build-only crates are not in it.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# Glint's own crates are not published: they are under Glint's licence, and nobody else's.
+private = { ignore = true }
+
+# Crates whose licence file cargo-about does not recognise: it holds several texts, or notes around
+# them. Without a line here the licence's standard text would stand for it, with a blank where the
+# authors' names go (infra/ci/test_release_scripts.py finds such a crate). When a new version
+# changes the file, `sha256sum` gives the new checksum.
+[curve25519-dalek.clarify]
+license = "BSD-3-Clause"
+files = [{ path = "LICENSE", checksum = "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f" }]
+
+[exr.clarify]
+license = "BSD-3-Clause"
+files = [{ path = "LICENSE.md", checksum = "97e4d3aa7a9e8ac31979c16ca8bb2b628a9cb72c3362185ad2bf4ad77f43551f" }]
+
+[libm.clarify]
+license = "MIT"
+files = [{ path = "LICENSE.txt", checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7" }]
+
+[sha1_smol.clarify]
+license = "BSD-3-Clause"
+files = [{ path = "LICENSE", checksum = "282a21b0710441c364025461a447362daf18f5798a7b72ae2f801a2aa536da51" }]
+
+# Its Cargo.toml says MIT, its licence file is the Apache License.
+[tree-sitter-erlang.clarify]
+license = "Apache-2.0"
+files = [{ path = "LICENSE", checksum = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4" }]
+
+[wayland-protocols-plasma.clarify]
+license = "MIT"
+files = [{ path = "LICENSE.txt", checksum = "1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161" }]

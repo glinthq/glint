@@ -1,0 +1,29 @@
+#!/bin/bash
+# comment
+set -euo pipefail
+NAME="world"
+greet() {
+  local who=$1
+  echo "hello ${who} $(date)" > /dev/null
+  if [[ -n "$who" ]]; then
+    return 0
+  fi
+}
+for f in *.txt; do cat "$f" | grep -v foo; done
+~~~ colors
+# Both halves of an expansion share a color.
+Comment             #!/bin/bash  # comment
+Keyword             local
+Control             if  then  fi  for  done
+Function            set  greet  echo  date  cat
+Variable            NAME  ${«who»}
+Constant            -euo
+String              "world"
+Operator            |
+Punctuation         ${  ${who«}»  $(date«)»
+~~~ text
+greet() { echo hi; }
+function main { greet; }
+~~~ outline
+Function greet
+Function main

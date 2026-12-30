@@ -1,0 +1,2 @@
+# shadcn's components that the kit does not have yet. The list only gets shorter: a component leaves
+# it in the change that brings it.

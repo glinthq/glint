@@ -1,0 +1,124 @@
+# bump: once a day, when npm or GitHub has a newer release of a program a team
+# extension downloads (glint/*), a pull request with the new version, its checksums
+# and the extension's version raised (`glint-store bump`). The team merges it like
+# any other, and publish.yml builds it then.
+#
+# GitHub starts no workflow for a pull request its own token opens, so check.yml
+# does not run on these: this workflow runs the same check first, with the downloads
+# fetched, and its comment is the pull request's text. Closing and reopening the
+# pull request runs check.yml on it too.
+#
+# A branch names the program's release, so a release proposed once is not proposed
+# again, whether its pull request was merged, closed or is still open. A branch whose
+# pull request could not be opened gets one at the next run.
+#
+# It needs "Allow GitHub Actions to create and approve pull requests" in the
+# organization's settings and in the repository's (Actions → General).
+name: bump
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  # The store's tool (README.md, "The first switch"), as in check.yml and publish.yml.
+  GLINT_STORE_SHA256: c81be127dbf4f703fb4f4d709c7f0203427c71dd31aa38808966dee87ffc3da6
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: bump
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: The store's tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download tools --repo "$GITHUB_REPOSITORY" --pattern glint-store-linux-x86_64 \
+            --output "$RUNNER_TEMP/glint-store"
+          echo "$GLINT_STORE_SHA256  $RUNNER_TEMP/glint-store" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-store"
+
+      - name: The published index
+        run: curl -fsSL -o "$RUNNER_TEMP/published.json" https://extensions.tryglint.dev/index.json || rm -f "$RUNNER_TEMP/published.json"
+
+      - name: A pull request for each newer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/glint-store"
+          index=()
+          [ -f "$RUNNER_TEMP/published.json" ] && index=(--index "$RUNNER_TEMP/published.json")
+          base=$(git rev-parse HEAD)
+
+          # propose <branch> <title> <file>: a branch with the file as one commit on main. Through GitHub's
+          # API, which signs the commit: the rule for branches takes no other. The branch comes last, so
+          # none is there without its commit.
+          propose() {
+            local repository="repos/$GITHUB_REPOSITORY" tree commit
+            tree=$(jq -n --arg base "$(git rev-parse "$base^{tree}")" --arg path "$3" --rawfile content "$3" \
+              '{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", content: $content}]}' \
+              | gh api "$repository/git/trees" --input - --jq .sha) || return 1
+            commit=$(gh api "$repository/git/commits" -f "message=$2" -f "tree=$tree" -f "parents[]=$base" --jq .sha) || return 1
+            gh api "$repository/git/refs" --silent -f "ref=refs/heads/$1" -f "sha=$commit"
+          }
+
+          failed=()
+          for dir in glint/*/; do
+            id=$(basename "$dir")
+            # Each from main, with nothing left over from the one before.
+            git checkout -q -- .
+            out="$RUNNER_TEMP/$id.out"
+            : > "$out"
+            if ! GITHUB_OUTPUT="$out" "$store" bump "glint/$id"; then
+              failed+=("$id")
+              continue
+            fi
+            branch=$(sed -n 's/^branch=//p' "$out")
+            title=$(sed -n 's/^title=//p' "$out")
+            [ -n "$branch" ] || continue
+            if ! proposed=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state all \
+              --json number --jq length); then
+              failed+=("$id")
+              continue
+            fi
+            if [ "$proposed" != 0 ]; then
+              echo "$branch is proposed already."
+              continue
+            fi
+            # There is no such component: this job's token can write, so no code is built here. An
+            # extension with code does not pass, and is bumped by hand.
+            comment="$RUNNER_TEMP/$id.md"
+            if ! GITHUB_OUTPUT=/dev/null "$store" check "glint/$id" --owner glinthq --glint --registry . \
+              --id "$id" --component "$RUNNER_TEMP/none.wasm" "${index[@]}" --comment "$comment"; then
+              failed+=("$id")
+              continue
+            fi
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+              # An earlier run made it and could not open its pull request: it
+              # carries that run's commit, which today's check does not describe.
+              echo "Made by an earlier run that could not open this pull request. Close and reopen it to check what it carries." > "$comment"
+            elif ! propose "$branch" "$title" "glint/$id/glint-extension.json"; then
+              failed+=("$id")
+              continue
+            fi
+            if ! gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" \
+              --body-file "$comment"; then
+              failed+=("$id")
+            fi
+          done
+          if [ ${#failed[@]} -gt 0 ]; then
+            echo "These could not be bumped or did not pass the checks: ${failed[*]}. The log above says why."
+            exit 1
+          fi

@@ -1,0 +1,24 @@
+<template>
+  <!-- A comment. -->
+  <div :class="{ active: isActive }" @click="toggle(1)">{{ message }}</div>
+</template>
+
+<script setup lang="ts">
+const count: number = 1;
+</script>
+
+<style scoped>
+.card { color: red; }
+</style>
+~~~ colors
+# The value of a directive is JavaScript, a script with `lang="ts"` is TypeScript.
+Comment             <!-- A comment. -->
+Keyword             const
+Function            toggle
+BuiltinType         number
+Variable            isActive
+Property            color
+Number              toggle(«1»)
+Attribute           :class
+Tag                 template  div
+~~~ outline

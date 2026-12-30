@@ -1,0 +1,36 @@
+-- comment
+--- doc comment
+local M = {}
+function M.greet(name, ...)
+  if name == nil then
+    return "x\n"
+  end
+  for i = 1, 3 do print(i) end
+  local t = { a = 1, b = true }
+  return self:method(t.a)
+end
+return M
+~~~ colors
+Comment             -- comment
+DocComment          --- doc comment
+Keyword             local  function
+Control             if  return  for
+Function            print
+Method              method
+VariableBuiltin     self
+Parameter           name
+Property            greet
+Constant            nil
+Boolean             true
+StringEscape        \n
+PunctuationBracket  {
+~~~ text
+local function f() end
+function M.g() end
+function M:h() end
+local k = function() end
+~~~ outline
+Function f
+Function M.g
+Function M:h
+Function k

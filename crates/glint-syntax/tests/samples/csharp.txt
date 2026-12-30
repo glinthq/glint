@@ -1,0 +1,52 @@
+using System;
+
+namespace App.Models;
+
+/// <summary>A point.</summary>
+[Serializable]
+public sealed class Point : IShape
+{
+    private const int MaxSize = 10;
+    public string Name { get; set; } = "p\n";
+
+    public Point(string name) => Name = name;
+
+    public async Task<int> AreaAsync(int scale)
+    {
+        if (scale > 0 && Name != null)
+        {
+            return await Compute(scale) * 2;
+        }
+        foreach (var item in items) { break; }
+        var ok = true;
+        Console.WriteLine($"Hello {Name}");
+        return 0;
+    }
+}
+// plain comment
+~~~ colors
+Comment             // plain comment
+DocComment          /// <summary>A point.</summary>
+Keyword             using  namespace  public  class  get
+Control             if  return  foreach  await
+Function            Compute
+Method              AreaAsync  WriteLine
+Type                class «Point»  IShape
+BuiltinType         «int» MaxSize  string
+Parameter           scale
+Property            Name
+Constant            null
+Number              10
+Boolean             true
+String              "p
+StringEscape        \n
+Operator            &&
+PunctuationBracket  {
+Attribute           Serializable
+~~~ outline
+Module App.Models
+Class Point
+  Field MaxSize
+  Field Name
+  Method Point
+  Method AreaAsync

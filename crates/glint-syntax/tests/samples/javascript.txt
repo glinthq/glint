@@ -1,0 +1,51 @@
+// comment
+import React from "react";
+const API_URL = "https://x";
+class Foo extends Bar {
+  #secret = 1;
+  get value() { return this.#secret; }
+  static create(a, b = 2, ...c) { return new Foo(a); }
+}
+async function load(url) {
+  try { const res = await fetch(url); } catch (e) { throw e; } finally {}
+  for (const k of Object.keys(obj)) { continue; }
+  const el = html`<div>${k}</div>`, style = css`a { color: ${k}; }`;
+  return x ? 1 : undefined;
+}
+const jsx = <div prop={1}>text</div>;
+~~~ colors
+# The tagged templates are HTML and CSS.
+Comment             // comment
+Keyword             class  static  async
+Control             try  await  catch  of
+Function            load  fetch
+Method              value  create  keys
+Type                Foo
+Constructor         new «Foo»
+Parameter           b  ...«c»  url
+Property            #secret  color
+Constant            API_URL  undefined
+Operator            ?
+Punctuation         ${
+Attribute           prop
+Tag                 div  </«div»>
+~~~ text
+
+class Store {
+  items = [];
+  add(item) { this.items.push(item); }
+  get size() { return this.items.length; }
+}
+function* ids() { yield 1; }
+const handler = function () {};
+export const API = "x";
+var legacy = 1;
+~~~ outline
+Class Store
+  Field items
+  Method add
+  Method size
+Function ids
+Function handler
+Constant API
+Variable legacy

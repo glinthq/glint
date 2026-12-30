@@ -1,0 +1,36 @@
+# A comment.
+{ pkgs ? import <nixpkgs> {}, lib, ... }:
+
+let
+  version = "1.0";
+  inherit (lib) mkIf;
+in
+pkgs.stdenv.mkDerivation {
+  pname = "demo";
+  inherit version;
+  src = ./src;
+  doCheck = true;
+  buildPhase = ''
+    make -j ${toString 4}
+  '';
+  meta.description = if lib.isString version then "x" else null;
+}
+~~~ colors
+Comment             # A comment.
+Keyword             let  inherit  in
+Control             if
+Function            import  mkDerivation
+Parameter           pkgs
+Property            version
+Constant            null
+Boolean             true
+String              "1.0"
+StringSpecial       <nixpkgs>  ./src
+PunctuationBracket  {
+~~~ outline
+Field version
+Field pname
+Field src
+Field doCheck
+Field buildPhase
+Field meta.description

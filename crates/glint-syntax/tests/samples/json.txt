@@ -1,0 +1,39 @@
+{
+  "name": "glint",
+  "version": 1.5,
+  "ok": true,
+  "none": null,
+  "list": ["a\n", 2]
+}
+~~~ colors
+Property            "name"
+Constant            null
+Number              1.5
+Boolean             true
+String              "glint"
+StringEscape        \n
+Punctuation         :
+PunctuationBracket  {
+~~~ text
+{
+  "name": "demo",
+  "scripts": { "build": "tsc", "test": "vitest" },
+  "files": ["dist"],
+  "nested": { "deep": { "x": 1 } },
+  "": 0
+}
+~~~ outline
+Field name
+Module scripts
+  Field build
+  Field test
+Field files
+Module nested
+  Module deep
+    Field x
+~~~ text
+{"items": [{"id": 1}, {"id": 2}]}
+~~~ outline
+Field items
+  Field id
+  Field id

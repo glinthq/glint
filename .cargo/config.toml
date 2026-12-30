@@ -1,0 +1,17 @@
+# Windows: the C runtime is linked into Glint.exe, so it starts on a machine that
+# has no Visual C++ redistributable installed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Speed, measured apart from the tests (docs/ARCHITECTURE.md, "Measuring speed"):
+#
+#   cargo perf-test -p glint-text [-- --json=<name>]   # runs the #[perf] tests under hyperfine
+#   cargo perf-compare <new> <old>                      # compares two saved runs, per test
+#
+# perf-test builds the tests optimized (the release-fast profile) with `--cfg perf_enabled`, and
+# runs each test binary through tooling/perf's runner. Cargo starts a test binary, and so its
+# runner, in the package's folder (crates/<name>), hence the runner's manifest path.
+# perf-compare runs from the repository's root.
+[alias]
+perf-test = ["test", "--profile", "release-fast", "--lib", "--tests", "--config", "target.'cfg(true)'.runner='cargo run -q --release --manifest-path ../../tooling/perf/Cargo.toml --'", "--config", "target.'cfg(true)'.rustflags=[\"--cfg\", \"perf_enabled\"]"]
+perf-compare = ["run", "-q", "--release", "--manifest-path", "tooling/perf/Cargo.toml", "--", "compare"]

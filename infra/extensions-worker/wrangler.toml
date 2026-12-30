@@ -1,0 +1,37 @@
+# glint-extensions: Glint's extension store at extensions.tryglint.dev (README.md).
+name = "glint-extensions"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+routes = [{ pattern = "extensions.tryglint.dev", custom_domain = true }]
+
+[vars]
+# The repository whose releases carry the index and the archives. Glint checks
+# the index's signature and every archive's SHA-256 itself. For a private
+# repository the worker also holds the secret GITHUB_TOKEN (README.md); a secret
+# is never written here.
+REPO = "glinthq/extensions"
+# The client id of the GitHub OAuth app "Glint Extension Store" (README.md, "Install
+# counts, ratings and reviews"), the same as SIGN_IN_CLIENT_ID in glint-extensions. Empty:
+# nobody can sign in to the store.
+GITHUB_CLIENT_ID = "Ov23liYMEhoRlDqoh9RH"
+
+# The copy of the MCP Registry (src/mcp/). The D1 database is created once by the owner (README.md,
+# "The MCP Registry's copy"), and its id is put here.
+[[d1_databases]]
+binding = "MCP_REGISTRY"
+database_name = "mcp-registry"
+database_id = "ac4a93c3-6053-49f8-aaf2-be52d7be7db0"
+
+# Install counts, ratings and reviews (src/reviews/). Created once by the owner (README.md).
+[[d1_databases]]
+binding = "REVIEWS"
+database_name = "extension-reviews"
+database_id = "ea1d71ba-4bce-40c2-a709-f9f825bed011"
+
+# Every 10 minutes: a run that finds the last pass finished less than an hour ago does
+# nothing, so a copy that is current is refreshed hourly and one that is behind catches up.
+[triggers]
+crons = ["*/10 * * * *"]

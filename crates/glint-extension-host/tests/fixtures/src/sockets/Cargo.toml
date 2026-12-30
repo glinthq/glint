@@ -1,0 +1,13 @@
+[package]
+name = "sockets"
+description = "A test extension that opens a socket, so its component imports wasi:sockets."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glint-extension-api = { path = "../../../../../../infra/extensions-registry/api" }

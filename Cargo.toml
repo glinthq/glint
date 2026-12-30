@@ -1,0 +1,302 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Vendored dependencies are built as patches, never as members (see vendor/README.md). The perf
+# runner is a tool of its own, as tooling/lints is, and so are the fuzz targets.
+exclude = ["vendor", "tooling/perf", "fuzz"]
+
+[workspace.package]
+version = "0.11.1"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+# Clippy rules for every crate (each one's Cargo.toml says `[lints] workspace = true`). Debugging
+# leftovers never ship. `let _ =` on a Result hides an error that should be logged, and a clone
+# nothing needed costs an allocation; those two warn, and check.sh's `-D warnings` makes a new one
+# fail the check.
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+# An error that is meant to be dropped says so with `.ok()` and a comment; one that matters is
+# logged or handled.
+let_underscore_must_use = "warn"
+redundant_clone = "warn"
+# Unsafe code is only for calls into a system's own API or a C library, in a block as small as the
+# call allows. Each block says why it is sound in a `// SAFETY:` comment. A crate with no unsafe
+# says `#![forbid(unsafe_code)]` in its root. One operation a block
+# (`multiple_unsafe_ops_per_block`) is not asked for: it would split blocks of up to 31 calls.
+undocumented_unsafe_blocks = "warn"
+# Rules that find bugs, not style. A cast that can lose a value is `try_from` with an answer for the
+# value that does not fit, or keeps `as` next to an `#[allow]` whose comment says why every value
+# fits.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+checked_conversions = "warn"
+# A const with interior mutability is a new value at every use, and a lock taken in a `match` or
+# `for` head is held to the end of the block.
+declare_interior_mutable_const = "warn"
+significant_drop_in_scrutinee = "warn"
+# `assert!(r.is_ok())` fails without saying what the error was.
+assertions_on_result_states = "warn"
+# A test outside `#[cfg(test)]` is built into the library. The integration-test programs, which
+# are tests as a whole, allow it in their root.
+tests_outside_test_module = "warn"
+# A module's file is `name.rs`, never `name/mod.rs`.
+mod_module_files = "warn"
+
+# The GPUI lints are known only to the dylint driver, so a line that allows one says
+# `#[cfg_attr(dylint_lib = "lints", allow(<lint>))]`; this tells rustc that `dylint_lib` is a cfg.
+[workspace.lints.rust]
+# `perf_enabled` is set by `cargo perf-test` for the `#[perf]` attribute.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(dylint_lib, values(any()))', 'cfg(perf_enabled)'] }
+# Already the rule in edition 2024; stated so that it holds whatever a crate's edition is.
+unsafe_op_in_unsafe_fn = "warn"
+missing_unsafe_on_extern = "warn"
+
+# The GPUI lints in tooling/lints, run by `cargo dylint --all` from scripts/check.sh.
+[workspace.metadata.dylint]
+libraries = [{ path = "tooling/lints" }]
+
+# Every version is pinned on purpose. GPUI is a weekly snapshot (gpui-pre) and
+# gpui-kit pins an exact snapshot; tree-sitter allows only one version per build.
+# Bump deliberately, never with a blanket `cargo update`.
+[workspace.dependencies]
+# ---- UI (GPUI via GPUI Kit; brings gpui-pre =0.3.16) ----
+# GPUI's `test-support` (its test platform, test executor and headless screenshots) is not on here:
+# each UI crate has a `test-support` feature that turns it on, and lists itself under
+# `[dev-dependencies]` with it, so every test, example and clippy run builds GPUI with it and only
+# the shipped `Glint` binary builds without it. Without its `component` feature: Glint's components
+# are its own, crates/glint-kit, and deny.toml keeps gpui-component out.
+gpui-kit = { version = "=0.13.0", default-features = false, features = ["gpui-pre", "assets", "x11"] }
+
+# Calendar days; gpui-base brings it.
+jiff = "1.0"
+
+# ---- Text & syntax ----
+ropey = { version = "=2.0.0-beta.1", default-features = false, features = ["metric_lines_lf", "metric_utf16", "metric_chars", "simd"] }
+tree-sitter = "0.26"
+tree-sitter-rust = "0.24"
+tree-sitter-python = "0.25"
+tree-sitter-javascript = "0.25"
+tree-sitter-typescript = "0.23"
+tree-sitter-go = "0.25"
+tree-sitter-c = "0.24"
+tree-sitter-cpp = "0.23"
+tree-sitter-json = "0.24"
+tree-sitter-toml-ng = "0.7"
+tree-sitter-yaml = "0.7"
+tree-sitter-md = "0.5"
+tree-sitter-html = "0.23"
+tree-sitter-css = "0.25"
+tree-sitter-bash = "0.25"
+tree-sitter-lua = "0.5"
+tree-sitter-java = "0.23"
+tree-sitter-c-sharp = "0.24"
+tree-sitter-kotlin-ng = "1.1"
+tree-sitter-swift = "0.7"
+tree-sitter-ruby = "0.23"
+tree-sitter-php = "0.25"
+tree-sitter-scala = "0.26"
+tree-sitter-dart = "0.3"
+tree-sitter-elixir = "0.3"
+tree-sitter-erlang = "0.22"
+tree-sitter-haskell = "0.24"
+tree-sitter-ocaml = "0.26"
+tree-sitter-zig = "1.1"
+tree-sitter-sequel = "0.3"
+tree-sitter-containerfile = "0.9"
+tree-sitter-make = "1.1"
+tree-sitter-xml = "0.7"
+tree-sitter-scss = "1.0"
+tree-sitter-less = "1.0"
+tree-sitter-graphql = "0.3"
+tree-sitter-proto = "0.6"
+tree-sitter-hcl = "1.1"
+tree-sitter-nix = "0.3"
+tree-sitter-r = "1.3"
+tree-sitter-julia = "0.23"
+tree-sitter-powershell = "0.26"
+tree-sitter-svelte-ng = "1.0"
+tree-sitter-diff = "0.1"
+tree-sitter-gitcommit = "0.5"
+tree-sitter-perl = "1.1"
+tree-sitter-groovy = "0.1"
+tree-sitter-objc = "3.0"
+tree-sitter-cmake = "0.7"
+tree-sitter-ini = "1.4"
+tree-sitter-properties = "0.3"
+unicode-segmentation = "1.13"
+# Text encodings other than UTF-8 (the WHATWG set); already in the tree
+# through other crates.
+encoding_rs = "0.8"
+unicode-width = "0.2"
+regex = "1.13"
+
+# ---- Project, search, git ----
+ignore = "0.4.34"
+nucleo-matcher = "0.3.1"
+notify = "8.2"
+imara-diff = { version = "0.2.0", default-features = false }
+
+# ---- Terminal ----
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+
+# ---- Media (audio playback; symphonia decoders, CoreAudio output via cpal) ----
+rodio = { version = "=0.23.0", default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav", "symphonia-aiff", "symphonia-alac", "symphonia-caf", "symphonia-adpcm"] }
+
+# ---- Settings, keymaps, schemas ----
+jsonc-parser = { version = "0.34", features = ["serde"] }
+schemars = "1.2"
+
+# ---- Updates (crates/glint-update) ----
+# HTTPS for the update feed: rustls, trusting what the OS trusts (so a company's own
+# root certificate works). ring, which rustls builds anyway, also checks the Ed25519
+# signature and the SHA-256 of a download. Updates travel as tar.gz.
+ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
+ring = "0.17"
+tar = { version = "0.4", default-features = false }
+flate2 = "1.1"
+semver = "1.0"
+base64 = "0.22"
+
+# ---- Another machine's Glint (crates/glint-link) ----
+# TLS 1.3 with raw Ed25519 public keys on both sides (RFC 7250): rustls and ring are in the
+# tree already for the update feed. SPAKE2 turns the six-digit pairing code into a shared key
+# without sending it; mDNS finds a host on the local network (std threads and mio, no tokio).
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "logging"] }
+spake2 = "=0.4.0"
+mdns-sd = { version = "=0.23.0", default-features = false }
+# ---- Agents (crates/glint-agent) ----
+# The `.zip` builds of agents in the ACP registry. zip-rs/zip2, MIT: it reads zip64, gives each
+# entry's Unix mode and whether it is a link, and its `enclosed_name` refuses a path that leaves the
+# folder. Read-only, deflate only, through the workspace's flate2.
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
+
+# ---- Extensions' code (crates/glint-extension-host) ----
+# WASM components, compiled by Cranelift to Pulley's bytecode and run by its
+# interpreter: no native code, so the notarized app needs no JIT entitlement.
+# Only the features used; no `wasmtime-wasi`, which needs tokio (Glint gives
+# its own WASI). Pinned: wasmtime's majors break their API about monthly.
+wasmtime = { version = "=51.0.2", default-features = false, features = ["runtime", "component-model", "cranelift", "pulley", "std"] }
+
+# ---- General ----
+anyhow = "1.0"
+# Error types of the library crates (docs/ARCHITECTURE.md "Errors"); the 2.x already in Cargo.lock
+# through other crates.
+thiserror = "2.0"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+proptest = "1.12"
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+smallvec = "1.16"
+# The decoder GPUI is built with (same version): system-decoded images become its frames.
+image = { version = "0.25", default-features = false, features = ["png"] }
+dirs = "7.0"
+# Reads Codex's `~/.codex/config.toml` when MCP servers are imported; the same version other crates
+# already bring into Cargo.lock.
+toml = "=1.2.2"
+# Reads Orca's `orca.yaml` for a new worktree's setup (decision A): the YAML Organization's
+# maintained fork of serde_yaml.
+yaml_serde = "=0.10.7"
+# The `#[perf]` attribute's parser (crates/glint-perf-macros): the versions other crates already
+# bring into Cargo.lock.
+syn = { version = "=2.0.119", features = ["full", "extra-traits"] }
+quote = "=1.0.47"
+
+# ---- Workspace crates ----
+glint-platform = { path = "crates/glint-platform" }
+glint-theme = { path = "crates/glint-theme" }
+glint-text = { path = "crates/glint-text" }
+glint-syntax = { path = "crates/glint-syntax" }
+glint-project = { path = "crates/glint-project" }
+glint-kit = { path = "crates/glint-kit" }
+glint-ui = { path = "crates/glint-ui" }
+glint-settings = { path = "crates/glint-settings" }
+glint-extensions-ui = { path = "crates/glint-extensions-ui" }
+glint-pickers = { path = "crates/glint-pickers" }
+glint-project-host = { path = "crates/glint-project-host" }
+glint-tabs = { path = "crates/glint-tabs" }
+glint-base = { path = "crates/glint-base" }
+glint-tools = { path = "crates/glint-tools" }
+glint-agent-ui = { path = "crates/glint-agent-ui" }
+glint-git-ui = { path = "crates/glint-git-ui" }
+glint-work-ui = { path = "crates/glint-work-ui" }
+glint-editor = { path = "crates/glint-editor" }
+glint-terminal = { path = "crates/glint-terminal" }
+glint-media = { path = "crates/glint-media" }
+glint-video = { path = "crates/glint-video" }
+glint-agent = { path = "crates/glint-agent" }
+glint-lint = { path = "crates/glint-lint" }
+glint-extensions = { path = "crates/glint-extensions" }
+glint-extension-host = { path = "crates/glint-extension-host" }
+glint-lsp = { path = "crates/glint-lsp" }
+glint-update = { path = "crates/glint-update" }
+glint-github = { path = "crates/glint-github" }
+glint-l10n = { path = "crates/glint-l10n" }
+glint-tasks = { path = "crates/glint-tasks" }
+glint-youtrack = { path = "crates/glint-youtrack" }
+glint-perf-macros = { path = "crates/glint-perf-macros" }
+glint-link = { path = "crates/glint-link" }
+# The constants the `#[perf]` attribute shares with the runner. Its library only: without `cli` it
+# has no dependencies. The crate itself stays out of the workspace (its own `[workspace]`), as
+# tooling/lints does.
+perf = { path = "tooling/perf", default-features = false }
+
+# Day-to-day profile: our crates build fast, dependencies (renderer, text shaping, parsers) are
+# fully optimised so even dev builds feel instant. Our crates are not optimised at all: at opt-level
+# 1 glint-app's tests took 4 min 43 s to build after an edit, at 0 they take 1 min 24 s, and its
+# 1035 tests ran as fast (461 s against 453 s).
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+# glint-settings stays at 1: its keymap `when` parser recurses up to MAX_WHEN_DEPTH levels, and its
+# test runs that on a 256 KB stack. Unoptimised Windows frames overflowed it.
+[profile.dev.package.glint-settings]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.dev.build-override]
+opt-level = 3
+debug = false
+
+# What `cargo perf-test` builds with: optimized like a release, but quick to link and with symbols,
+# so a profiler can read a slow test.
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+debug = "line-tables-only"
+strip = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+strip = true
+
+# GPUI with Glint's two patches (⌘+ / ⌘− zoom the whole window like VS Code; an SVG
+# opens no other file): vendor/gpui-pre is gpui-pre 0.3.16 from crates.io plus the
+# changes listed in vendor/README.md. Remove this once GPUI does both itself.
+[patch.crates-io]
+gpui-pre = { path = "vendor/gpui-pre" }
+# tree-sitter 0.26.13 with one fix of 0.27.1, without which it never ends on some broken
+# texts (vendor/README.md). Remove this once tree-sitter-perl takes tree-sitter 0.27.
+tree-sitter = { path = "vendor/tree-sitter" }
+# tree-sitter-scss 1.0.0 with a build script MSVC accepts (vendor/README.md).
+# Remove this once a release of the grammar builds with `cl.exe`.
+tree-sitter-scss = { path = "vendor/tree-sitter-scss" }
+# tree-sitter-powershell 0.26.6 whose empty statement terminator lands at the same place
+# whatever the parse state, so an incremental parse matches a fresh one (vendor/README.md).
+# Remove this once a release of the grammar has the same fix.
+tree-sitter-powershell = { path = "vendor/tree-sitter-powershell" }

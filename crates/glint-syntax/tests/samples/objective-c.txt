@@ -1,0 +1,32 @@
+#import <Foundation/Foundation.h>
+
+// A comment.
+@interface Greeter : NSObject
+@property (nonatomic, copy) NSString *name;
+- (void)greet:(NSString *)who;
+@end
+
+@implementation Greeter
+- (void)greet:(NSString *)who {
+    if (who != nil && YES) {
+        NSLog(@"Hello %@", who);
+    }
+    [self.name length];
+    return;
+}
+@end
+~~~ colors
+Comment             // A comment.
+Keyword             #import  @interface  @property  @end
+Control             if  return
+Function            NSLog
+Type                Greeter  NSObject
+BuiltinType         void
+VariableBuiltin     self
+String              @"Hello %@"
+PunctuationBracket  {
+~~~ outline
+Class Greeter
+  Method greet
+Impl Greeter
+  Method greet

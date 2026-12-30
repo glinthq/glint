@@ -1,0 +1,32 @@
+// glint-extension.json — the Ruff extension (spec 021)
+{
+  "id": "ruff",
+  "name": "Ruff",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Lints and formats Python.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.7.0",
+  "keywords": ["lint", "format", "formatter", "python"],
+  "standsInFor": ["charliermarsh.ruff"],
+  "contributes": {
+    "tools": [{ "id": "ruff", "download": "ruff" }]
+  },
+  "downloads": {
+    // GitHub's release, each asset with the SHA-256 published beside it:
+    // an asset can be replaced, the checksum here cannot.
+    "ruff": {
+      "github": "astral-sh/ruff",
+      "tag": "0.17.6",
+      "assets": {
+        "macos-aarch64": { "file": "ruff-aarch64-apple-darwin.tar.gz", "sha256": "72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d", "program": "ruff-aarch64-apple-darwin/ruff" },
+        "macos-x86_64": { "file": "ruff-x86_64-apple-darwin.tar.gz", "sha256": "5e554db9c2663e1b84911446cab0a9fd4aa6d9a14dc751a4869d2f92209dcb70", "program": "ruff-x86_64-apple-darwin/ruff" },
+        "linux-x86_64": { "file": "ruff-x86_64-unknown-linux-gnu.tar.gz", "sha256": "94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3", "program": "ruff-x86_64-unknown-linux-gnu/ruff" },
+        "linux-aarch64": { "file": "ruff-aarch64-unknown-linux-gnu.tar.gz", "sha256": "d4eea36ee6228f6c6bbcf0aea4ebf66fe0e595eedc6cffe628d7b8ba3623390f", "program": "ruff-aarch64-unknown-linux-gnu/ruff" },
+        "windows-x86_64": { "file": "ruff-x86_64-pc-windows-msvc.zip", "sha256": "00c5d5793d308e8575b16b7303527110dd49bd02d46db0a8668b0eefdca14c2e", "program": "ruff.exe" },
+        "windows-aarch64": { "file": "ruff-aarch64-pc-windows-msvc.zip", "sha256": "fdb5146498cd30b7af288c8becab610a30aa7d300d899927347f49e99766dd85", "program": "ruff.exe" }
+      }
+    }
+  }
+}

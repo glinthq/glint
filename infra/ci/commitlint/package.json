@@ -1,0 +1,14 @@
+{
+  "name": "glint-commitlint",
+  "description": "What checks Glint's commit messages: scripts/commitlint.sh installs it from the lock file",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@commitlint/rules": "21.3.0"
+  }
+}

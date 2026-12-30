@@ -1,0 +1,26 @@
+[package]
+name = "glint-tasks"
+description = "UI-independent tasks as folders in the repository: the task.json format and the older task.md, the next number, the index of a project's tasks."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+glint-platform.workspace = true
+glint-project.workspace = true
+jsonc-parser.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

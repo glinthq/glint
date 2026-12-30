@@ -1,0 +1,30 @@
+-- A comment.
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    active BOOLEAN DEFAULT TRUE
+);
+
+/* Block comment. */
+SELECT u.name, COUNT(*) AS total
+FROM users u
+WHERE u.active = TRUE AND u.name LIKE 'a%'
+GROUP BY u.name
+ORDER BY total DESC
+LIMIT 10;
+~~~ colors
+Comment             -- A comment.  /* Block comment. */
+Keyword             CREATE  TABLE  NOT  SELECT  FROM  WHERE
+Function            COUNT
+BuiltinType         INTEGER  VARCHAR
+Constant            NULL
+Number              10
+String              'a%'
+Operator            =
+Punctuation         ;
+PunctuationBracket  (
+~~~ outline
+Struct users
+  Field id
+  Field name
+  Field active

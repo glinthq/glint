@@ -1,0 +1,41 @@
+# The glint-site container: the Next.js server of tryglint.dev.
+#
+# It is installed as /etc/glint-site/compose.yml, root's. glint-site-start is the only thing that
+# uses it, and it gives it one value: GLINT_SITE_NODE, the live release's Node.
+#
+# The release is the standalone build in /opt/glint-site-app/current (site/deploy.sh puts it there
+# through glint-site-deploy). It is mounted read-only. No port is published: the server's front door
+# (the one Caddy, set up outside this repository) reaches the site as glint-site:3000 on the network
+# tryglint, which the door makes. On it are the door, the site and Umami (glint-stats), and no other
+# project.
+#
+# The stats: the site reaches Umami at GLINT_STATS_URL for its tracker and its collect proxy. The
+# key the update worker's events carry, STATS_KEY, is in /etc/glint-site/stats.env (0600), which the
+# owner makes. The site starts without it: then the worker's events are refused, and the pages' are
+# passed on.
+name: glint-site
+services:
+  glint-site:
+    image: node:${GLINT_SITE_NODE:?run through glint-site-start}-alpine
+    container_name: glint-site
+    restart: unless-stopped
+    init: true
+    logging: { driver: json-file, options: { max-size: 50m, max-file: "5" } }
+    working_dir: /srv/glint-site-app/current
+    command: ["node", "server.js"]
+    environment:
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      GLINT_STATS_URL: http://glint-stats:3000
+    env_file:
+      - path: /etc/glint-site/stats.env
+        required: false
+    volumes:
+      - /opt/glint-site-app:/srv/glint-site-app:ro
+    networks: [tryglint]
+networks:
+  tryglint:
+    external: true
+    name: tryglint

@@ -1,0 +1,25 @@
+# `unwrap` and `expect` are refused in the UI-independent crates (each says so in its root), but a
+# test may use them: its panic is its failure.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# Programs start one at a time, through glint_platform::process::Spawn: on macOS a
+# program started at the same moment as another takes that one's pipes along, and a
+# command read to its end then waits for it (see glint_platform::process::start_alone).
+disallowed-methods = [
+    { path = "std::process::Command::spawn", reason = "use glint_platform::process::Spawn::spawn_alone: on macOS another program starting at the same moment takes this one's pipes along" },
+    { path = "std::process::Command::output", reason = "use glint_platform::process::Spawn::output_alone: on macOS another program starting at the same moment takes this one's pipes along" },
+    { path = "std::process::Command::status", reason = "use glint_platform::process::Spawn::status_alone: on macOS another program starting at the same moment takes this one's pipes along" },
+
+    # The kit's text view fetches every picture its Markdown names, the moment it is drawn, and most
+    # Markdown in Glint was written by somebody else. One that is to load pictures says so where it
+    # is made, next to an image_source of its own.
+    { path = "gpui_base::text::TextView::new", reason = "use glint_ui::markdown::view or view_of: this one fetches whatever picture its text names, with no click" },
+    { path = "gpui_base::text::TextView::markdown", reason = "use glint_ui::markdown::view or view_of: this one fetches whatever picture its text names, with no click" },
+    { path = "gpui_base::text::TextView::html", reason = "use glint_ui::markdown::view or view_of: this one fetches whatever picture its text names, with no click" },
+    { path = "gpui_base::text::markdown", reason = "use glint_ui::markdown::view or view_of: this one fetches whatever picture its text names, with no click" },
+    { path = "gpui_base::text::html", reason = "use glint_ui::markdown::view or view_of: this one fetches whatever picture its text names, with no click" },
+
+    # Its own documentation says to read the bytes first: it is slower even through a BufReader.
+    { path = "serde_json::from_reader", reason = "read the bytes first, then serde_json::from_slice: from_reader is slower, even through a BufReader" },
+]

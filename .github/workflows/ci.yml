@@ -1,0 +1,292 @@
+# Builds and tests Glint on Linux, Windows and macOS, on GitHub's runners: for a public repository
+# they cost nothing, and GitHub throws each machine away after its job. So a pull request from a
+# fork gets the same jobs as a branch of this repository.
+#
+# A pull request runs the workflow files of its own branch, so nothing in this file can keep a
+# stranger's code from running. The guard is the repository's setting "Require approval for all
+# external contributors" (docs/OPEN-SOURCE.md): a maintainer reads the pull request before any of
+# its runs start. No job here gets a secret, or a token that can write.
+#
+# Commits that change only documents, the site, infra/, the agents' harness (.claude/) or scripts/
+# start no run: no crate reads them, and the site and the workers have tests of their own.
+#
+# The tests run through cargo-nextest: each test in a process of its own, every crate's side by
+# side, with the settings of .config/nextest.toml's profile ci. The doctests, which nextest does not
+# run, follow with cargo test.
+# infra/ci/test_workflows.py checks this file.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "site/**", "infra/**", ".claude/**", "scripts/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "site/**", "infra/**", ".claude/**", "scripts/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A clean machine gains nothing from incremental builds, and they fill the disk and the cache.
+  CARGO_INCREMENTAL: 0
+  # No debug information: a panic still names its file and line, and the test binaries link faster
+  # and take less room.
+  CARGO_PROFILE_DEV_DEBUG: false
+  # RUSTFLAGS is left alone: set here it would replace the flags of .cargo/config.toml (the static
+  # C runtime of the Windows build).
+  # The cargo-nextest the jobs install: the version .config/nextest.toml requires.
+  NEXTEST_VERSION: "0.9.154"
+  # The cargo-deny the checks install: the version scripts/check.sh asks for.
+  DENY_VERSION: "0.22.3"
+  # The cargo-shear the checks install: the version scripts/check.sh asks for.
+  SHEAR_VERSION: "1.14.1"
+
+jobs:
+  checks:
+    name: Format, Clippy and policies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # Per job: a new push cancels this job of an older run, and leaves that run's other results.
+    concurrency:
+      group: ci-checks-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      # The machine has 14 GB free. What its image brings for other languages goes first.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      # The headers of the libraries GPUI talks to, as the README lists them.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libasound2-dev
+
+      - uses: ./.github/actions/rust
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Check String errors per crate
+        run: python3 infra/ci/test_string_errors.py
+
+      - name: Check module cycles per crate
+        run: python3 infra/ci/test_module_cycles.py
+
+      - name: Check the size of each crate
+        run: python3 infra/ci/test_crate_sizes.py
+
+      # The lint rules themselves are still on, in every crate they are for.
+      - name: Check Clippy rules per crate
+        run: python3 infra/ci/test_clippy_policy.py
+
+      # A test file that its crate's tests/main.rs does not name would never run.
+      - name: Check the test files of each crate
+        run: python3 infra/ci/test_test_layout.py
+
+      # No code for the tests or the fuzz targets in what ships.
+      - name: Check what the app is built with
+        run: python3 infra/ci/test_release_features.py
+
+      # The dependencies no code uses, by the same command as `scripts/check.sh`. cargo-shear reads
+      # the sources without building them.
+      - name: Unused dependencies
+        id: shear
+        run: |
+          case "$(cargo shear --version 2>/dev/null)" in
+            *" $SHEAR_VERSION"*) echo "cargo-shear $SHEAR_VERSION is installed" ;;
+            *) cargo install cargo-shear --version "$SHEAR_VERSION" --locked --target-dir "$RUNNER_TEMP/shear" ;;
+          esac
+          cargo shear --locked
+
+      # Every release carries THIRD-PARTY-LICENSES.md: a crate that Cargo.lock brings in, or brings in
+      # another version, has its licence there.
+      - name: Licences
+        run: |
+          python3 infra/ci/test_repository.py Files.test_third_party_licences_cover_the_lock
+          python3 infra/ci/test_release_scripts.py Licences
+
+      # The dependency policy of deny.toml: published advisories, licences, the layers (GPUI only in
+      # the UI crates, no tokio) and sources, through the same step as `scripts/check.sh deny`.
+      - name: Dependency policy
+        id: deny
+        run: |
+          case "$(cargo deny --version 2>/dev/null)" in
+            "cargo-deny $DENY_VERSION") echo "cargo-deny $DENY_VERSION is installed" ;;
+            *) cargo install cargo-deny --version "$DENY_VERSION" --locked --target-dir "$RUNNER_TEMP/deny" ;;
+          esac
+          scripts/check.sh deny
+
+      # The GPUI lints of tooling/lints, on this system only: they do not depend on it. Dylint checks
+      # the workspace a second time with the nightly of tooling/lints/rust-toolchain.toml.
+      - name: GPUI lints
+        run: |
+          if ! cargo dylint --version 2>/dev/null | grep -qx 'cargo-dylint 6.6.0'; then
+            cargo install cargo-dylint dylint-link --version 6.6.0 --locked --target-dir "$RUNNER_TEMP/dylint"
+          fi
+          (cd tooling/lints && rustup toolchain install && cargo test --locked)
+          cargo dylint --all -- --workspace --all-targets --locked
+
+  linux:
+    name: Test (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: ci-linux-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      # The machine has 14 GB free, and a build of every test takes about 12. What its image brings
+      # for other languages goes first.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      # The headers of the libraries GPUI talks to, as the README lists them.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libasound2-dev
+
+      - uses: ./.github/actions/rust
+
+      - name: Test runner
+        run: |
+          case "$(cargo nextest --version 2>/dev/null | head -n 1)" in
+            "cargo-nextest $NEXTEST_VERSION"*) echo "cargo-nextest $NEXTEST_VERSION is installed" ;;
+            *) cargo install cargo-nextest --version "$NEXTEST_VERSION" --locked --target-dir "$RUNNER_TEMP/nextest" ;;
+          esac
+
+      # Everything the tests need, compiled before any of them runs.
+      - name: Build the tests
+        run: cargo test --workspace --locked --no-run
+
+      # The build is whole, so the cache may keep it even when a test fails below. The first entry
+      # rust-cache saves under a key is never replaced, so a build cancelled or broken before this
+      # point must not be saved: it would leave every later run compiling the rest. rust-cache saves
+      # after a failed or cancelled job only when CACHE_ON_FAILURE is true, and sets it from its own
+      # `cache-on-failure` (false here) when it starts.
+      - name: Keep the cache after a failed test
+        shell: bash
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
+
+      # Every crate's tests, to the end: one run shows all that fails. The doctests and the report
+      # follow a failed test too, but not a run that stopped before the tests.
+      - name: Test
+        id: tests
+        run: cargo nextest run --workspace --locked --no-fail-fast --profile ci
+
+      - name: Doctests
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        run: cargo test --doc --workspace --locked --no-fail-fast
+
+      - name: Test report
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-linux
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    concurrency:
+      group: ci-windows-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/rust
+
+      - name: Test runner
+        shell: pwsh
+        run: |
+          $have = (cargo nextest --version 2>$null | Select-Object -First 1)
+          if ("$have" -like "cargo-nextest $env:NEXTEST_VERSION*") {
+            Write-Output "cargo-nextest $env:NEXTEST_VERSION is installed"
+          } else {
+            cargo install cargo-nextest --version $env:NEXTEST_VERSION --locked --target-dir "$env:RUNNER_TEMP\nextest"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build the tests
+        shell: pwsh
+        run: cargo test --workspace --locked --no-run
+
+      # As in the Linux job.
+      - name: Keep the cache after a failed test
+        shell: bash
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
+
+      - name: Test
+        id: tests
+        shell: pwsh
+        run: cargo nextest run --workspace --locked --no-fail-fast --profile ci
+
+      - name: Doctests
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        shell: pwsh
+        run: cargo test --doc --workspace --locked --no-fail-fast
+
+      - name: Test report
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-windows
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
+  macos:
+    name: Test (macOS)
+    runs-on: macos-15
+    timeout-minutes: 120
+    concurrency:
+      group: ci-macos-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/rust
+
+      - name: Test runner
+        run: |
+          case "$(cargo nextest --version 2>/dev/null | head -n 1)" in
+            "cargo-nextest $NEXTEST_VERSION"*) echo "cargo-nextest $NEXTEST_VERSION is installed" ;;
+            *) cargo install cargo-nextest --version "$NEXTEST_VERSION" --locked --target-dir "$RUNNER_TEMP/nextest" ;;
+          esac
+
+      - name: Build the tests
+        run: cargo test --workspace --locked --no-run
+
+      # As in the Linux job.
+      - name: Keep the cache after a failed test
+        shell: bash
+        run: echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
+
+      - name: Test
+        id: tests
+        run: cargo nextest run --workspace --locked --no-fail-fast --profile ci
+
+      - name: Doctests
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        run: cargo test --doc --workspace --locked --no-fail-fast
+
+      - name: Test report
+        if: ${{ success() || steps.tests.conclusion == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: junit-macos
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore

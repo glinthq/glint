@@ -1,0 +1,675 @@
+/* The page uses named classes. Keep the reset to the elements that it renders. */
+@import "tailwindcss/theme.css" layer(theme);
+
+@layer base {
+  *, ::before, ::after {
+    box-sizing: border-box;
+    border: 0 solid;
+    margin: 0;
+    padding: 0;
+  }
+  html { -webkit-text-size-adjust: 100%; line-height: 1.5; }
+  h1, h2, h3 { font: inherit; }
+  a { color: inherit; text-decoration: inherit; }
+  ol, ul { list-style: none; }
+  img, svg { display: block; vertical-align: middle; }
+  img { max-width: 100%; height: auto; }
+  button, input { font: inherit; letter-spacing: inherit; color: inherit; background: transparent; }
+  table { border-collapse: collapse; }
+  [hidden] { display: none !important; }
+}
+
+/* V2. The colors come from look.css's scales (--g*, --a*), the corners, heights and shadow from its
+   style tokens (--r-*, --btn-h, --row-h, --elev). This file holds the preset's tokens and the
+   site's, the one scale, and the parts every page shares. */
+
+@theme inline {
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+}
+
+/* ------------------------------------------------------------------ tokens */
+/* Each color token is light-dark(light, dark): `color-scheme` picks the half. It follows the
+   system, unless the pick says Light or Dark: the cookie's data-look until the page has a checked
+   Look radio, then the radio (the landing page). */
+
+.page {
+  color-scheme: light dark;
+  --radius: 0.625rem;
+  --background: light-dark(var(--g50), var(--g950));
+  --foreground: light-dark(var(--g950), var(--g50));
+  --card: light-dark(#ffffff, var(--g900));
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(var(--g950), var(--g50));
+  --primary-foreground: light-dark(var(--g50), var(--g950));
+  --secondary: light-dark(var(--g100), var(--g800));
+  --secondary-foreground: light-dark(var(--g900), var(--g50));
+  --muted: light-dark(var(--g100), var(--g900));
+  --muted-foreground: light-dark(var(--g600), var(--g400));
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: light-dark(var(--g200), var(--g800));
+  --input: light-dark(var(--g300), var(--g700));
+  --ring: light-dark(var(--a700), var(--a300));
+  --chart-1: var(--a300);
+  --chart-2: var(--a500);
+  --chart-3: var(--a600);
+  --chart-4: var(--a700);
+  --chart-5: var(--a800);
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--a600);
+  --sidebar-primary-foreground: var(--a50);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  /* The site's own. */
+  --text-2: light-dark(var(--g800), var(--g200));
+  --faint: light-dark(var(--g500), var(--g450));
+  --brand: var(--a500);
+  --brand-text: light-dark(var(--a700), var(--a300));
+  --glow: light-dark(color-mix(in srgb, var(--a500) 18%, transparent), color-mix(in srgb, var(--a500) 20%, transparent));
+  --shadow: 0 40px 80px -20px light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.7)),
+    0 8px 24px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.4));
+  /* The band is in the other appearance. */
+  --band: light-dark(var(--g950), var(--g100));
+  --band-2: light-dark(var(--g900), #ffffff);
+  --band-line: light-dark(var(--g800), var(--g200));
+  --band-ink: light-dark(var(--g50), var(--g950));
+  --band-muted: light-dark(var(--g400), var(--g600));
+  --ok-bg: light-dark(color-mix(in srgb, var(--a500) 22%, transparent), color-mix(in srgb, var(--a500) 18%, transparent));
+  --ok-tx: light-dark(var(--a300), var(--a800));
+  --mac-bg: light-dark(rgba(43, 127, 255, 0.18), rgba(43, 127, 255, 0.14));
+  --mac-tx: light-dark(#8ec5ff, #1447e6);
+  /* The window: Glint as it draws itself in the pick. */
+  --w-bg: light-dark(var(--g100), var(--g950));
+  --w-isl: light-dark(#ffffff, var(--g900));
+  --w-line: light-dark(var(--g200), rgba(255, 255, 255, 0.1));
+  --w-tx: light-dark(var(--g950), var(--g50));
+  --w-tx2: light-dark(var(--g700), var(--g300));
+  --w-mu: light-dark(var(--g600), var(--g400));
+  --w-sel: light-dark(var(--g100), var(--g800));
+  --w-br: light-dark(var(--a600), var(--a500));
+  --w-brt: light-dark(var(--a800), var(--a300));
+  --w-fill: var(--a800);
+  --w-onf: var(--a50);
+  --w-k: var(--w-brt);
+  --w-f: light-dark(#0369a1, #7dd3fc);
+  --w-t: light-dark(#6d28d9, #c4b5fd);
+  --w-n: light-dark(#c2410c, #fdba74);
+  --w-mod: light-dark(#92400e, #fbbf24);
+  --w-del: light-dark(#b91c1c, #ff6467);
+  --w-rs: light-dark(#c2410c, #fb923c);
+}
+.page[data-look="light"]:not(:has([name="ap"]:checked)),
+.page:has(#ap-light:checked) {
+  color-scheme: light;
+}
+.page[data-look="dark"]:not(:has([name="ap"]:checked)),
+.page:has(#ap-dark:checked) {
+  color-scheme: dark;
+}
+
+/* The canvas behind the page, which an overscroll shows, wears the page's appearance and the
+   ends of its grays (--canvas-l and --canvas-d come from look.css), so it is never white under
+   a dark page. */
+html {
+  color-scheme: light dark;
+  background: light-dark(var(--canvas-l), var(--canvas-d));
+}
+html:has([data-look="light"]):not(:has([name="ap"]:checked)),
+html:has(#ap-light:checked) {
+  color-scheme: light;
+}
+html:has([data-look="dark"]):not(:has([name="ap"]:checked)),
+html:has(#ap-dark:checked) {
+  color-scheme: dark;
+}
+
+/* What only one appearance shows: the logo and the agents' marks. */
+.page .d-only {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .page:not([data-look="light"]:not(:has([name="ap"]:checked))):not(:has(#ap-light:checked)) .l-only {
+    display: none;
+  }
+  .page:not([data-look="light"]:not(:has([name="ap"]:checked))):not(:has(#ap-light:checked)) .d-only {
+    display: block;
+  }
+}
+.page[data-look="dark"]:not(:has([name="ap"]:checked)) .l-only,
+.page:has(#ap-dark:checked) .l-only {
+  display: none;
+}
+.page[data-look="dark"]:not(:has([name="ap"]:checked)) .d-only,
+.page:has(#ap-dark:checked) .d-only {
+  display: block;
+}
+.serif-scope {
+  display: contents;
+}
+
+/* ------------------------------------------------------------------ the one scale */
+
+.page {
+  --t-display: 88px;
+  --t-num: 64px;
+  --t-lead: 46px;
+  --t-title: 30px;
+  --t-lede: 20px;
+  --section: 96px;
+  --near: 72px;
+  --under: 32px;
+  --col-gap: 48px;
+  --gutter: 48px;
+  --card-pad: 24px;
+  --chip-h: 32px;
+  --badge-h: 24px;
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--text-2);
+  font: 400 16px/1.6 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: clip;
+}
+@container (max-width: 980px) {
+  .page > * {
+    --t-display: 64px;
+    --col-gap: 32px;
+    --gutter: 32px;
+  }
+}
+@container (max-width: 560px) {
+  .page > * {
+    --section: 72px;
+    --near: 48px;
+    --gutter: 16px;
+    --card-pad: 16px;
+    --t-display: 48px;
+    --t-num: 40px;
+    --t-lead: 32px;
+    --t-title: 24px;
+    --t-lede: 18px;
+  }
+}
+
+/* ------------------------------------------------------------------ text */
+
+.page a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--input);
+  text-underline-offset: 4px;
+}
+.page a:hover {
+  text-decoration-color: var(--brand-text);
+}
+.nav summary:focus-visible,
+.page a:focus-visible,
+.page button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.page code {
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  background: var(--muted);
+  color: var(--foreground);
+  font: 13px var(--font-mono), ui-monospace, monospace;
+}
+.page kbd {
+  font: inherit;
+}
+.page b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.serif {
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+}
+/* These scripts have no italic: a slanted copy of them reads as an error. Chrome on a Mac slants
+   Bengali even with `font-synthesis-style: none`, so ask for no italic at all. */
+.serif em:is(:lang(ar), :lang(bn), :lang(hi), :lang(zh)) {
+  font-style: normal;
+}
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+
+/* Every block leads with one two-tone sentence: ink, then gray. */
+.lead {
+  max-width: 40ch;
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: var(--t-lead);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.004em;
+  text-wrap: balance;
+}
+.lead span {
+  color: var(--muted-foreground);
+}
+
+/* A window's shadow and the dots on their way to the picker pass under the words. */
+.figl,
+.lead,
+.lk-l {
+  position: relative;
+  z-index: 1;
+}
+/* "FIG. n" under every picture. */
+.figl {
+  margin: 16px 0 0;
+  color: var(--text-2);
+  font-size: 16px;
+}
+.figl > b:first-child {
+  margin-inline-end: 12px;
+  color: var(--brand-text);
+  font: 500 13px var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+}
+
+/* ------------------------------------------------------------------ layout */
+
+.wrap {
+  padding-inline: var(--gutter);
+}
+/* Keep the editor frame in page coordinates for the scroll animation.
+   Scale its contents with the heading and the sections below it. */
+@container (min-width: 1500px) {
+  .inner,
+  .hero .h1,
+  .stage > .figl,
+  .stage .win > div {
+    zoom: 1.2;
+    zoom: clamp(1, (100cqw + 1000px) / 2500px, 1.5);
+  }
+}
+
+/* ------------------------------------------------------------------ the menu */
+
+.nav {
+  position: sticky;
+  top: 16px;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  padding-top: 16px;
+  width: fit-content;
+  margin: auto;
+}
+.navpill {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 8px;
+  padding-inline-start: 24px;
+}
+.navpill,
+.lang ul,
+.sections div {
+  border: 1px solid var(--border);
+  border-radius: var(--r-bar);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+.page .navpill a.l,
+.lang summary,
+.page .lang a {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-decoration: none;
+}
+.page .navpill a.l:hover,
+.page .navpill a.l[aria-current],
+.lang[open] summary,
+.lang summary:hover,
+.page .lang a:hover,
+.page .lang a[aria-current] {
+  color: var(--foreground);
+}
+.page .navpill a.logo {
+  display: inline-flex;
+  text-decoration: none;
+}
+.navpill .logo svg {
+  display: block;
+}
+/* The logo's wordmark keeps its black and white; each facet of its gem takes the accent's
+   shade of the same number (components/logo.tsx). */
+.logo .wm {
+  fill: light-dark(#0a0a0a, #fafafa);
+}
+.gem-900 {
+  color: var(--a900);
+}
+.gem-800 {
+  color: var(--a800);
+}
+.gem-600 {
+  color: var(--a600);
+}
+.gem-500 {
+  color: var(--a500);
+}
+.gem-300 {
+  color: var(--a300);
+}
+.gem-200 {
+  color: var(--a200);
+}
+/* The languages: a details element, so the list opens without a script. */
+.lang {
+  position: relative;
+}
+.nav summary {
+  display: flex;
+  min-height: 24px;
+  gap: 4px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.nav summary::-webkit-details-marker {
+  display: none;
+}
+.lang summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin-top: -3px;
+  border: solid;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+.sections {
+  display: none;
+}
+.sections div,
+.lang ul {
+  position: absolute;
+  max-height: calc(100dvh - 112px);
+  overflow: auto;
+  top: calc(100% + 16px);
+  inset-inline-end: -12px;
+  display: grid;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+.sections a,
+.page .lang a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  white-space: nowrap;
+}
+.sections a:hover,
+.page .lang a:hover {
+  background: var(--muted);
+}
+@container (max-width: 740px) {
+  .navpill {
+    gap: 12px;
+    padding-inline: 16px 48px;
+  }
+  .lang ul {
+    inset-inline-end: -64px;
+  }
+  .sections {
+    display: block;
+    position: absolute;
+    inset-inline-end: 4px;
+    align-self: center;
+  }
+  .sections summary {
+    padding: 12px;
+  }
+  .sections div {
+    inset-inline-end: 0;
+    top: 100%;
+  }
+  .page .navpill a.l {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------------ buttons, chips, badges */
+
+.page a.pill,
+.page button.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 24px;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 500 16px/1 var(--font-sans), ui-sans-serif, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.page .navpill a.pill {
+  height: calc(var(--btn-h) - 8px);
+  padding: 0 16px;
+  font-size: 14px;
+}
+@container (max-width: 560px) {
+  .navpill .platform {
+    display: none;
+  }
+}
+@container (max-width: 450px) {
+  .navpill {
+    gap: 8px;
+    padding-inline-start: 12px;
+  }
+  .navpill .logo svg {
+    width: 56px;
+  }
+  .page .navpill a.pill {
+    padding: 0 12px;
+  }
+}
+.download-warning {
+  margin-top: 8px;
+  font-size: 14px;
+}
+.page a.pill:active {
+  translate: 0 1px;
+}
+.page a.ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 8px;
+  color: var(--foreground);
+  font: 500 16px/1 var(--font-sans), ui-sans-serif, sans-serif;
+  text-decoration: none;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: var(--badge-h);
+  padding: 0 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-chip);
+  background: var(--muted);
+  color: var(--text-2);
+  font: 500 12px/1 var(--font-sans), ui-sans-serif, sans-serif;
+  white-space: nowrap;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--chip-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.page a.chip {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.chip i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+
+/* A command to select, with its Copy button (hidden until the island starts). */
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--cmd-line, var(--border));
+  border-radius: var(--r-lg);
+  background: var(--cmd-bg, var(--card));
+  color: var(--cmd-ink, var(--foreground));
+  font: 13px var(--font-mono), ui-monospace, monospace;
+}
+.cmd > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cmd > span i {
+  color: var(--cmd-prompt, var(--brand-text));
+  font-style: normal;
+}
+.copy {
+  display: inline-flex;
+  align-items: center;
+  height: var(--chip-h);
+  padding: 0 12px;
+  border: 1px solid var(--cmd-line, var(--border));
+  border-radius: var(--r-btn);
+  background: transparent;
+  color: var(--cmd-ink, var(--foreground));
+  font: 500 13px var(--font-sans), ui-sans-serif, sans-serif;
+  cursor: pointer;
+}
+.copy:not([data-ready]) {
+  visibility: hidden;
+}
+
+/* ------------------------------------------------------------------ the footer */
+
+.foot {
+  padding-block: var(--section) 48px;
+}
+.signature {
+  display: flex;
+  content-visibility: auto;
+  margin-bottom: 24px;
+  height: 1.16em;
+  color: var(--foreground);
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 300px;
+  line-height: 1;
+  letter-spacing: -0.015em;
+}
+.foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  font-size: 16px;
+}
+.page .foot-row a {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.crystal {
+  width: .65em;
+  height: 1em;
+}
+.crystal > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fine {
+  max-width: 110ch;
+  margin: 16px 0 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+@container (max-width: 980px) {
+  .signature {
+    font-size: 180px;
+  }
+}
+@container (max-width: 560px) {
+  .foot {
+    padding-block: var(--section) 32px;
+  }
+  .signature {
+    font-size: 112px;
+  }
+}
+
+/* ------------------------------------------------------------------ forced colors */
+
+@media (forced-colors: active) {
+  .page a.pill,
+  .copy,
+  .frame,
+  .page kbd {
+    border: 1px solid CanvasText;
+  }
+  .caret {
+    background: CanvasText;
+  }
+}

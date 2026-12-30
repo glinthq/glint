@@ -1,0 +1,34 @@
+[package]
+name = "glint-text"
+description = "UI-independent text core: rope buffer, selections, transactions, history, edit operations, search."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# Marked text (`test_support`) for the tests of the crates that show an editor.
+test-support = []
+
+[dependencies]
+glint-platform.workspace = true
+ropey.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+regex.workspace = true
+smallvec.workspace = true
+
+[dev-dependencies]
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+proptest.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

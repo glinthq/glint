@@ -1,0 +1,47 @@
+//! Module docs.
+const std = @import("std");
+
+/// A point.
+const Point = struct {
+    x: f32,
+    y: f32 = 0,
+
+    pub fn len(self: Point) f32 {
+        return @sqrt(self.x * self.x);
+    }
+};
+
+const MAX_SIZE: usize = 10;
+
+// A comment.
+pub fn main() !void {
+    var i: u32 = 0;
+    while (i < 3) : (i += 1) {
+        if (i == 1 and true) continue;
+        std.debug.print("i={d}\n", .{i});
+    }
+}
+~~~ colors
+Comment             // A comment.
+DocComment          //! Module docs.  /// A point.
+Keyword             const  struct  pub  fn
+Control             return  while  if  continue
+Function            @import  len  print
+Type                Point
+BuiltinType         f32
+Parameter           self
+Constant            MAX_SIZE
+Number              10
+Boolean             true
+String              "std"
+StringEscape        \n
+Operator            +=
+PunctuationBracket  {
+~~~ outline
+Variable std
+Struct Point
+  Field x
+  Field y
+  Method len
+Constant MAX_SIZE
+Function main

@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ACP agents · the Agents picker</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.pk{--pop:#1C1C1C;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.15);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--acc:#00BC7D;--fill:#006045;--onfill:#ECFDF5;--sel:#262626;--hov:rgba(255,255,255,.06);--warn:#FBBF24;--warnsoft:rgba(251,191,36,.12);--scrim:rgba(0,0,0,.55);--shadow:0 20px 48px rgba(0,0,0,.55);position:relative;overflow:hidden;border-radius:12px;font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;color:var(--fg)}
+.pk.light{--pop:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--acc:#009966;--fill:#007A55;--onfill:#ECFDF5;--sel:#F0F0F0;--hov:rgba(0,0,0,.04);--warn:#B45309;--warnsoft:rgba(217,119,6,.12);--scrim:rgba(0,0,0,.2);--shadow:0 20px 48px rgba(0,0,0,.16)}
+.pk *{box-sizing:border-box}
+.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.pop{position:absolute;left:360px;top:58px;width:720px;background:var(--pop);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.ptabs{display:flex;align-items:center;gap:4px;padding:8px 8px 0}
+.pt{height:28px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--mut);font:inherit;font-size:12.5px;padding:0 12px;display:flex;align-items:center;gap:6px;cursor:pointer}
+.pt.on{color:var(--fg);border-color:var(--bd2);background:var(--hov)}
+.pt small{font-size:11px;color:var(--mut)}
+.search{height:42px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--bd);font-size:13px;color:var(--mut)}
+.list{padding:6px;display:flex;flex-direction:column;gap:1px}
+.r{display:flex;align-items:center;gap:10px;min-height:34px;padding:6px 10px;border-radius:8px;font-size:12.5px;cursor:pointer;border:0;background:transparent;color:var(--fg);font-family:inherit;text-align:left;width:100%}
+.r.on{background:var(--sel)}
+.mk{width:20px;height:20px;border-radius:5px;background:var(--sel);display:flex;align-items:center;justify-content:center;flex:none;font-size:10.5px;font-weight:600;color:var(--fg)}
+.r.on .mk{background:var(--pop)}
+.mk img{width:13px;height:13px;display:block}
+.mk svg{width:11px;height:13px;display:block}
+.mk.ph{background:transparent;border:1px dashed var(--bd2);color:var(--mut)}
+.nm{font-weight:500;white-space:nowrap}
+.mut{color:var(--mut);white-space:nowrap}
+.runs{flex:1;min-width:0;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.kbd{font-size:11px;border:1px solid var(--bd2);border-radius:5px;padding:1px 5px;color:var(--fg2);white-space:nowrap}
+.split{display:grid;grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);min-height:0}
+.rl{padding:6px;display:flex;flex-direction:column;gap:1px;border-right:1px solid var(--bd)}
+.rr{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.rr .top{display:flex;align-items:center;gap:8px;min-width:0}
+.rr .ds{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tick{color:var(--acc);margin-left:auto}
+.soon{margin-left:auto;font-size:10.5px;font-weight:600;color:var(--warn);background:var(--warnsoft);border-radius:999px;padding:1px 7px}
+.det{padding:18px 18px;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
+.det .hd{display:flex;align-items:center;gap:12px}
+.det .hd .mk{width:36px;height:36px;border-radius:9px;font-size:15px}
+.det h3{margin:0;font-size:15px;font-weight:600}
+.det p{margin:0;line-height:1.6;color:var(--fg2)}
+.det .lab{font-size:11px;color:var(--mut);letter-spacing:.04em;text-transform:uppercase}
+.det .blk{display:flex;flex-direction:column;gap:4px}
+.b{height:30px;border-radius:7px;font:inherit;font-size:12.5px;font-weight:500;padding:0 12px;display:flex;align-items:center;gap:8px;border:1px solid var(--bd2);background:transparent;color:var(--fg);align-self:flex-start}
+.b.pri{background:var(--fill);border-color:var(--fill);color:var(--onfill)}
+.b[disabled]{color:var(--mut)}
+.foot{height:34px;display:flex;align-items:center;gap:16px;padding:0 14px;border-top:1px solid var(--bd);font-size:11.5px;color:var(--mut)}
+.foot span{display:flex;align-items:center;gap:6px}
+</style>
+</helmet>
+<div class="pk {{theme}}" style="width: 1440px; height: 900px">
+<div style="position: absolute; inset: 0"><dc-import name="AgentsChat" theme="{{theme}}" layout="narrow" hint-size="1440px,900px"></dc-import></div>
+<div style="position: absolute; inset: 0; background: var(--scrim)"></div>
+<div class="pop" role="dialog" aria-label="Agents">
+<div class="ptabs">
+<button class="{{agentsTabCls}}" onClick="{{showAgents}}">Agents <small>7</small></button>
+<button class="{{registryTabCls}}" onClick="{{showRegistry}}">ACP Registry <small>43</small></button>
+</div>
+<div class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>{{placeholder}}</div>
+<sc-if value="{{isAgents}}" hint-placeholder-val="{{ true }}">
+<div class="list">
+<sc-for list="{{agents}}" as="a" hint-placeholder-count="7">
+<button class="{{a.cls}}" onClick="{{a.pick}}">
+<sc-if value="{{a.isImg}}" hint-placeholder-val="{{ true }}"><span class="mk"><img src="{{a.src}}" alt=""></span></sc-if>
+<sc-if value="{{a.isCube}}" hint-placeholder-val="{{ false }}"><span class="mk"><svg viewBox="0 0 466.73 532.09" aria-hidden="true"><path fill="{{a.cubeFill}}" d="M457.43,125.94L244.42,2.96c-6.84-3.95-15.28-3.95-22.12,0L9.3,125.94c-5.75,3.32-9.3,9.46-9.3,16.11v247.99c0,6.65,3.55,12.79,9.3,16.11l213.01,122.98c6.84,3.95,15.28,3.95,22.12,0l213.01-122.98c5.75-3.32,9.3-9.46,9.3-16.11v-247.99c0-6.65-3.55-12.79-9.3-16.11h-.01ZM444.05,151.99l-205.63,356.16c-1.39,2.4-5.06,1.42-5.06-1.36v-233.21c0-4.66-2.49-8.97-6.53-11.31L24.87,145.67c-2.4-1.39-1.42-5.06,1.36-5.06h411.26c5.84,0,9.49,6.33,6.57,11.39h-.01Z"></path></svg></span></sc-if>
+<sc-if value="{{a.isPh}}" hint-placeholder-val="{{ false }}"><span class="mk ph">{{a.mono}}</span></sc-if>
+<sc-if value="{{a.isMono}}" hint-placeholder-val="{{ false }}"><span class="mk">{{a.mono}}</span></sc-if>
+<span class="nm">{{a.name}}</span><span class="mut">{{a.maker}}</span>
+<span class="runs">{{a.runs}}</span>
+<sc-if value="{{a.showRemove}}" hint-placeholder-val="{{ false }}"><span class="kbd">⌘↵ Remove</span></sc-if>
+</button>
+</sc-for>
+</div>
+<div class="foot"><span><span class="kbd">↵</span>Open a chat</span><span><span class="kbd">⌘↵</span>Remove an added agent</span><span style="flex: 1"></span><span><span class="kbd">Esc</span>Close</span></div>
+</sc-if>
+<sc-if value="{{isRegistry}}" hint-placeholder-val="{{ false }}">
+<div class="split">
+<div class="rl">
+<sc-for list="{{registry}}" as="g" hint-placeholder-count="10">
+<button class="{{g.cls}}" onClick="{{g.pick}}">
+<span class="mk ph">{{g.mono}}</span>
+<span class="rr"><span class="top"><span class="nm">{{g.name}}</span><span class="mut">{{g.version}}</span><sc-if value="{{g.added}}" hint-placeholder-val="{{ false }}"><span class="tick" aria-label="Added"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span></sc-if><sc-if value="{{g.soon}}" hint-placeholder-val="{{ false }}"><span class="soon">Soon</span></sc-if></span><span class="ds">{{g.maker}} · {{g.desc}}</span></span>
+</button>
+</sc-for>
+</div>
+<div class="det">
+<div class="hd"><span class="mk ph">{{cur.mono}}</span><div><h3>{{cur.name}}</h3><span class="mut">{{cur.version}}</span></div></div>
+<p>{{cur.desc}}</p>
+<div class="blk"><span class="lab">Made by</span><span>{{cur.maker}} · {{cur.license}}</span></div>
+<div class="blk"><span class="lab">How it runs</span><p>{{cur.runs}}</p></div>
+<sc-if value="{{cur.canAdd}}" hint-placeholder-val="{{ true }}"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Add {{cur.name}}<span style="opacity: .75">↵</span></button></sc-if>
+<sc-if value="{{cur.added}}" hint-placeholder-val="{{ false }}"><button class="b" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>Added</button></sc-if>
+<sc-if value="{{cur.soon}}" hint-placeholder-val="{{ false }}"><button class="b" disabled>Soon</button></sc-if>
+</div>
+</div>
+<div class="foot"><span><span class="kbd">↵</span>Add and open a chat</span><span style="flex: 1"></span><span><span class="kbd">Esc</span>Close</span></div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"tab":{"editor":"enum","options":["agents","registry"],"default":"agents"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const light = theme === 'light';
+    const st = this.state || {};
+    const tab = st.tab || this.props.tab || 'agents';
+    const agentSel = st.agent || 'copilot';
+    const regSel = st.reg || 'junie';
+    const spark = '/_blob/bfb8ccb4cbd498adae5d2b956993d80d';
+    const blossom = light ? '/_blob/14fe0efa0911038cce13345e0632fe9e' : '/_blob/17155b06c277b3e004adcf13460d6307';
+    const cubeFill = light ? '#26251e' : '#edecec';
+    const agents = [
+      { id: 'claude', name: 'Claude', maker: 'Anthropic', kind: 'img', src: spark, runs: 'Claude Code CLI · ~/.local/bin/claude', added: false },
+      { id: 'codex', name: 'Codex', maker: 'OpenAI', kind: 'img', src: blossom, runs: 'Codex CLI · /opt/homebrew/bin/codex', added: false },
+      { id: 'cursor', name: 'Cursor', maker: 'Anysphere', kind: 'cube', runs: 'Cursor CLI · not installed', added: false },
+      { id: 'copilot', name: 'GitHub Copilot', maker: 'GitHub', kind: 'ph', mono: 'G', runs: 'npx @github/copilot 1.0.116', added: true },
+      { id: 'gemini', name: 'Gemini CLI', maker: 'Google', kind: 'ph', mono: 'G', runs: 'npx @google/gemini-cli 0.71.1', added: true },
+      { id: 'opencode', name: 'OpenCode', maker: 'Anomaly', kind: 'ph', mono: 'O', runs: 'OpenCode 2.4.2 · not downloaded', added: true },
+      { id: 'my-agent', name: 'My Agent', maker: 'node', kind: 'mono', mono: 'M', runs: 'node ~/agent/index.js', added: true }
+    ].map((a) => Object.assign({}, a, {
+      isImg: a.kind === 'img', isCube: a.kind === 'cube', isPh: a.kind === 'ph', isMono: a.kind === 'mono',
+      cubeFill: cubeFill,
+      cls: a.id === agentSel ? 'r on' : 'r',
+      showRemove: a.id === agentSel && a.added,
+      pick: () => this.setState({ agent: a.id })
+    }));
+    const registryRows = [
+      { id: 'auggie', name: 'Auggie CLI', version: '0.37.0', maker: 'Augment Code', license: 'proprietary', desc: "Augment Code's powerful software agent, backed by industry-leading context engine", runs: 'Runs npx -y @augmentcode/auggie@0.37.0 --acp (needs Node.js).' },
+      { id: 'fast-agent', name: 'fast-agent', version: '0.10.66', maker: 'fast-agent.ai', license: 'Apache 2.0', desc: 'Code and build agents with comprehensive multi-provider support', runs: 'Runs uvx fast-agent-acp==0.10.66 -x (needs uv).' },
+      { id: 'gemini', name: 'Gemini CLI', version: '0.71.1', maker: 'Google', license: 'Apache-2.0', desc: "Google's official CLI for Gemini", runs: 'Runs npx -y @google/gemini-cli@0.71.1 --acp (needs Node.js).', added: true },
+      { id: 'copilot', name: 'GitHub Copilot', version: '1.0.116', maker: 'GitHub', license: 'proprietary', desc: "GitHub's AI pair programmer", runs: 'Runs npx -y @github/copilot@1.0.116 --acp (needs Node.js).', added: true },
+      { id: 'goose', name: 'goose', version: '1.61.1', maker: 'Block', license: 'Apache-2.0', desc: 'A local, extensible, open source AI agent that automates engineering tasks', runs: 'Glint cannot unpack .tar.bz2 archives yet.', soon: true },
+      { id: 'junie', name: 'Junie', version: '4171.4.0', maker: 'JetBrains', license: 'proprietary', desc: 'AI Coding Agent by JetBrains', runs: 'Downloads junie-release-4171.4-macos-aarch64.zip from github.com, no checksum in the registry.' },
+      { id: 'kimi', name: 'Kimi CLI (Legacy)', version: '1.52.0', maker: 'Moonshot AI', license: 'MIT', desc: 'Archived by Moonshot AI. Use Kimi Code instead', runs: 'Downloads kimi-1.52.0-aarch64-apple-darwin.tar.gz from github.com, SHA-256 checked.' },
+      { id: 'opencode', name: 'OpenCode', version: '2.4.2', maker: 'Anomaly', license: 'MIT', desc: 'The open source coding agent', runs: 'Downloads opencode-darwin-arm64.zip from github.com, SHA-256 checked.', added: true },
+      { id: 'poolside', name: 'Poolside', version: '1.0.16', maker: 'Poolside', license: 'proprietary', desc: "Poolside's coding agent", runs: 'Downloads pool-darwin-arm64.tar.gz from downloads.poolside.ai, SHA-256 checked.' },
+      { id: 'qoder', name: 'Qoder CLI', version: '1.1.99', maker: 'Qoder AI', license: 'proprietary', desc: 'AI coding assistant with agentic capabilities', runs: 'Runs npx -y @qoder-ai/qodercli@1.1.99 --acp (needs Node.js).' }
+    ].map((g) => Object.assign({ added: false, soon: false }, g, {
+      mono: g.name.charAt(0).toUpperCase(),
+      cls: g.id === regSel ? 'r on' : 'r',
+      pick: () => this.setState({ reg: g.id })
+    }));
+    const found = registryRows.find((g) => g.id === regSel) || registryRows[0];
+    const cur = Object.assign({}, found, { canAdd: !found.added && !found.soon });
+    return {
+      theme: theme,
+      isAgents: tab === 'agents',
+      isRegistry: tab === 'registry',
+      agentsTabCls: tab === 'agents' ? 'pt on' : 'pt',
+      registryTabCls: tab === 'registry' ? 'pt on' : 'pt',
+      placeholder: tab === 'agents' ? 'Search agents…' : 'Search the ACP registry…',
+      showAgents: () => this.setState({ tab: 'agents' }),
+      showRegistry: () => this.setState({ tab: 'registry' }),
+      agents: agents,
+      registry: registryRows,
+      cur: cur
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+export const App = ({ title }: Props) => {
+  const [n, setN] = useState<number>(0);
+  return <div className="app" onClick={() => setN(n + 1)}>{title} <Button /></div>;
+};
+~~~ colors
+Control             return
+Function            App  useState
+Type                Props
+BuiltinType         number
+String              "app"
+PunctuationBracket  </
+Attribute           className  onClick
+Tag                 div
+~~~ text
+export const App = () => <div />;
+function Button() { return <b />; }
+~~~ outline
+Function App
+Function Button

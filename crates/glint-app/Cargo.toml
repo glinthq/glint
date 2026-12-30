@@ -1,0 +1,127 @@
+[package]
+name = "glint-app"
+default-run = "Glint"
+description = "The Glint IDE application: window, islands, commands, keymap and wiring."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform and headless rendering, for tests, examples and glint-shot only: the shipped
+# app builds without it. The crate lists itself under [dev-dependencies] with it.
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-base/test-support", "glint-extensions-ui/test-support", "glint-pickers/test-support", "glint-tabs/test-support", "glint-project-host/test-support", "glint-editor/test-support", "glint-terminal/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-git-ui/test-support", "glint-tools/test-support", "glint-ui/test-support", "glint-work-ui/test-support"]
+
+[lib]
+name = "glint_app"
+path = "src/lib.rs"
+
+[dependencies]
+gpui-kit.workspace = true
+glint-base.workspace = true
+glint-extensions-ui.workspace = true
+glint-pickers.workspace = true
+glint-tabs.workspace = true
+glint-project-host.workspace = true
+glint-platform.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-syntax.workspace = true
+glint-project.workspace = true
+glint-ui.workspace = true
+glint-l10n.workspace = true
+glint-terminal.workspace = true
+glint-settings.workspace = true
+glint-text.workspace = true
+glint-editor.workspace = true
+glint-tools.workspace = true
+glint-git-ui.workspace = true
+glint-agent-ui.workspace = true
+glint-work-ui.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+log.workspace = true
+env_logger.workspace = true
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+image.workspace = true
+glint-media.workspace = true
+glint-agent.workspace = true
+glint-lint.workspace = true
+glint-link.workspace = true
+glint-extensions.workspace = true
+# Extensions' code: what it asks of a window; glint-project-host runs it.
+glint-extension-host.workspace = true
+glint-lsp.workspace = true
+# GitHub Actions: the API client, the GitHub CLI's token, logs cut into steps.
+glint-github.workspace = true
+glint-youtrack.workspace = true
+# The project's tasks: the Work tool and the task panel.
+glint-tasks.workspace = true
+crossbeam-channel.workspace = true
+ureq.workspace = true
+# The answer of the Open panel kept ready (src/open_panel.rs) is the same channel
+# GPUI's own `prompt_for_paths` answers on (the version GPUI already builds).
+futures-channel = "0.3"
+# GPUI's profiler (the version gpui-kit builds): it times every task the main thread runs, with the
+# place that spawned it, which the performance log names.
+gpui-pre = { version = "=0.3.16", features = ["profiler"] }
+
+# The app icon and the About panel (src/brand.rs), the translated Window and
+# Help menus handed to AppKit (src/menus.rs), the Open panel kept ready
+# (src/open_panel.rs) and the Dock icon's badge (src/attention/system.rs). Same
+# objc2 versions and a subset of the features GPUI already enables, so nothing
+# extra is compiled.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSData", "NSDictionary", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSImage", "NSMenu", "NSMenuItem", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSView", "NSWindow"] }
+
+# The taskbar button's overlay for chats that need the person
+# (src/attention/system.rs). The versions GPUI builds, and a subset of the
+# features it enables, so nothing extra is compiled.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+raw-window-handle = "0.6"
+
+# The launcher entry's count for chats that need the person
+# (src/attention/system.rs): the D-Bus client GPUI's notifications already build,
+# with the features they already have. 6.10 is the first zbus 6 without
+# RUSTSEC-2026-0740; GPUI's portal still brings zbus 5, which has its own fix.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "6.10", default-features = false, features = ["default-rt"] }
+
+# Tests look the bundled font up the way GPUI's macOS text system does (the same
+# crate and features GPUI builds, so nothing extra is compiled).
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+font-kit = { package = "zed-font-kit", version = "=0.14.1-zed", default-features = false, features = ["source"] }
+
+# Compiles the Windows executables' icon and version details (build.rs). Build
+# dependencies follow the system the build runs on, and `rc.exe` is Windows'.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0"
+
+# The executable's name is what macOS shows for an app run without a bundle (Dock,
+# menu bar, ⌘Tab), so it is the product name, capitalized.
+[[bin]]
+name = "Glint"
+path = "src/main.rs"
+
+[dev-dependencies]
+glint-app = { path = ".", features = ["test-support"] }
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+glint-update.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

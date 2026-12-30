@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/glinthq/glint/security/advisories/new
+    about: Privately, please. See SECURITY.md.
+  - name: An extension in the store
+    url: https://github.com/glinthq/extensions/issues
+    about: Problems with a store entry or publishing an extension.

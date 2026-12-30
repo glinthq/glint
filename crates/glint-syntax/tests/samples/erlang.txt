@@ -1,0 +1,26 @@
+-module(greeter).
+-export([greet/1]).
+
+%% A comment.
+-record(state, {count = 0}).
+
+greet(Name) when is_list(Name) ->
+    case length(Name) of
+        0 -> {error, empty};
+        N -> io:format("Hello ~s~n", [Name]), N + 1.5
+    end.
+~~~ colors
+Comment             %% A comment.
+Keyword             module  when  case
+Function            «greet»/1  length  format
+Variable            Name
+Number              1.5
+String              "Hello ~s~n"
+StringSpecial       error
+Operator            ->
+PunctuationBracket  [
+Namespace           greeter  io
+~~~ outline
+Module greeter
+Struct state
+Function greet

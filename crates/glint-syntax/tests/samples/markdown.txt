@@ -1,0 +1,51 @@
+---
+title: Doc
+---
+
+# Heading *one*
+
+Some *emphasis*, **strong**, `code` and a [link](https://example.com).
+
+> quote
+
+- item
+
+```rust
+fn main() { println!("hi"); }
+```
+
+| Col | `x` |
+|-----|-----|
+~~~ colors
+# The front matter is YAML, and a fence has the colors of its language.
+Keyword             fn
+Function            main
+Macro               println!
+Property            title
+String              code  `«x»`  "hi"
+Punctuation         «-» item  «>» quote  ```
+Label               rust
+Link                link  https://example.com
+Emphasis            one  emphasis  strong
+Title               «#» Heading  Heading
+~~~ text
+# Guide
+
+Intro.
+
+## Install *now*
+
+Text.
+
+### Linux
+
+## Usage
+
+Setext
+======
+~~~ outline
+Heading Guide
+  Heading Install *now*
+    Heading Linux
+  Heading Usage
+    Heading Setext

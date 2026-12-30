@@ -1,0 +1,4 @@
+# libFuzzer's instrumentation needs a nightly: the one tooling/lints pins, so that a machine keeps
+# a single nightly.
+[toolchain]
+channel = "nightly-2026-11-26"

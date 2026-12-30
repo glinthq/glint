@@ -1,0 +1,16 @@
+# Database settings
+DATABASE_URL="postgres://user:pass@localhost/db"
+DEBUG=true
+export API_KEY=abc123
+~~~ colors
+Comment             # Database settings
+Property            DATABASE_URL  DEBUG
+String              "postgres://user:pass@localhost/db"
+Operator            =
+~~~ text
+# c
+DATABASE_URL=postgres://x
+port=1
+~~~ outline
+Constant DATABASE_URL
+Variable port

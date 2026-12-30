@@ -1,0 +1,40 @@
+[package]
+name = "glint-update"
+description = "Finds, downloads, verifies and installs new versions of Glint; signs and publishes them."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+# The bodies of the fuzz targets in fuzz/. Only fuzz/Cargo.toml turns it on.
+[features]
+fuzzing = []
+
+[dependencies]
+# Which layout an installed copy has on each system (`install::Layout`).
+glint-platform.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+ring.workspace = true
+tar.workspace = true
+flate2.workspace = true
+semver.workspace = true
+base64.workspace = true
+
+# Signs and publishes a release (see docs/RELEASING.md).
+[[bin]]
+name = "glint-release"
+path = "src/bin/glint-release.rs"
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

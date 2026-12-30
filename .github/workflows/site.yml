@@ -1,0 +1,102 @@
+# Deploys tryglint.dev when main changes what the site's build reads.
+#
+# The job runs on a machine of GitHub's that is thrown away after it. It runs site/deploy.sh, the
+# script a maintainer runs on their Mac:
+#   - build the committed tree and test it, with no test skipped;
+#   - check that it names nothing personal;
+#   - copy it through the server's wrapper (a restricted key) and start it;
+#   - check the live site, and go back to the previous release when the check fails;
+#   - test the landing page's motion, which holds nothing back: a failure is a red run, and the site stays.
+# Its own tests (site/test_deploy.py) run first.
+#
+# One deploy at a time. One that has started is never cancelled: a deploy cut off between
+# starting a release and checking it would leave the site unchecked. A newer waiting run replaces
+# an older waiting one, since it holds all of its commits.
+#
+# Secrets, in the environment `site`, which only main may use (docs/OPEN-SOURCE.md;
+# infra/site-server/README.md):
+#   GLINT_SITE_SSH_KEY      the private half of the CI key, made for this alone
+#   GLINT_SITE_KNOWN_HOSTS  the server's host key line, for the address in GLINT_SITE_DEST
+#   GLINT_SITE_DEST         glint-deploy@<server>
+#   GLINT_SITE_PERSONAL     words no build may contain: the maintainer's login, home folder name,
+#                           and the parts of their name and e-mail
+name: Site
+
+on:
+  push:
+    branches: [main]
+    # deploy.sh's ARCHIVE (a folder as folder/**), and this file. site/test_deploy.py keeps them
+    # equal.
+    paths:
+      - "site/**"
+      - "CHANGELOG.md"
+      - "assets/fonts/**"
+      - "crates/glint-syntax/src/language.rs"
+      - "crates/glint-syntax/src/grammar.rs"
+      - "crates/glint-theme/src/palette.rs"
+      - "crates/glint-theme/src/style.rs"
+      - "crates/glint-tools/src/onboarding.rs"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Main's runs share the group site-deploy. "Run workflow" on another branch gets a group of its
+# own: in main's, it would cancel main's waiting run and then skip its own job.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'site-deploy' || format('site-deploy-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy tryglint.dev
+    # "Run workflow" on another branch deploys nothing: the site is main's. Nor does the main of a
+    # fork, which has none of the secrets.
+    if: github.repository == 'glinthq/glint' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: site
+    timeout-minutes: 30
+    steps:
+      # The whole history: deploy.sh refuses a commit older than the live one.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The exact Node of site/.nvmrc: the container runs the release on it.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: site/.nvmrc
+
+      # What test_site.py reads fonts with (site/README.md), at fixed versions.
+      - name: Python packages
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check fonttools==4.65.0 brotli==1.2.0
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Deploy tests
+        run: python3 site/test_deploy.py
+
+      # In files of this job's own temporary folder, never in ~/.ssh.
+      - name: Key
+        env:
+          KEY: ${{ secrets.GLINT_SITE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.GLINT_SITE_KNOWN_HOSTS }}
+        run: |
+          (umask 077 && mkdir "$RUNNER_TEMP/site-ssh" \
+            && printf '%s\n' "$KEY" > "$RUNNER_TEMP/site-ssh/key" \
+            && printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/site-ssh/known_hosts")
+
+      - name: Deploy
+        env:
+          GLINT_SITE_DEST: ${{ secrets.GLINT_SITE_DEST }}
+          GLINT_SITE_PERSONAL: ${{ secrets.GLINT_SITE_PERSONAL }}
+        run: |
+          export GLINT_SITE_SSH="ssh -F /dev/null -i $RUNNER_TEMP/site-ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/site-ssh/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=20"
+          site/deploy.sh
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/site-ssh"

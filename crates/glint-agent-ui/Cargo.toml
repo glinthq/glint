@@ -1,0 +1,55 @@
+[package]
+name = "glint-agent-ui"
+description = "Glint's agent chats and the Changes tool."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform and headless rendering, for tests and glint-shot only: the shipped app builds
+# without it. The crate lists itself under [dev-dependencies] with it.
+test-support = ["gpui-kit/test-support", "glint-editor/test-support", "glint-terminal/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-git-ui/test-support", "glint-tools/test-support", "glint-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-tools.workspace = true
+glint-git-ui.workspace = true
+glint-platform.workspace = true
+glint-ui.workspace = true
+glint-l10n.workspace = true
+glint-project.workspace = true
+glint-settings.workspace = true
+glint-syntax.workspace = true
+glint-agent.workspace = true
+glint-media.workspace = true
+# GitHub Actions: the runs, jobs and steps it lists.
+glint-github.workspace = true
+# The project's tasks: whose chat this is, and what a finished agent leaves.
+glint-tasks.workspace = true
+# A terminal chat's body: any agent's own CLI in a terminal.
+glint-terminal.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Decodes the pictures an agent made, to draw them small.
+image.workspace = true
+
+[dev-dependencies]
+glint-agent-ui = { workspace = true, features = ["test-support"] }
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+glint-editor.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

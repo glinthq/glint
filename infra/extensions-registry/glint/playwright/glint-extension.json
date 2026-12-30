@@ -1,0 +1,50 @@
+// glint-extension.json — the Playwright connector (spec 026)
+{
+  "id": "playwright",
+  "name": "Playwright",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "A browser your agents drive: pages, clicks, forms and screenshots.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "browser",
+    "testing",
+    "automation"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "playwright",
+        "local": {
+          "npx": "@playwright/mcp@0.0.87",
+          "args": []
+        },
+        "tools": [
+          {
+            "name": "browser_navigate",
+            "description": "Opens a page."
+          },
+          {
+            "name": "browser_snapshot",
+            "description": "Reads the page's accessibility tree."
+          },
+          {
+            "name": "browser_click",
+            "description": "Clicks an element."
+          },
+          {
+            "name": "browser_type",
+            "description": "Types into a field."
+          },
+          {
+            "name": "browser_take_screenshot",
+            "description": "Takes a screenshot."
+          }
+        ]
+      }
+    ]
+  }
+}

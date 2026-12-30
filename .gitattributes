@@ -1,0 +1,7 @@
+# One spelling of line ends in the repository and in every checkout, Windows
+# included: tests read fixtures and `include_str!` sources byte for byte.
+* text=auto eol=lf
+
+# What the fuzz targets are fed is bytes: a line ending changed in one is another input.
+fuzz/seeds/** -text
+fuzz/regressions/** -text

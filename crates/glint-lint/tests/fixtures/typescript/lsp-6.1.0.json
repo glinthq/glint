@@ -1,0 +1,386 @@
+[
+ {
+  "range": {
+   "start": {
+    "line": 9,
+    "character": 6
+   },
+   "end": {
+    "line": 9,
+    "character": 30
+   }
+  },
+  "severity": 1,
+  "code": 2345,
+  "source": "typescript",
+  "message": "Argument of type '(value: number) => number' is not assignable to parameter of type '(value: string, index: number) => Promise<void>'.\n  Types of parameters 'value' and 'value' are incompatible.\n    Type 'string' is not assignable to type 'number'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 10,
+    "character": 6
+   },
+   "end": {
+    "line": 10,
+    "character": 14
+   }
+  },
+  "severity": 1,
+  "code": 2322,
+  "source": "typescript",
+  "message": "Type 'Promise<Big>' is not assignable to type 'Promise<{ a: number; d: { g: { h: number; }; }; }>'.\n  Type 'Big' is not assignable to type '{ a: number; d: { g: { h: number; }; }; }'.\n    Types of property 'a' are incompatible.\n      Type 'string' is not assignable to type 'number'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 11,
+    "character": 35
+   },
+   "end": {
+    "line": 11,
+    "character": 42
+   }
+  },
+  "severity": 1,
+  "code": 2322,
+  "source": "typescript",
+  "message": "Type '\"danger\"' is not assignable to type '\"primary\" | \"secondary\" | \"ghost\" | \"outline\" | \"link\" | \"destructive\"'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 13,
+    "character": 4
+   },
+   "end": {
+    "line": 13,
+    "character": 5
+   }
+  },
+  "severity": 1,
+  "code": 2339,
+  "source": "typescript",
+  "message": "Property 'b' does not exist on type '{ a: number; }'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 14,
+    "character": 24
+   },
+   "end": {
+    "line": 14,
+    "character": 35
+   }
+  },
+  "severity": 1,
+  "code": 2307,
+  "source": "typescript",
+  "message": "Cannot find module './missing' or its corresponding type declarations."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 15,
+    "character": 0
+   },
+   "end": {
+    "line": 15,
+    "character": 13
+   }
+  },
+  "severity": 1,
+  "code": 2552,
+  "source": "typescript",
+  "message": "Cannot find name 'undefinedName'. Did you mean 'undefined'?"
+ },
+ {
+  "range": {
+   "start": {
+    "line": 16,
+    "character": 5
+   },
+   "end": {
+    "line": 16,
+    "character": 6
+   }
+  },
+  "severity": 1,
+  "code": 2769,
+  "source": "typescript",
+  "message": "No overload matches this call.\n  Overload 1 of 2, '(x: string): void', gave the following error.\n    Argument of type 'number' is not assignable to parameter of type 'string'.\n  Overload 2 of 2, '(x: boolean): void', gave the following error.\n    Argument of type 'number' is not assignable to parameter of type 'boolean'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 17,
+    "character": 18
+   },
+   "end": {
+    "line": 17,
+    "character": 19
+   }
+  },
+  "severity": 1,
+  "code": 7006,
+  "source": "typescript",
+  "message": "Parameter 'x' implicitly has an 'any' type."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 18,
+    "character": 4
+   },
+   "end": {
+    "line": 18,
+    "character": 18
+   }
+  },
+  "severity": 1,
+  "code": 2367,
+  "source": "typescript",
+  "message": "This comparison appears to be unintentional because the types '1' and '2' have no overlap."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 19,
+    "character": 16
+   },
+   "end": {
+    "line": 19,
+    "character": 24
+   }
+  },
+  "severity": 1,
+  "code": 7053,
+  "source": "typescript",
+  "message": "Element implicitly has an 'any' type because expression of type '\"x\"' can't be used to index type '{ a: number; }'.\n  Property 'x' does not exist on type '{ a: number; }'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 20,
+    "character": 6
+   },
+   "end": {
+    "line": 20,
+    "character": 7
+   }
+  },
+  "severity": 1,
+  "code": 2322,
+  "source": "typescript",
+  "message": "Type '{ a1: string; a2: string; a3: string; a4: string; a5: string; a6: string; a7: string; a8: string; a9: string; a10: string; a11: string; a12: string; a13: string; a14: string; a15: string; a16: string; a17: string; ... 23 more ...; f(x: (y: { ...; }) => void): void; }' is not assignable to type 'number'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 21,
+    "character": 6
+   },
+   "end": {
+    "line": 21,
+    "character": 12
+   }
+  },
+  "severity": 1,
+  "code": 2322,
+  "source": "typescript",
+  "message": "Type '\"nope\"' is not assignable to type '\"it's\"'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 22,
+    "character": 6
+   },
+   "end": {
+    "line": 22,
+    "character": 15
+   }
+  },
+  "severity": 1,
+  "code": 2322,
+  "source": "typescript",
+  "message": "Type '`pre-${string}`' is not assignable to type '() => void'."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 23,
+    "character": 6
+   },
+   "end": {
+    "line": 23,
+    "character": 13
+   }
+  },
+  "severity": 1,
+  "code": 2739,
+  "source": "typescript",
+  "message": "Type '{ a: string; b: number; }' is missing the following properties from type 'Big': c, d"
+ },
+ {
+  "range": {
+   "start": {
+    "line": 10,
+    "character": 6
+   },
+   "end": {
+    "line": 10,
+    "character": 14
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'promised' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 11,
+    "character": 6
+   },
+   "end": {
+    "line": 11,
+    "character": 11
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'props' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 14,
+    "character": 0
+   },
+   "end": {
+    "line": 14,
+    "character": 36
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'nothing' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 17,
+    "character": 9
+   },
+   "end": {
+    "line": 17,
+    "character": 17
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'implicit' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 17,
+    "character": 18
+   },
+   "end": {
+    "line": 17,
+    "character": 19
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'x' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 19,
+    "character": 6
+   },
+   "end": {
+    "line": 19,
+    "character": 13
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'indexed' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 20,
+    "character": 6
+   },
+   "end": {
+    "line": 20,
+    "character": 7
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'n' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 21,
+    "character": 6
+   },
+   "end": {
+    "line": 21,
+    "character": 12
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'quoted' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 22,
+    "character": 6
+   },
+   "end": {
+    "line": 22,
+    "character": 15
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'templated' is declared but its value is never read."
+ },
+ {
+  "range": {
+   "start": {
+    "line": 23,
+    "character": 6
+   },
+   "end": {
+    "line": 23,
+    "character": 13
+   }
+  },
+  "severity": 4,
+  "code": 6133,
+  "source": "typescript",
+  "message": "'partial' is declared but its value is never read."
+ }
+]

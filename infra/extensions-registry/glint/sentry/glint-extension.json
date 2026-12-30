@@ -1,0 +1,54 @@
+// glint-extension.json — the Sentry connector (spec 026)
+{
+  "id": "sentry",
+  "name": "Sentry",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Errors, issues, traces and logs in Sentry, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "errors",
+    "monitoring",
+    "debugging"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "sentry",
+        "remote": {
+          "url": "https://mcp.sentry.dev/mcp"
+        },
+        "signIn": {
+          "oauth": true,
+          "token": {
+            "header": "Authorization",
+            "value": "Sentry-Bearer {token}",
+            "label": "Sentry user auth token",
+            "create": "https://sentry.io/settings/account/api/auth-tokens/"
+          }
+        },
+        "tools": [
+          {
+            "name": "search_errors",
+            "description": "Finds errors in your Sentry projects."
+          },
+          {
+            "name": "search_issues",
+            "description": "Finds issues."
+          },
+          {
+            "name": "search_traces",
+            "description": "Finds traces."
+          },
+          {
+            "name": "search_logs",
+            "description": "Finds logs."
+          }
+        ]
+      }
+    ]
+  }
+}

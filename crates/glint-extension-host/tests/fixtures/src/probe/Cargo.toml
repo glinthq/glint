@@ -1,0 +1,13 @@
+[package]
+name = "probe"
+description = "A test extension that does what a test asks: prints, loops, allocates, waits, calls each host function."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glint-extension-api = { path = "../../../../../../infra/extensions-registry/api" }

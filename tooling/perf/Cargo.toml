@@ -1,0 +1,34 @@
+[package]
+name = "perf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "Runs Glint's #[perf] tests under hyperfine and compares runs, from Zed's tooling/perf."
+
+# Keep this crate out of the Glint workspace, as tooling/lints is: it is a development tool, built
+# by the `cargo perf-test` runner on its own, and no part of a release. glint-perf-macros uses only
+# its library, without the `cli` feature, so Glint's build gets no dependency from here.
+[workspace]
+
+[features]
+default = ["cli"]
+cli = ["dep:serde", "dep:serde_json"]
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", optional = true }
+
+[lib]
+test = false
+doctest = false
+
+[[bin]]
+name = "perf"
+path = "src/main.rs"
+required-features = ["cli"]
+
+# Glint's clippy.toml (found in the parent folders) sends programs through glint-platform's
+# Spawn. This tool runs test binaries and hyperfine itself and does not depend on Glint's crates.
+[lints.clippy]
+disallowed_methods = "allow"

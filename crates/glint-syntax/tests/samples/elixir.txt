@@ -1,0 +1,38 @@
+defmodule MyApp.Greeter do
+  @moduledoc """
+  Greets people.
+  """
+  @max 10
+
+  # A comment.
+  def greet(name, opts \\ []) when is_binary(name) do
+    if String.length(name) > 0 and opts != nil do
+      IO.puts("Hello #{name}\n")
+    end
+    Enum.map([1, 2], fn x -> x * 2 end)
+    :ok
+  end
+
+  defp helper(%{key: value}), do: {:ok, value, true}
+end
+~~~ colors
+Comment             # A comment.
+DocComment          @moduledoc
+Keyword             defmodule  do  def  when  if  and  fn
+Function            greet  length
+Variable            name
+Constant            nil
+Number              10
+Boolean             true
+String              «"Hello »#{name
+StringEscape        \n
+StringSpecial       :ok  key:
+Operator            ->
+Punctuation         #{
+PunctuationBracket  [
+Attribute           @max
+Namespace           MyApp
+~~~ outline
+Module MyApp.Greeter
+  Function greet
+  Function helper

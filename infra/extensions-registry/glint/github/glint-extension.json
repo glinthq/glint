@@ -1,0 +1,35 @@
+// glint-extension.json — the GitHub connector (spec 026)
+{
+  "id": "github",
+  "name": "GitHub",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Repositories, issues and pull requests on GitHub, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "git",
+    "issues",
+    "pull requests"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "github",
+        "remote": {
+          "url": "https://api.githubcopilot.com/mcp/"
+        },
+        "signIn": {
+          "token": {
+            "header": "Authorization",
+            "value": "Bearer {token}",
+            "label": "GitHub personal access token",
+            "create": "https://github.com/settings/personal-access-tokens/new"
+          }
+        }
+      }
+    ]
+  }
+}

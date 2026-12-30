@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<p>Hello</p>
+<?php
+namespace App;
+
+use Foo\Bar;
+
+// A comment.
+/** Doc. */
+final class User extends Model implements JsonSerializable
+{
+    const MAX = 10;
+    private string $name = "x\n";
+
+    public function __construct(string $name) { $this->name = $name; }
+
+    public static function create(array $data): static
+    {
+        if (count($data) > 0 && $data !== null) {
+            return new static($data['name']);
+        }
+        foreach ($data as $key => $value) { echo "$key"; }
+        $ok = true;
+        return self::make(1.5);
+    }
+}
+~~~ colors
+Comment             // A comment.
+DocComment          /** Doc. */
+Keyword             namespace  use  final  class  function
+Control             if  return  foreach
+Function            count
+Method              __construct  create  make
+Type                User  Model
+BuiltinType         string
+VariableBuiltin     $this
+Parameter           (string «$name»)
+Property            $name
+Constant            MAX  null
+Number              1.5
+Boolean             true
+String              "x
+StringEscape        \n
+Operator            &&
+PunctuationBracket  {
+Namespace           App
+Tag                 <«p»>Hello  <?php
+~~~ outline
+Module App
+Class User
+  Constant MAX
+  Field $name
+  Method __construct
+  Method create

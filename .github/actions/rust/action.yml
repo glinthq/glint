@@ -1,0 +1,42 @@
+# What every job that compiles Glint starts with, after its checkout (ci.yml). Releases do not use
+# it: they build without a cache.
+# infra/ci/test_workflows.py checks this file.
+name: Rust
+description: The pinned toolchain, and the dependencies that an earlier run on main has built
+
+runs:
+  using: composite
+  steps:
+    # Cargo decides whether a crate on disk changed by the times of its files, and a checkout gives
+    # every file the time of the checkout. vendor/'s files get one fixed time instead, so the
+    # vendored GPUI that the cache restores counts as built. The key below changes with vendor/, so
+    # a change there starts from a fresh cache.
+    - name: Vendored crates at a fixed time
+      shell: bash
+      run: find vendor -type f -exec touch -d '2001-01-01T00:00:00Z' {} +
+
+    # The packages of Cargo.lock from a registry or git, without the workspace's own crates, whose
+    # versions change with every release, and vendor/'s tree.
+    - name: Cache key
+      id: key
+      shell: bash
+      run: |
+        deps=$(git show HEAD:Cargo.lock | awk 'BEGIN { RS = "" } /\nsource = / { print; print "" }' | git hash-object --stdin | cut -c1-16)
+        vendor=$(git rev-parse HEAD:vendor | cut -c1-16)
+        echo "key=deps-$deps-vendor-$vendor" >> "$GITHUB_OUTPUT"
+
+    # The version is the one rust-toolchain.toml pins.
+    - name: Toolchain
+      shell: bash
+      run: rustup show active-toolchain || rustup toolchain install
+
+    # rust-cache keeps the build output of the packages outside its root. With the root crates/, that
+    # is every dependency and vendor/'s crates too; the workspace's own crates are left out. It keeps
+    # ~/.cargo/bin as well, so a tool that a job installs is there the next time. Saved from main
+    # only: a pull request restores main's cache and leaves the repository's 10 GB alone.
+    # Pinned by its commit (v2.9.3): it is the one action here that GitHub does not make.
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        workspaces: "crates -> ../target"
+        key: ${{ steps.key.outputs.key }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}

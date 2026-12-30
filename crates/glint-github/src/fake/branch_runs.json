@@ -1,0 +1,337 @@
+{
+  "total_count": 4,
+  "workflow_runs": [
+    {
+      "id": 9001,
+      "name": "CI",
+      "node_id": "WFR_kwLOAA9001",
+      "head_branch": "main",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "path": ".github/workflows/ci.yml",
+      "display_title": "Language servers: references and rename",
+      "run_number": 412,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "workflow_id": 101,
+      "check_suite_id": 30009001,
+      "check_suite_node_id": "CS_kwDO9001",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/runs/9001",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9001",
+      "pull_requests": [],
+      "created_at": "2026-11-29T10:00:00Z",
+      "updated_at": "2026-11-29T10:01:42Z",
+      "actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [],
+      "run_started_at": "2026-11-29T10:00:00Z",
+      "triggering_actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "jobs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9001/jobs",
+      "logs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9001/logs",
+      "workflow_url": "https://api.github.com/repos/glinthq/glint/actions/workflows/101",
+      "head_commit": {
+        "id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "tree_id": "9b0cc3d4e5f60718293a4b5c6d7e8f9012345678",
+        "message": "Language servers: references and rename\n\nCo-Authored-By: Claude",
+        "timestamp": "2026-11-29T10:00:00Z",
+        "author": {
+          "name": "octocat",
+          "email": "dev@example.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      },
+      "repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      },
+      "head_repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      }
+    },
+    {
+      "id": 9002,
+      "name": "Site",
+      "node_id": "WFR_kwLOAA9002",
+      "head_branch": "main",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "path": ".github/workflows/site.yml",
+      "display_title": "Language servers: references and rename",
+      "run_number": 87,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "workflow_id": 103,
+      "check_suite_id": 30009002,
+      "check_suite_node_id": "CS_kwDO9002",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/runs/9002",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9002",
+      "pull_requests": [],
+      "created_at": "2026-11-29T10:00:01Z",
+      "updated_at": "2026-11-29T10:00:39Z",
+      "actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [],
+      "run_started_at": "2026-11-29T10:00:01Z",
+      "triggering_actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "jobs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9002/jobs",
+      "logs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9002/logs",
+      "workflow_url": "https://api.github.com/repos/glinthq/glint/actions/workflows/103",
+      "head_commit": {
+        "id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        "tree_id": "9b0cc3d4e5f60718293a4b5c6d7e8f9012345678",
+        "message": "Language servers: references and rename\n\nCo-Authored-By: Claude",
+        "timestamp": "2026-11-29T10:00:01Z",
+        "author": {
+          "name": "octocat",
+          "email": "dev@example.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      },
+      "repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      },
+      "head_repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      }
+    },
+    {
+      "id": 9003,
+      "name": "CI",
+      "node_id": "WFR_kwLOAA9003",
+      "head_branch": "main",
+      "head_sha": "fbf0b89e587f7c709e6ac8a34c7693c753268af5",
+      "path": ".github/workflows/ci.yml",
+      "display_title": "Merge research on eight VS Code extensions, and specs 010-012",
+      "run_number": 411,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "workflow_id": 101,
+      "check_suite_id": 30009003,
+      "check_suite_node_id": "CS_kwDO9003",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/runs/9003",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9003",
+      "pull_requests": [],
+      "created_at": "2026-11-29T09:12:00Z",
+      "updated_at": "2026-11-29T09:15:08Z",
+      "actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [],
+      "run_started_at": "2026-11-29T09:12:00Z",
+      "triggering_actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "jobs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9003/jobs",
+      "logs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9003/logs",
+      "workflow_url": "https://api.github.com/repos/glinthq/glint/actions/workflows/101",
+      "head_commit": {
+        "id": "fbf0b89e587f7c709e6ac8a34c7693c753268af5",
+        "tree_id": "9b0cb89e587f7c709e6ac8a34c7693c753268af5",
+        "message": "Merge research on eight VS Code extensions, and specs 010-012\n\nCo-Authored-By: Claude",
+        "timestamp": "2026-11-29T09:12:00Z",
+        "author": {
+          "name": "octocat",
+          "email": "dev@example.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      },
+      "repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      },
+      "head_repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      }
+    },
+    {
+      "id": 9004,
+      "name": "CI",
+      "node_id": "WFR_kwLOAA9004",
+      "head_branch": "main",
+      "head_sha": "0df6511aa0b1c2d3e4f5061728394a5b6c7d8e9f",
+      "path": ".github/workflows/ci.yml",
+      "display_title": "Agents use the code graph",
+      "run_number": 410,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "workflow_id": 101,
+      "check_suite_id": 30009004,
+      "check_suite_node_id": "CS_kwDO9004",
+      "url": "https://api.github.com/repos/glinthq/glint/actions/runs/9004",
+      "html_url": "https://github.com/glinthq/glint/actions/runs/9004",
+      "pull_requests": [],
+      "created_at": "2026-11-28T18:40:00Z",
+      "updated_at": "2026-11-28T18:41:10Z",
+      "actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "run_attempt": 1,
+      "referenced_workflows": [],
+      "run_started_at": "2026-11-28T18:40:00Z",
+      "triggering_actor": {
+        "login": "octocat",
+        "id": 1042,
+        "node_id": "U_kgDOAAAEEg",
+        "avatar_url": "https://avatars.githubusercontent.com/u/1042?v=4",
+        "type": "User",
+        "site_admin": false
+      },
+      "jobs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9004/jobs",
+      "logs_url": "https://api.github.com/repos/glinthq/glint/actions/runs/9004/logs",
+      "workflow_url": "https://api.github.com/repos/glinthq/glint/actions/workflows/101",
+      "head_commit": {
+        "id": "0df6511aa0b1c2d3e4f5061728394a5b6c7d8e9f",
+        "tree_id": "9b0c511aa0b1c2d3e4f5061728394a5b6c7d8e9f",
+        "message": "Agents use the code graph\n\nCo-Authored-By: Claude",
+        "timestamp": "2026-11-28T18:40:00Z",
+        "author": {
+          "name": "octocat",
+          "email": "dev@example.com"
+        },
+        "committer": {
+          "name": "GitHub",
+          "email": "noreply@github.com"
+        }
+      },
+      "repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      },
+      "head_repository": {
+        "id": 880011,
+        "node_id": "R_kgDOAA1vSw",
+        "name": "glint",
+        "full_name": "glinthq/glint",
+        "private": false,
+        "owner": {
+          "login": "glinthq",
+          "id": 2001,
+          "type": "Organization"
+        },
+        "html_url": "https://github.com/glinthq/glint"
+      }
+    }
+  ]
+}

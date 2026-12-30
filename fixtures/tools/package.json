@@ -1,0 +1,13 @@
+{
+  "name": "glint-test-tools",
+  "private": true,
+  "description": "Real formatters and linters for Glint's hand-run tests, installed here and not on the machine: npm ci --ignore-scripts in this folder.",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "typescript-language-server": "6.1.0"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  // comment
+  "a": 1, /* block */
+}
+~~~ colors
+Comment             // comment  /* block */
+Property            "a"
+Number              1
+~~~ text
+{
+  "name": "demo",
+  "scripts": { "build": "tsc", "test": "vitest" },
+  "files": ["dist"],
+  "nested": { "deep": { "x": 1 } },
+  "": 0
+}
+~~~ outline
+Field name
+Module scripts
+  Field build
+  Field test
+Field files
+Module nested
+  Module deep
+    Field x

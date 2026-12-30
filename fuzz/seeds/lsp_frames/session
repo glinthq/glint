@@ -1,0 +1,14 @@
+Starting server v1.2
+Content-Length: 73
+Content-Type: application/vscode-jsonrpc; charset=utf-8
+
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"hoverProvider":true}}}Content-Length: 109
+Content-Type: application/vscode-jsonrpc; charset=utf-8
+
+{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"file:///a.rs","diagnostics":[]}}Content-Length: 84
+Content-Type: application/vscode-jsonrpc; charset=utf-8
+
+{"jsonrpc":"2.0","id":"a1","method":"workspace/configuration","params":{"items":[]}}Content-Length: 74
+Content-Type: application/vscode-jsonrpc; charset=utf-8
+
+{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no","data":[1]}}

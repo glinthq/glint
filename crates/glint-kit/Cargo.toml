@@ -1,0 +1,35 @@
+[package]
+name = "glint-kit"
+description = "shadcn/ui's components in Rust, one to one, on gpui-base: menus, command, tabs."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform, for tests and examples only: the shipped app builds without it.
+test-support = ["gpui-kit/test-support", "glint-theme/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-theme.workspace = true
+smallvec.workspace = true
+# The days of a calendar, as gpui-base has them.
+jiff.workspace = true
+
+[dev-dependencies]
+glint-kit = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+ring.workspace = true
+# The gallery sets the original's pictures beside the kit's.
+image.workspace = true
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

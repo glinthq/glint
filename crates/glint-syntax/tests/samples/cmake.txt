@@ -1,0 +1,23 @@
+# A comment.
+cmake_minimum_required(VERSION 3.20)
+project(demo LANGUAGES CXX)
+
+set(SOURCES main.cpp util.cpp)
+if(WIN32)
+  add_definitions(-DWIN)
+endif()
+
+function(add_tool name)
+  add_executable(${name} ${SOURCES})
+  target_link_libraries(${name} PRIVATE "fmt")
+endfunction()
+~~~ colors
+Comment             # A comment.
+Keyword             function
+Control             if  endif
+Function            cmake_minimum_required  set
+Variable            ${«name»}
+Constant            VERSION
+String              "fmt"
+~~~ outline
+Function add_tool

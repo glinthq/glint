@@ -1,0 +1,62 @@
+[package]
+name = "glint-base"
+description = "What every part of the Glint app stands on: settings, saved state, notifications, commands, the project."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform, for tests, examples and glint-shot only: the shipped app builds without it.
+# The crate lists itself under [dev-dependencies] with it.
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-editor/test-support", "glint-git-ui/test-support", "glint-kit/test-support", "glint-theme/test-support", "glint-tools/test-support", "glint-ui/test-support", "glint-work-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-agent.workspace = true
+glint-agent-ui.workspace = true
+glint-editor.workspace = true
+glint-extensions.workspace = true
+glint-git-ui.workspace = true
+glint-github.workspace = true
+glint-l10n.workspace = true
+glint-link.workspace = true
+glint-lint.workspace = true
+glint-platform.workspace = true
+glint-project.workspace = true
+glint-settings.workspace = true
+glint-syntax.workspace = true
+glint-tasks.workspace = true
+glint-kit.workspace = true
+glint-theme.workspace = true
+glint-tools.workspace = true
+glint-ui.workspace = true
+glint-update.workspace = true
+glint-work-ui.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+dirs.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# The Keychain keeps Glint's MCP sign-ins (src/mcp_oauth.rs): GPUI's own keychain calls, which need
+# no running app, so `--mcp-header` reads it without GPUI.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui-pre-apple = "=0.3.16"
+
+# Credential Manager keeps Glint's MCP sign-ins (src/mcp_oauth.rs). The version GPUI builds, and a
+# subset of the features it enables, so nothing extra is compiled.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+
+# The Secret Service keeps Glint's MCP sign-ins (src/mcp_oauth.rs): the client GPUI already builds,
+# with its features, so the `--mcp-header` helper reads the keychain without GPUI.
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+
+[dev-dependencies]
+glint-base = { path = ".", features = ["test-support"] }

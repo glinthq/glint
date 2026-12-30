@@ -1,0 +1,9 @@
+{
+  "name": "glint-extensions-store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "deploy": "npx --yes wrangler@4 deploy"
+  }
+}

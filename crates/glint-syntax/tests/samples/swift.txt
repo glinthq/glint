@@ -1,0 +1,45 @@
+import Foundation
+
+/// A shape.
+protocol Shape {
+    func area() -> Double
+}
+
+struct Circle: Shape {
+    let radius: Double
+    var label = "circle\n"
+
+    func area() -> Double {
+        guard radius > 0 else { return 0 }
+        for i in 0..<3 { print("r \(radius) \(i)") }
+        let ok = true
+        return Double.pi * radius * radius
+    }
+}
+// plain comment
+enum Color { case red, green }
+~~~ colors
+Comment             // plain comment
+DocComment          /// A shape.
+Keyword             import  protocol  struct  func  let
+Control             guard  return  for
+Function            print
+Method              area
+Type                Shape  Double
+Property            radius
+Number              0
+Boolean             true
+String              "circle
+StringEscape        \n
+Operator            ..<
+PunctuationBracket  {
+~~~ outline
+Interface Shape
+  Method area
+Struct Circle
+  Field radius
+  Field label
+  Method area
+Enum Color
+  EnumMember red
+  EnumMember green

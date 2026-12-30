@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Glint — стартовый экран</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.act{display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:9px;font-size:13px;color:#FAFAFA}
+.act .kbds{margin-left:auto;display:flex;gap:3px}
+.kbd{height:20px;min-width:20px;padding:0 5px;box-sizing:border-box;border-radius:5px;background:#262626;color:#A1A1A1;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.ico{width:28px;height:28px;border-radius:8px;background:#262626;color:#D4D4D4;display:flex;align-items:center;justify-content:center;flex:none}
+.rec{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:9px}
+.rec .nm{font-size:13px;color:#FAFAFA}
+.rec .pt{font-size:11.5px;color:#737373}
+.grp{font-size:11.5px;color:#737373;padding:0 12px 8px}
+a{color:#00BC7D}a:hover{color:#5EE9B5}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#0A0A0A;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;font-family:'JetBrains Mono',Menlo,monospace;color:#FAFAFA;border:1px solid #262626">
+  <div style="height:38px;flex:none;display:flex;align-items:center;padding:0 14px;gap:8px">
+    <span style="width:12px;height:12px;border-radius:50%;background:#FF5F57;display:block"></span>
+    <span style="width:12px;height:12px;border-radius:50%;background:#FEBC2E;display:block"></span>
+    <span style="width:12px;height:12px;border-radius:50%;background:#28C840;display:block"></span>
+  </div>
+  <div style="flex:1;margin:0 8px 8px;background:#171717;border:1px solid rgba(255,255,255,0.10);border-radius:14px;display:flex;align-items:center;justify-content:center">
+    <div style="width:880px;display:flex;gap:56px">
+      <div style="flex:1;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;gap:14px;padding:0 12px 6px">
+          <span style="width:40px;height:40px;border-radius:11px;background:#00BC7D;color:#002C22;display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg></span>
+          <div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:24px;font-weight:600">glint</span><span style="font-size:12px;color:#737373">v0.1.0 · быстрая IDE на Rust</span></div>
+        </div>
+        <div style="height:26px"></div>
+        <div class="act" style="background:#262626"><span class="ico" style="background:#0A0A0A"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 002-2V8a2 2 0 00-2-2h-7.9a2 2 0 01-1.69-.9L9.6 3.9A2 2 0 007.93 3H4a2 2 0 00-2 2v13a2 2 0 002 2z"></path></svg></span>Открыть папку…<span class="kbds"><span class="kbd">⌘</span><span class="kbd">O</span></span></div>
+        <div class="act"><span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="18" cy="18" r="3"></circle><circle cx="6" cy="6" r="3"></circle><path d="M6 21V9a9 9 0 009 9"></path></svg></span>Клонировать репозиторий…<span class="kbds"><span class="kbd">⇧</span><span class="kbd">⌘</span><span class="kbd">G</span></span></div>
+        <div class="act"><span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V7z"></path><path d="M14 2v4a2 2 0 002 2h4M12 12v6M9 15h6"></path></svg></span>Новый файл<span class="kbds"><span class="kbd">⌘</span><span class="kbd">N</span></span></div>
+        <div class="act"><span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg></span>Настройки (settings.json)<span class="kbds"><span class="kbd">⌘</span><span class="kbd">,</span></span></div>
+        <div style="margin:26px 12px 0;font-size:12px;color:#737373;line-height:19px">Всё остальное — через <span class="kbd">⌘</span> <span class="kbd">K</span><br>Перетащите папку в окно, чтобы открыть её.</div>
+      </div>
+      <div style="width:400px;display:flex;flex-direction:column">
+        <div class="grp" style="padding-top:12px">Недавние проекты</div>
+        <div class="rec" style="background:#262626"><span class="ico" style="background:rgba(0,188,125,0.14);color:#00BC7D;font-size:12px;font-weight:600">ID</span><div style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="nm">ide</span><span class="pt">~/Projects/ide · ⎇ main</span></div><span style="margin-left:auto;font-size:11px;color:#737373">сейчас</span></div>
+        <div class="rec"><span class="ico" style="font-size:12px;font-weight:600;color:#C4B5FD;background:rgba(196,181,253,0.12)">MV</span><div style="display:flex;flex-direction:column;gap:2px"><span class="nm">map-viewer</span><span class="pt">~/Projects/map-viewer · ⎇ main</span></div><span style="margin-left:auto;font-size:11px;color:#737373">вчера</span></div>
+        <div class="rec"><span class="ico" style="font-size:12px;font-weight:600;color:#7DD3FC;background:rgba(125,211,252,0.12)">PS</span><div style="display:flex;flex-direction:column;gap:2px"><span class="nm">photo-studio</span><span class="pt">~/Projects/photo-studio · ⎇ dev</span></div><span style="margin-left:auto;font-size:11px;color:#737373">2 дня</span></div>
+        <div class="rec"><span class="ico" style="font-size:12px;font-weight:600;color:#FDBA74;background:rgba(253,186,116,0.12)">GM</span><div style="display:flex;flex-direction:column;gap:2px"><span class="nm">mail-gateway</span><span class="pt">~/Projects/mail-gateway · ⎇ main</span></div><span style="margin-left:auto;font-size:11px;color:#737373">3 дня</span></div>
+        <div style="padding:10px 12px;font-size:12px;color:#A1A1A1">Показать все · <span class="kbd">⌃</span> <span class="kbd">R</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

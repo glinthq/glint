@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ACP agents · what is missing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.st{--win:#0A0A0A;--isl:#171717;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.15);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--acc:#00BC7D;--accsoft:rgba(0,188,125,.06);--accbd:rgba(0,188,125,.40);--fill:#006045;--onfill:#ECFDF5;--sel:#262626;--hov:rgba(255,255,255,.06);--err:#FF6467;--errbd:rgba(255,100,103,.40);--errsoft:rgba(255,100,103,.06);--well:#0F0F0F;--clay:#D97757;box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;border-radius:12px;padding:18px 8px 8px;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));grid-template-rows:repeat(3, minmax(0, 1fr));gap:14px 8px}
+.st.light{--win:#F5F5F5;--isl:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--acc:#009966;--accsoft:rgba(0,153,102,.05);--accbd:rgba(0,153,102,.40);--fill:#007A55;--onfill:#ECFDF5;--sel:#F0F0F0;--hov:rgba(0,0,0,.04);--err:#DC2626;--errbd:rgba(220,38,38,.35);--errsoft:rgba(220,38,38,.04);--well:#F7F7F7;--clay:#D97757}
+.st *{box-sizing:border-box}
+.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.cell{display:flex;flex-direction:column;gap:8px;min-height:0}
+.cap{font-size:12px;color:var(--mut);font-weight:600;padding:0 6px}
+.isl{flex:1;min-height:0;background:var(--isl);border:1px solid var(--bd);border-radius:14px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;overflow:hidden;padding-top:10px}
+.ic{border:1px solid var(--accbd);border-radius:12px;background:var(--accsoft);padding:12px 14px;display:flex;flex-direction:column;gap:9px;margin:0 10px}
+.ic.bad{border-color:var(--errbd);background:var(--errsoft)}
+.ih{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.ih .i{color:var(--acc)}
+.bad .ih .i{color:var(--err)}
+.ip{font-size:12px;color:var(--mut);line-height:1.6;margin:0}
+.ip.err{color:var(--err)}
+.ip code{font-family:inherit;color:var(--fg2)}
+.cmd{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:8px;background:var(--well);padding:7px 10px;font-size:12px;color:var(--fg);white-space:nowrap;overflow:hidden}
+.cmd span{flex:1;overflow:hidden;text-overflow:ellipsis}
+.cmd .p{flex:none;color:var(--mut)}
+.cmd .i{color:var(--mut)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.b{height:28px;border-radius:7px;font:inherit;font-size:12px;font-weight:500;padding:0 10px;display:flex;align-items:center;gap:6px;border:1px solid var(--bd2);background:transparent;color:var(--fg)}
+.b.pri{background:var(--fill);border-color:var(--fill);color:var(--onfill)}
+.b.ghost{border-color:transparent}
+.bar{height:6px;border-radius:3px;background:var(--sel);overflow:hidden}
+.bar span{display:block;height:100%;background:var(--acc)}
+.prog{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)}
+.comp{flex:none;margin:0 10px 10px;border:1px solid var(--bd2);border-radius:12px;background:var(--isl);padding:10px 10px 6px 12px;display:flex;flex-direction:column;gap:10px}
+.ph{font-size:12.5px;color:var(--mut)}
+.cbar{display:flex;align-items:center;gap:2px;font-size:12px}
+.mm{border:0;background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;white-space:nowrap}
+.mm .i{width:11px;height:11px;color:var(--mut)}
+.plus{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--mut);border:0;background:transparent;padding:0}
+.send{width:24px;height:24px;border-radius:50%;background:var(--sel);color:var(--mut);display:flex;align-items:center;justify-content:center;border:0;padding:0;margin-left:auto}
+.bars{display:flex;flex-direction:column;justify-content:center;gap:4px;flex:1;padding:4px 12px 12px}
+.bars .cbar{border:1px solid var(--bd);border-radius:10px;padding:6px 8px}
+.bars .who{font-size:11px;color:var(--mut);width:96px;flex:none}
+</style>
+</helmet>
+<div class="st {{theme}}" style="width: 1440px; height: 1000px">
+
+<div class="cell">
+<div class="cap">npx · Node.js is not installed</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Install Node.js</div>
+<p class="ip">GitHub Copilot runs through npx, which comes with Node.js. Node.js is not installed on this Mac.</p>
+<div class="btns"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>Install Guide</button><button class="b ghost">Check Again</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">uvx · uv is not installed</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Install uv</div>
+<p class="ip">fast-agent runs through uvx, which comes with uv. uv is not installed on this Mac.</p>
+<div class="cmd"><span class="p">$</span><span>curl -LsSf https://astral.sh/uv/install.sh | sh</span><svg class="i" viewBox="0 0 24 24" aria-label="Copy" role="img"><rect x="8" y="8" width="14" height="14" rx="2"></rect><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"></path></svg></div>
+<div class="btns"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>Install Guide</button><button class="b">Run in Terminal</button><button class="b ghost">Check Again</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">fast-agent</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">command · the program is not there</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Install Poolside</div>
+<p class="ip">"pool" (glint.agent.servers.poolside.command) was not found.</p>
+<div class="btns"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>Website</button><button class="b ghost">Check Again</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Poolside</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a build · not downloaded yet (picking it downloads nothing)</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Download OpenCode</div>
+<p class="ip">OpenCode needs a download: opencode-darwin-arm64.zip, 52 MB, from github.com.</p>
+<div class="btns"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Download</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">OpenCode</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a build · downloading (a sent message waits for it)</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 10l5 5 5-5M5 21h14"></path></svg>Downloading OpenCode 2.4.2</div>
+<div class="bar"><span style="width: 23%"></span></div>
+<div class="prog"><span>12 of 52 MB</span><span>github.com</span></div>
+<div class="btns"><button class="b">Stop</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">OpenCode</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a build · the download failed (nothing is kept)</div>
+<div class="isl">
+<div class="ic bad">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>Download OpenCode</div>
+<p class="ip err">The download of OpenCode does not match the checksum the registry lists.</p>
+<div class="btns"><button class="b pri">Try Again</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">OpenCode</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a build · none for this system (Windows on Arm)</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>Junie has no build for Windows on Arm</div>
+<p class="ip">The ACP registry lists no build of Junie for this PC.</p>
+<div class="btns"><button class="b pri"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>Website</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Junie</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">the registry · cannot be read, or off</div>
+<div class="isl">
+<div class="ic bad">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>The ACP registry</div>
+<p class="ip err">Glint could not read the ACP registry: the connection timed out after 30 s.</p>
+<div class="btns"><button class="b pri">Try Again</button></div>
+</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>The ACP registry</div>
+<p class="ip">The ACP registry is off (<code>glint.agent.registry</code>).</p>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Gemini CLI</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">under the field · every agent's name in the text colour (question 8)</div>
+<div class="isl" style="justify-content: center">
+<div class="bars">
+<div class="cbar"><span class="who">its own mark</span><button class="mm">Claude</button><button class="mm">Ask permissions<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Opus 5.5<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+<div class="cbar"><span class="who">its own mark</span><button class="mm">Codex</button><button class="mm">Auto<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+<div class="cbar"><span class="who">its own mark</span><button class="mm">Cursor</button><button class="mm">Agent<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+<div class="cbar"><span class="who">registry icon</span><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+<div class="cbar"><span class="who">monogram</span><button class="mm">My Agent</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></div>
+</div>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

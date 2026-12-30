@@ -1,0 +1,54 @@
+package com.example.app
+
+import kotlin.math.max
+
+/** A point. */
+@JvmInline
+data class Point(val x: Int, var name: String) : Base() {
+    override fun area(scale: Double = 1.0): Double {
+        if (x > 0 && name != null) {
+            return x * scale
+        }
+        for (i in 0..3) println("value ${name.length}\n")
+        val list = listOf(1, 2).map { it + 1 }
+        when (x) {
+            1 -> throw IllegalStateException("bad")
+            else -> {}
+        }
+        val ok = true
+        return this.x.toDouble()
+    }
+}
+// plain comment
+enum class Color { RED, GREEN }
+const val MAX_SIZE = 10
+~~~ colors
+Comment             // plain comment
+DocComment          /** A point. */
+Keyword             package  data  class  override  fun
+Control             if  return  when  throw
+Function            println
+Method              area  map
+Type                Point
+BuiltinType         Int
+Constructor         Base  IllegalStateException
+VariableBuiltin     it  this
+Parameter           val «x»: Int  scale
+Property            length
+Constant            null  RED  MAX_SIZE
+Number              1.0
+Boolean             true
+String              «"value »${name
+StringEscape        \n
+Operator            &&  ->
+Punctuation         ${
+PunctuationBracket  {
+Attribute           @JvmInline
+Namespace           com
+~~~ outline
+Class Point
+  Method area
+Class Color
+  EnumMember RED
+  EnumMember GREEN
+Constant MAX_SIZE

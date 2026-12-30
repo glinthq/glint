@@ -1,0 +1,28 @@
+# A comment.
+<# Block
+   comment #>
+param([string]$Name = "world")
+
+function Get-Greeting {
+    param([int]$Count = 1)
+    if ($Count -gt 0) {
+        return "Hello $Name"
+    }
+    foreach ($i in 1..3) { Write-Host $i }
+    $ok = $true
+}
+
+Get-Greeting -Count 2 | Out-Null
+~~~ colors
+Comment             # A comment.  <# Block
+Keyword             param  function
+Control             if  return  foreach
+Function            Get-Greeting  Write-Host
+Type                string
+Variable            $Name
+Number              1
+String              "world"
+Operator            -gt
+PunctuationBracket  {
+~~~ outline
+Function Get-Greeting

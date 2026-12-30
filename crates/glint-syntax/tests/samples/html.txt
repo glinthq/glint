@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <style>body { color: red; }</style>
+  <script>const x = 1; function f() { return x; }</script>
+</head>
+<body class="main">&amp; text <!-- comment --></body>
+</html>
+~~~ colors
+Comment             <!-- comment -->
+Keyword             <!DOCTYPE html  const  function
+Control             return
+Function            function «f»
+Property            color
+Constant            red
+String              "en"
+StringEscape        &amp;
+PunctuationBracket  «<»html
+Attribute           lang
+Tag                 «html» lang
+~~~ outline

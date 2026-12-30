@@ -1,0 +1,22 @@
+[package]
+name = "glint-l10n"
+description = "Glint's interface in more than one language: the locale as a value, plural forms, the marking macros and the Russian tables. No UI."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The system's preferred languages (macOS, Windows, Linux). Already in the build
+# through gpui-base; pinned as the workspace pins everything.
+sys-locale = "=0.3.2"
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

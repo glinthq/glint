@@ -1,0 +1,44 @@
+# comment
+[package]
+name = "glint"
+edition = 2024
+debug = true
+date = 1979-05-27
+
+[dependencies.serde]
+features = ["derive"]
+
+[[bin]]
+path = 'src/main.rs'
+~~~ colors
+Comment             # comment
+Type                package  dependencies  serde  bin
+Property            name
+Number              2024
+Boolean             true
+String              "glint"  'src/main.rs'
+StringSpecial       1979-05-27
+Operator            =
+PunctuationBracket  [[
+~~~ text
+title = "x"
+
+[package]
+name = "x"
+meta = { a = 1 }
+
+[dependencies.serde]
+version = "1"
+
+[[bin]]
+name = "y"
+~~~ outline
+Field title
+Module package
+  Field name
+  Module meta
+    Field a
+Module dependencies.serde
+  Field version
+Module bin
+  Field name

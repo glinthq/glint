@@ -1,0 +1,28 @@
+/* comment */
+@media (max-width: 600px) {
+  .card > a:hover, #id::before {
+    color: #fff;
+    --accent: red;
+    margin: 10px auto !important;
+    background: url("x.png");
+  }
+}
+~~~ colors
+Comment             /* comment */
+Keyword             @media  !important
+Function            url
+Variable            --accent
+Property            max-width  card  color
+Constant            auto
+Number              600px
+String              "x.png"
+StringSpecial       fff
+PunctuationBracket  {
+Attribute           :hover  ::before
+Tag                 > «a»:hover
+~~~ text
+a:hover, .b { color: red }
+@keyframes spin { from { top: 0 } }
+~~~ outline
+Class a:hover, .b
+Module spin

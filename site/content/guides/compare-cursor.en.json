@@ -1,0 +1,110 @@
+{
+  "title": "Cursor alternative: Glint and Grok Build compared",
+  "description": "Cursor became Grok Build in November 2026. What changes if you move to Glint, what it takes over from your Cursor setup, and who should stay.",
+  "link": "vs Cursor",
+  "h1": "Glint and Cursor, now Grok Build",
+  "lede": "Cursor’s desktop app became Grok Build on 30 November 2026. Glint is an editor for people who work with Claude Code or Codex: it runs the agents you already have, under your own sign-in, and takes over your Cursor settings, keys and MCP servers. It has no debugger and does not run VS Code extensions. If you need either, stay where you are.",
+  "checked": "Checked on 22 December 2026, on Glint 0.9.6 and Grok Build’s own site and documentation",
+  "shot": {
+    "name": "review",
+    "alt": "An agent’s changes in Glint: the lines it changed, with comments written on them to send back",
+    "caption": "An agent’s changes in Glint. Comments on the lines go back to the agent."
+  },
+  "sections": [
+    {
+      "h2": "Side by side",
+      "parts": [
+        {
+          "table": {
+            "head": ["", "Glint", "Grok Build"],
+            "rows": [
+              ["What it is", "A code editor written from scratch, with agents in it", "An editor built on VS Code, and a second window for agents"],
+              ["Whose agent", "Claude Code, Codex, and others from the ACP registry, such as GitHub Copilot and OpenCode", "Its own"],
+              ["Whose models", "Those of the agent and plan you have", "xAI, Anthropic, OpenAI, Google and others, through its plans or your API keys"],
+              ["Systems", "macOS 11, Windows 10 x64, Linux x86-64 with glibc 2.35, or later", "macOS, Windows and Linux, x64 and ARM64"],
+              ["VS Code extensions", "Themes, icon themes and snippets", "Yes"],
+              ["Debugger", "No", "Yes, as in VS Code"],
+              ["Language servers", "Yes", "Yes"],
+              ["Agents in Git worktrees", "Yes", "Yes"],
+              ["Agents in the cloud", "No", "Yes"],
+              ["Folders over SSH", "No. A task from the board can run on another machine; so far only automated tests have checked that", "Yes"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "h2": "Stay with Grok Build if",
+      "parts": [
+        {
+          "ul": [
+            "you depend on extensions or a debugger. Glint has no answer to either today.",
+            "you want one plan with models from several makers, and to switch between them.",
+            "you send work to cloud agents, or open folders over SSH.",
+            "you like the way it completes code as you type. Glint completes from language servers only, not from a model."
+          ]
+        }
+      ]
+    },
+    {
+      "h2": "Try Glint if",
+      "parts": [
+        {
+          "ul": [
+            "you pay for Claude or ChatGPT already and use Claude Code or Codex in the terminal beside the editor.",
+            "you want your editor and your agents to come from different makers, so that changing one leaves the other alone.",
+            "you want a board where one agent plans, one builds and one reviews, and nothing is merged without you."
+          ]
+        }
+      ]
+    },
+    {
+      "h2": "What comes over from Cursor",
+      "parts": [
+        { "p": "Glint finds Cursor on your computer and offers to import from it. It lists every setting first, and you decide. MCP servers have a command of their own, <b>MCP: Import Servers</b>." },
+        {
+          "table": {
+            "head": ["", "Comes over", "Stays behind"],
+            "rows": [
+              ["Settings", "Those Glint has too, per language as well", "Terminal profiles, minimap, where the panels stand"],
+              ["Keys", "Those whose command Glint has. It shows the ones that clash", "Keys of extensions, Vim settings"],
+              ["Theme", "The nearest of Glint’s own. A color theme you installed in Cursor can be picked by hand", "Changes you made to its colors"],
+              ["MCP servers", "Those in <code>~/.cursor/mcp.json</code>, picked one by one", ""],
+              ["AI settings", "", "All of them: they belong to Cursor’s agent"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "h2": "What to know before you switch",
+      "parts": [
+        {
+          "ul": [
+            "The installers are not signed by Apple or Microsoft yet, so the first launch shows a warning. <a href=\"/install/\">The install page</a> says what to press.",
+            "Glint can start Cursor’s agent too. Since the change to Grok Build we have tested it only up to the sign-in, so do not count on it.",
+            "Both programs can stay installed. Glint reads Cursor’s settings and does not change them."
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": {
+    "h2": "Questions",
+    "items": [
+      { "q": "Is Cursor gone?", "a": "The name is. The announcement says the editor, your agent sessions and models from other makers work as before, now under the name Grok Build." },
+      { "q": "Can I still use OpenAI’s models there?", "a": "Yes. OpenAI had planned to withdraw them, and on 2 December 2026 the two companies agreed to keep them." },
+      { "q": "Does Glint come with models?", "a": "No. The agent brings them. You need Claude Code, Codex or another agent, with a plan or an API key of its maker." },
+      { "q": "Is Glint connected with Cursor or xAI?", "a": "No. Glint is a separate program, and neither has a part in it." }
+    ]
+  },
+  "sources": {
+    "h2": "Where the facts come from",
+    "links": [
+      { "text": "Cursor is now Grok Build, the announcement", "href": "https://grok.com/news/cursor-is-now-grok-build" },
+      { "text": "Grok Build, the product page", "href": "https://grok.com/product/build" },
+      { "text": "The editor and the window for agents, Grok Build’s documentation", "href": "https://docs.grok.com/build/agents-window/agent/agents-window" },
+      { "text": "OpenAI’s models return to Grok Build, The New Stack", "href": "https://thenewstack.io/openai-spacex-grok-build/" }
+    ]
+  }
+}

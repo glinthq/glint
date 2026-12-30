@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# The code graph (graphify) for agents. One graph per repository, in the main checkout's graphify-out/:
+# worktrees ask it too, so parallel sessions do not each build their own (each build takes ~11 cores for ~40 s).
+#
+#   .claude/graph query "<question>" [--budget N] [--depth N]   what is related to the question
+#   .claude/graph path "A" "B"                                    how two symbols or files connect
+#   .claude/graph explain "X"                                     a node and its neighbors
+#   .claude/graph status                                          age of the graph against the last commit
+#   .claude/graph refresh                                         rebuild in the background if older than HEAD
+#
+# The graph is a hint: it lags behind uncommitted work and the branch of a worktree. Check what it says in the code.
+set -uo pipefail
+
+GRAPHIFY="$HOME/.local/bin/graphify"
+common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "graph: not in a git repository" >&2; exit 2; }
+main="$(dirname "$common")"
+out="$main/graphify-out"
+graph="$out/graph.json"
+lock="$out/.updating"
+stamp="$out/.built-at"   # the commit the last rebuild started from
+
+if [[ ! -x "$GRAPHIFY" ]]; then
+  echo "graph: graphify is not installed (the owner runs: uv tool install 'graphifyy==0.9.102'). Use Grep and Read." >&2
+  exit 2
+fi
+
+head_sha() { git -C "$main" rev-parse HEAD 2>/dev/null; }
+# graphify leaves graph.json untouched when no code changed, so freshness is the commit recorded at the last rebuild.
+fresh() { [[ -f "$graph" && -f "$stamp" && "$(cat "$stamp")" == "$(head_sha)" ]]; }
+
+status_line() {
+  if [[ -d "$lock" ]]; then echo "graph: being rebuilt now; answers may lag behind recent commits."
+  elif [[ ! -f "$graph" ]]; then echo "graph: none yet."
+  elif ! fresh; then echo "graph: older than the last commit; answers may lag."
+  else echo "graph: up to date with the last commit."; fi
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  query | path | explain)
+    [[ -f "$graph" ]] || { echo "graph: no graph yet in $out — use Grep and Read." >&2; exit 2; }
+    status_line >&2
+    exec "$GRAPHIFY" "$cmd" "$@" --graph "$graph"
+    ;;
+  status) status_line ;;
+  refresh)
+    # A lock older than 10 minutes is left over from a killed run.
+    [[ -d "$lock" ]] && [[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]] && rmdir "$lock" 2>/dev/null
+    fresh && exit 0
+    mkdir -p "$out" && mkdir "$lock" 2>/dev/null || exit 0   # another session is rebuilding
+    # Code only, no LLM; keys are dropped so nothing is sent to an outside API.
+    sha="$(head_sha)"
+    (cd "$main" && nohup env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u ANTHROPIC_API_KEY -u OPENAI_API_KEY \
+      nice -n 10 "$GRAPHIFY" update . >"$out/.update.log" 2>&1 && echo "$sha" >"$stamp"; rmdir "$lock" 2>/dev/null) >/dev/null 2>&1 &
+    disown 2>/dev/null || true
+    echo "graph: rebuilding in the background (code only, ~1 min); answers may lag until then."
+    ;;
+  *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 64 ;;
+esac

@@ -1,0 +1,353 @@
+#!/bin/bash
+# glint-site-deploy: the only way site/deploy.sh changes tryglint.dev on the server
+# (infra/site-server/README.md). It is installed as /usr/local/bin/glint-site-deploy, root's, and
+# the CI key of glint-deploy runs it as its forced command:
+#
+#   restrict,command="/usr/local/bin/glint-site-deploy" ssh-ed25519 … glint-site-ci
+#
+# The request comes from SSH_ORIGINAL_COMMAND under that key, else from the arguments (the
+# owner's own key is a normal login: `ssh glint-deploy@server glint-site-deploy status`).
+#
+#   glint-site-deploy status                               root, live, releases, started, lock
+#   glint-site-deploy begin <holder>                       take the lock
+#   glint-site-deploy rsync <holder> --server … <id>.part/ rsync's server side, through rrsync
+#   glint-site-deploy seal <holder> <id>                   the finished upload becomes releases/<id>
+#   glint-site-deploy switch <holder> <id> <commit|->      point current at releases/<id>
+#   glint-site-deploy start <holder>                       start the live release, with its Node
+#   glint-site-deploy prune <holder>                       keep the three newest and the live one
+#   glint-site-deploy end <holder>                         give the lock back
+#
+# An upload goes to releases/<id>.part/ and becomes a release only when sealed, so an upload cut
+# off part-way is never listed, switched to or kept.
+#
+# Anything else exits 2 and changes nothing. A change needs the lock (exit 4 without it).
+#
+# The options before the request (--root, --log, --bin) exist for infra/site-server/test_server.py
+# and site/test_deploy.py. They are read from the arguments only, which a forced command does not
+# have, and never from SSH_ORIGINAL_COMMAND.
+#
+# Bash 3.2 is enough: the tests run this on macOS too.
+set -euo pipefail
+
+ROOT=/opt/glint-site-app
+LOG=/var/log/glint-site-deploy.log
+START=/usr/local/sbin/glint-site-start
+KEEP=3
+STALE=1800
+# A fixed PATH: the commands below are the system's, whatever the login's environment holds.
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root) ROOT=$2; shift 2 ;;
+    --log) LOG=$2; shift 2 ;;
+    --bin) PATH="$2:$PATH"; shift 2 ;;
+    *) break ;;
+  esac
+done
+export PATH
+
+ID_RE='^[0-9a-f]{12}$'
+COMMIT_RE='^[0-9a-f]{40}$'
+HOLDER_RE='^[A-Za-z0-9._:@-]{1,64}$'
+NODE_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
+# What a request may hold at all: no quotes, no shell syntax, no new lines.
+REQUEST_RE='^[A-Za-z0-9._:@/=,+ -]*$'
+
+request=''
+code=2
+log_request() {
+  code=$?
+  # The log is the owner's record of what the deploy did. A log that cannot be written must not
+  # fail a deploy.
+  printf '%s %s exit %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${request:-(none)}" "$code" >>"$LOG" 2>/dev/null || true
+}
+trap log_request EXIT
+
+usage() {
+  cat >&2 <<'EOF'
+glint-site-deploy: expected one of
+  glint-site-deploy status
+  glint-site-deploy begin <holder>
+  glint-site-deploy rsync <holder> --server … <build id>.part/
+  glint-site-deploy seal <holder> <build id>
+  glint-site-deploy switch <holder> <build id> <commit|->
+  glint-site-deploy start <holder>
+  glint-site-deploy prune <holder>
+  glint-site-deploy end <holder>
+(infra/site-server/README.md in the Glint repository)
+EOF
+  exit 2
+}
+
+iso() {
+  # GNU date on the server, BSD date where the tests run.
+  date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ
+}
+
+# The request, as words.
+words=()
+if [ -n "${SSH_ORIGINAL_COMMAND+set}" ]; then
+  request=$SSH_ORIGINAL_COMMAND
+  [[ $request =~ $REQUEST_RE ]] || usage
+  read -r -a words <<<"$request"
+  [ "${words[0]:-}" = glint-site-deploy ] || usage
+  words=("${words[@]:1}")
+else
+  request="glint-site-deploy $*"
+  for word in "$@"; do
+    [[ $word =~ $REQUEST_RE ]] && [[ $word != *' '* ]] || usage
+  done
+  words=("$@")
+fi
+[ ${#words[@]} -gt 0 ] || usage
+verb=${words[0]}
+args=("${words[@]:1}")
+nargs=${#args[@]}
+
+holder_arg() {
+  [ "$nargs" -ge 1 ] && [[ ${args[0]} =~ $HOLDER_RE ]] || usage
+  holder=${args[0]}
+}
+
+case "$verb" in
+  status) [ "$nargs" -eq 0 ] || usage ;;
+  begin | start | prune | end) [ "$nargs" -eq 1 ] || usage; holder_arg ;;
+  switch)
+    [ "$nargs" -eq 3 ] || usage
+    holder_arg
+    [[ ${args[1]} =~ $ID_RE ]] || usage
+    [[ ${args[2]} =~ $COMMIT_RE ]] || [ "${args[2]}" = - ] || usage
+    ;;
+  rsync)
+    [ "$nargs" -ge 3 ] || usage
+    holder_arg
+    [ "${args[1]}" = --server ] || usage
+    for word in "${args[@]:1}"; do
+      # rsync's server side only receives here: a download (--sender) has nothing to do with a deploy.
+      [ "$word" != --sender ] || usage
+    done
+    dest=${args[nargs - 1]}
+    dest=${dest%/}
+    [[ ${dest%.part} =~ $ID_RE ]] && [ "$dest" = "${dest%.part}.part" ] || usage
+    ;;
+  seal)
+    [ "$nargs" -eq 2 ] || usage
+    holder_arg
+    [[ ${args[1]} =~ $ID_RE ]] || usage
+    ;;
+  *) usage ;;
+esac
+
+# ---------------------------------------------------------------------------- the state
+
+LOCK=$ROOT/.lock
+RELEASES=$ROOT/releases
+COMMITS=$ROOT/commits
+# The release whose start last succeeded. `current` names the release that should run; the two
+# differ when a start failed, and then the release in `current` is not live in fact.
+STARTED=$ROOT/started
+
+# The releases, newest first: by when rsync last wrote into each folder. The commit records live
+# in commits/, so switching back to a release does not make it look new.
+releases() {
+  [ -d "$RELEASES" ] || return 0
+  local name
+  for name in $(ls -1t "$RELEASES"); do
+    [[ $name =~ $ID_RE ]] && [ -d "$RELEASES/$name" ] && [ ! -L "$RELEASES/$name" ] && printf '%s\n' "$name"
+  done
+  return 0
+}
+
+live() {
+  local target
+  target=$(readlink "$ROOT/current" 2>/dev/null || true)
+  target=${target#releases/}
+  if [[ $target =~ $ID_RE ]]; then printf '%s' "$target"; else printf -- '-'; fi
+}
+
+commit_of() {
+  local value=''
+  [ -f "$COMMITS/$1" ] && value=$(head -n 1 "$COMMITS/$1")
+  if [[ $value =~ $COMMIT_RE ]]; then printf '%s' "$value"; else printf -- '-'; fi
+}
+
+node_of() {
+  local value=''
+  [ -f "$RELEASES/$1/.node-version" ] && [ ! -L "$RELEASES/$1/.node-version" ] && value=$(head -n 1 "$RELEASES/$1/.node-version")
+  if [[ $value =~ $NODE_RE ]]; then printf '%s' "$value"; else printf -- '-'; fi
+}
+
+lock_holder() { [ -f "$LOCK" ] && awk 'NR == 1 { print $1 }' "$LOCK" || true; }
+lock_since() { [ -f "$LOCK" ] && awk 'NR == 1 { print $2 }' "$LOCK" || true; }
+
+need_lock() {
+  local held
+  held=$(lock_holder)
+  if [ "$held" != "$holder" ]; then
+    if [ -n "$held" ]; then
+      echo "glint-site-deploy: the lock is $held's, since $(iso "$(lock_since)"), not $holder's" >&2
+    else
+      echo "glint-site-deploy: $holder has not taken the lock (glint-site-deploy begin $holder)" >&2
+    fi
+    exit 4
+  fi
+}
+
+# Replaces a link in one step: rename(2) does not follow the link it replaces. GNU mv has -T for
+# this, BSD mv has not; perl is on every Ubuntu (perl-base is essential) and on macOS.
+replace() { perl -e 'rename($ARGV[0], $ARGV[1]) or die "rename: $!\n"' "$1" "$2"; }
+
+# ---------------------------------------------------------------------------- the requests
+
+case "$verb" in
+  status)
+    printf 'root %s\n' "$ROOT"
+    id=$(live)
+    if [ "$id" = - ]; then printf 'live - -\n'; else printf 'live %s %s\n' "$id" "$(commit_of "$id")"; fi
+    for id in $(releases); do
+      printf 'release %s %s %s\n' "$id" "$(commit_of "$id")" "$(node_of "$id")"
+    done
+    started=''
+    [ -f "$STARTED" ] && started=$(head -n 1 "$STARTED")
+    if [[ $started =~ $ID_RE ]]; then printf 'started %s\n' "$started"; else printf 'started -\n'; fi
+    held=$(lock_holder)
+    if [ -n "$held" ]; then printf 'lock %s %s\n' "$held" "$(lock_since)"; else printf 'lock none\n'; fi
+    ;;
+
+  begin)
+    now=$(date +%s)
+    held=$(lock_holder)
+    if [ -n "$held" ] && [ "$held" != "$holder" ]; then
+      since=$(lock_since)
+      [[ $since =~ ^[0-9]+$ ]] || since=0
+      if [ $((now - since)) -lt "$STALE" ]; then
+        echo "glint-site-deploy: another deploy holds the lock: $held, since $(iso "$since"). It goes stale at $(iso $((since + STALE)))." >&2
+        exit 4
+      fi
+      printf '%s took over the stale lock of %s (since %s)\n' "$holder" "$held" "$(iso "$since")" >>"$LOG" 2>/dev/null || true
+      echo "glint-site-deploy: took over the stale lock of $held (since $(iso "$since"))" >&2
+      rm -f "$LOCK"
+    elif [ "$held" = "$holder" ]; then
+      rm -f "$LOCK"
+    elif [ -e "$LOCK" ]; then
+      # A begin cut off between making the file and writing it (a full disk, a kill) leaves it
+      # with no holder. Nobody holds such a lock, so it must not stop every deploy after it. A
+      # begin that is still writing and loses it here finds out at its next request: every
+      # change needs the lock, and need_lock refuses it then.
+      printf '%s took over a lock with no holder\n' "$holder" >>"$LOG" 2>/dev/null || true
+      echo "glint-site-deploy: took over a lock with no holder" >&2
+      rm -f "$LOCK"
+    fi
+    # noclobber: the lock is made with O_EXCL, so of two deploys that begin at once one loses.
+    if ! (set -o noclobber; printf '%s %s\n' "$holder" "$now" >"$LOCK") 2>/dev/null; then
+      echo "glint-site-deploy: another deploy took the lock first: $(lock_holder)" >&2
+      exit 4
+    fi
+    ;;
+
+  end)
+    if [ "$(lock_holder)" = "$holder" ]; then rm -f "$LOCK"; fi
+    ;;
+
+  rsync)
+    need_lock
+    mkdir -p "$RELEASES"
+    # rrsync confines rsync to releases/ and to receiving (-wo). It reads the request from
+    # SSH_ORIGINAL_COMMAND.
+    SSH_ORIGINAL_COMMAND="rsync ${args[*]:1}"
+    export SSH_ORIGINAL_COMMAND
+    # exec replaces this shell, so its exit code is rrsync's: the log says so instead.
+    trap - EXIT
+    printf '%s %s exit (handed to rrsync)\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$request" >>"$LOG" 2>/dev/null || true
+    exec rrsync -wo "$RELEASES"
+    ;;
+
+  seal)
+    need_lock
+    id=${args[1]}
+    part=$RELEASES/$id.part
+    if [ ! -d "$part" ] || [ -L "$part" ]; then
+      echo "glint-site-deploy: nothing was uploaded for $id ($id.part)" >&2
+      exit 1
+    fi
+    if [ -d "$RELEASES/$id" ] && [ ! -L "$RELEASES/$id" ]; then
+      # The same build is there already: the same files, since the id is a hash of them. It is
+      # deployed anew, so it counts as the newest release.
+      rm -rf -- "$part"
+      touch "$RELEASES/$id"
+    else
+      replace "$part" "$RELEASES/$id"
+    fi
+    ;;
+
+  switch)
+    need_lock
+    id=${args[1]} commit=${args[2]}
+    folder=$RELEASES/$id
+    if [ ! -d "$folder" ] || [ -L "$folder" ]; then
+      echo "glint-site-deploy: there is no release $id" >&2
+      exit 1
+    fi
+    if [ ! -f "$folder/server.js" ]; then
+      echo "glint-site-deploy: release $id has no server.js" >&2
+      exit 1
+    fi
+    if [ "$(node_of "$id")" = - ]; then
+      echo "glint-site-deploy: release $id does not say its Node version (.node-version): deploy it again" >&2
+      exit 1
+    fi
+    if [ "$commit" != - ]; then
+      mkdir -p "$COMMITS"
+      printf '%s\n' "$commit" >"$COMMITS/$id.next"
+      replace "$COMMITS/$id.next" "$COMMITS/$id"
+    fi
+    ln -sfn "releases/$id" "$ROOT/current.next"
+    replace "$ROOT/current.next" "$ROOT/current"
+    ;;
+
+  start)
+    need_lock
+    id=$(live)
+    if [ "$id" = - ]; then
+      echo "glint-site-deploy: no release is live: nothing to start" >&2
+      exit 1
+    fi
+    node=$(node_of "$id")
+    if [ "$node" = - ]; then
+      echo "glint-site-deploy: release $id does not say its Node version (.node-version): deploy it again" >&2
+      exit 1
+    fi
+    if ! out=$(sudo -n "$START" "$node" 2>&1); then
+      # $STARTED keeps naming the last release that did start.
+      printf '%s\n' "$out" >&2
+      if grep -qiE 'password is required|not allowed|may not run|not in the sudoers' <<<"$out"; then
+        echo "glint-site-deploy: could not start glint-site: glint-deploy needs the sudoers rule for $START (infra/site-server/README.md)" >&2
+      elif grep -qi "not Glint's" <<<"$out"; then
+        echo "glint-site-deploy: the glint-site container is not Glint's yet: see the first switch in infra/site-server/README.md" >&2
+      else
+        echo "glint-site-deploy: could not start glint-site with Node $node" >&2
+      fi
+      exit 1
+    fi
+    [ -z "$out" ] || printf '%s\n' "$out"
+    printf '%s\n' "$id" >"$STARTED.next"
+    replace "$STARTED.next" "$STARTED"
+    ;;
+
+  prune)
+    need_lock
+    keep=$(live)
+    n=0
+    for id in $(releases); do
+      n=$((n + 1))
+      if [ "$n" -le "$KEEP" ] || [ "$id" = "$keep" ]; then continue; fi
+      rm -rf -- "${RELEASES:?}/$id" "${COMMITS:?}/$id"
+    done
+    # Uploads that were never sealed: this deploy's own is sealed by now.
+    for name in $(ls -1 "$RELEASES"); do
+      if [[ ${name%.part} =~ $ID_RE ]] && [ "$name" = "${name%.part}.part" ]; then rm -rf -- "${RELEASES:?}/$name"; fi
+    done
+    ;;
+esac
+exit 0

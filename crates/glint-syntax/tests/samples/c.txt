@@ -1,0 +1,49 @@
+#include <stdio.h>
+#define MAX 10
+#define SQ(x) ((x) * (x))
+/** Docs */
+typedef struct { int x; } point_t;
+enum color { RED, GREEN };
+static int add(int a, const char *b) {
+    if (a > 0) { return a + 1; }
+    for (int i = 0; i < MAX; i++) { continue; }
+    printf("%d\n", SQ(a), 'c', NULL, true);
+    return 0;
+}
+~~~ colors
+DocComment          /** Docs */
+Keyword             #include  #define  typedef  static  const
+Control             if  return  continue
+Function            add  printf
+Macro               MAX  SQ
+Type                point_t
+BuiltinType         int
+Parameter           int «a»,  b
+Constant            RED  NULL
+Boolean             true
+String              <stdio.h>
+StringEscape        \n
+Character           'c'
+Operator            ++
+~~~ text
+#define MAX 10
+#define SQUARE(x) ((x) * (x))
+typedef unsigned int uint;
+struct point { int x; int y; };
+enum color { RED, GREEN };
+int area(struct point *p);
+static int helper(void) { return 0; }
+char *name(void) { return 0; }
+~~~ outline
+Constant MAX
+Macro SQUARE
+TypeAlias uint
+Struct point
+  Field x
+  Field y
+Enum color
+  EnumMember RED
+  EnumMember GREEN
+Function area
+Function helper
+Function name

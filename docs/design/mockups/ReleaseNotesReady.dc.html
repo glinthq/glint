@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Release Notes · update ready</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.rn{--win:#0A0A0A;--isl:#171717;--raised:#1F1F1F;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.16);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--dim:#8A8A8A;--faint:#525252;--acc:#00BC7D;--acc-tint:rgba(0,188,125,.07);--acc-bd:rgba(0,188,125,.40);--pri:#006045;--prifg:#ECFDF5;--hov:rgba(255,255,255,.045);--sel:rgba(255,255,255,.07);--code:rgba(255,255,255,.08);--k:#5EE9B5;--f:#7DD3FC;--t:#C4B5FD;--n:#FDBA74;--c:#8A8A8A;--rs:#F97316;--shadow:0 12px 32px rgba(0,0,0,.55);box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,monospace;display:flex;flex-direction:column;overflow:hidden;border-radius:12px}
+.rn.light{--win:#F5F5F5;--isl:#FFFFFF;--raised:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--dim:#737373;--faint:#B5B5B5;--acc:#009966;--acc-tint:rgba(0,153,102,.06);--acc-bd:rgba(0,153,102,.40);--pri:#007A55;--prifg:#ECFDF5;--hov:rgba(0,0,0,.035);--sel:rgba(0,0,0,.055);--code:rgba(0,0,0,.055);--k:#007A55;--f:#0369A1;--t:#6D28D9;--n:#C2410C;--c:#737373;--rs:#EA580C;--shadow:0 12px 32px rgba(0,0,0,.12)}
+.rn *{box-sizing:border-box}
+.tb{height:40px;flex:none;display:flex;align-items:center;gap:4px;padding:0 14px;position:relative}
+.lights{display:flex;gap:8px;margin-right:14px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.ic{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--mut);position:relative}
+.tbc{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:22px;align-items:center;font-size:13px}
+.tbc b{font-weight:600;color:var(--fg)}
+.tbc span{color:var(--mut)}
+.tbr{margin-left:auto;display:flex;gap:4px;align-items:center}
+.upd{height:24px;padding:0 10px;border-radius:7px;background:var(--pri);color:var(--prifg);font:600 12px 'JetBrains Mono',monospace;display:flex;align-items:center;gap:6px;border:0;margin-right:6px}
+.badge{position:absolute;top:1px;right:1px;width:14px;height:14px;border-radius:50%;background:var(--acc);color:#04120C;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.body{flex:1;display:flex;gap:8px;padding:0 8px;min-height:0}
+.isl{background:var(--isl);border:1px solid var(--bd);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.files{width:270px;flex:none}
+.main{flex:1;min-width:0;position:relative}
+.tabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px}
+.tab{height:28px;display:flex;align-items:center;gap:7px;padding:0 11px;border-radius:8px;font-size:13px;color:var(--mut);border:1px solid transparent;white-space:nowrap}
+.tab.focus{border-color:var(--bd2);background:var(--hov);color:var(--fg)}
+.tab .x{color:var(--dim);font-size:11px;margin-left:3px}
+.plus{color:var(--dim);padding:0 10px;font-size:16px}
+.tree{padding:2px 8px;font-size:13px}
+.tree div{height:26px;display:flex;align-items:center;gap:7px;color:var(--fg2);white-space:nowrap;padding-left:6px}
+.tree .root{font-weight:600;color:var(--fg)}
+.tree .sel{background:var(--sel);border-radius:6px}
+.rs{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--rs);display:inline-block;flex:none}
+.content{flex:1;overflow:auto;min-height:0}
+.sb{height:30px;flex:none;display:flex;align-items:center;padding:0 16px;font-size:12px;color:var(--mut);gap:6px}
+.sb .r{margin-left:auto;display:flex;gap:16px;align-items:center}
+.sbver{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;margin-right:-8px;border-radius:6px;border:0;background:transparent;color:var(--mut);font:400 12px 'JetBrains Mono',monospace;cursor:pointer;text-decoration:none}
+.sbver:hover{background:var(--hov);color:var(--fg)}
+.updot{width:6px;height:6px;border-radius:50%;background:var(--acc);display:inline-block}
+.btn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--bd2);background:transparent;font:500 12.5px 'JetBrains Mono',monospace;color:var(--fg);display:inline-flex;align-items:center;gap:6px;text-decoration:none;cursor:pointer}
+.btn.ring{box-shadow:0 0 0 2px var(--acc)}
+.code{font-size:13px;line-height:23px;padding:8px 0}
+.code .l{display:flex;white-space:pre;color:var(--fg2)}
+.code .ln{width:52px;padding-right:20px;text-align:right;color:var(--faint);flex:none}
+.code .cur{background:var(--hov)}
+.code .cur .ln{color:var(--fg)}
+.k{color:var(--k)}.f{color:var(--f)}.t{color:var(--t)}.n{color:var(--n)}.c{color:var(--c);font-style:italic}
+.toast{position:absolute;top:6px;right:10px;width:390px;background:var(--raised);border:1px solid var(--bd2);border-radius:12px;padding:14px 16px 15px;box-shadow:var(--shadow);font-size:13px}
+.toast .th{display:flex;gap:10px;align-items:center}
+.toast .th b{font-weight:600;color:var(--fg)}
+.toast .th .tx{margin-left:auto;color:var(--dim)}
+.toast .tm{color:var(--mut);margin:8px 0 12px 26px;line-height:1.6}
+.toast .ta{display:flex;gap:6px;margin-left:26px}
+</style>
+</helmet>
+<div class="rn {{theme}}" style="width: 1440px; height: 900px">
+<div class="tb">
+<div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 15h18"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></span>
+<div class="tbc"><b>glint ⌄</b><span>main</span></div>
+<div class="tbr">
+<button class="upd"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"></path></svg>Update</button>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7z"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"></path></svg><span class="badge">1</span></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8"></circle></svg></span>
+</div>
+</div>
+<div class="body">
+<div class="isl files">
+<div class="tabs"><span class="tab focus">Files</span><span class="tab">Git <span style="color: var(--acc)">3</span></span></div>
+<div class="tree">
+<div class="root">glint</div>
+<div>› .glint</div>
+<div>⌄ crates</div>
+<div style="padding-left: 20px">⌄ glint-editor</div>
+<div style="padding-left: 34px">⌄ src</div>
+<div style="padding-left: 52px"><span class="rs"></span>caret.rs</div>
+<div style="padding-left: 52px"><span class="rs"></span>editor.rs</div>
+<div class="sel" style="padding-left: 52px"><span class="rs"></span>element.rs</div>
+<div style="padding-left: 52px"><span class="rs"></span>lib.rs</div>
+<div style="padding-left: 20px">› glint-project</div>
+<div style="padding-left: 20px">› glint-syntax</div>
+<div style="padding-left: 20px">› glint-terminal</div>
+<div style="padding-left: 20px">› glint-text</div>
+<div>› docs</div>
+<div>Cargo.toml</div>
+<div>README.md</div>
+</div>
+</div>
+<div class="isl main">
+<div class="tabs"><span class="tab"><span class="rs"></span>editor.rs</span><span class="tab">Cargo.toml</span><span class="tab focus"><span class="rs"></span>element.rs<span class="x">✕</span></span><span class="tab"><span class="rs"></span>caret.rs</span><span class="plus">+</span></div>
+<div class="content">
+<div class="code">
+<div class="l"><span class="ln">1</span><span class="k">use</span> gpui::{<span class="t">Bounds</span>, <span class="t">Entity</span>, <span class="t">Pixels</span>, <span class="t">Window</span>};</div>
+<div class="l"><span class="ln">2</span><span class="k">use</span> std::ops::<span class="t">Range</span>;</div>
+<div class="l"><span class="ln">3</span></div>
+<div class="l"><span class="ln">4</span><span class="k">use</span> <span class="k">crate</span>::editor::<span class="t">Editor</span>;</div>
+<div class="l"><span class="ln">5</span></div>
+<div class="l"><span class="ln">6</span><span class="k">pub struct</span> <span class="t">EditorElement</span> {</div>
+<div class="l"><span class="ln">7</span>    editor: <span class="t">Entity</span>&lt;<span class="t">Editor</span>&gt;,</div>
+<div class="l"><span class="ln">8</span>    style: <span class="t">EditorStyle</span>,</div>
+<div class="l"><span class="ln">9</span>    glide: <span class="t">Glide</span>,</div>
+<div class="l"><span class="ln">10</span>}</div>
+<div class="l"><span class="ln">11</span></div>
+<div class="l"><span class="ln">12</span><span class="k">impl</span> <span class="t">EditorElement</span> {</div>
+<div class="l"><span class="ln">13</span>    <span class="k">pub fn</span> <span class="f">new</span>(<span class="n">editor</span>: &amp;<span class="t">Entity</span>&lt;<span class="t">Editor</span>&gt;, <span class="n">cx</span>: &amp;<span class="t">App</span>) -&gt; <span class="t">Self</span> {</div>
+<div class="l"><span class="ln">14</span>        <span class="k">let</span> style = <span class="t">EditorStyle</span>::<span class="f">from_theme</span>(cx);</div>
+<div class="l"><span class="ln">15</span>        <span class="t">Self</span> { editor: editor.<span class="f">clone</span>(), style }</div>
+<div class="l"><span class="ln">16</span>    }</div>
+<div class="l"><span class="ln">17</span></div>
+<div class="l"><span class="ln">18</span>    <span class="k">fn</span> <span class="f">visible_rows</span>(&amp;<span class="k">self</span>, <span class="n">bounds</span>: <span class="t">Bounds</span>&lt;<span class="t">Pixels</span>&gt;, <span class="n">scroll_y</span>: <span class="t">f32</span>) -&gt; <span class="t">Range</span>&lt;<span class="t">usize</span>&gt; {</div>
+<div class="l"><span class="ln">19</span>        <span class="k">let</span> line_height = <span class="k">self</span>.style.line_height.<span class="n">0</span>;</div>
+<div class="l"><span class="ln">20</span>        <span class="k">let</span> first = (scroll_y / line_height).<span class="f">floor</span>() <span class="k">as</span> <span class="t">usize</span>;</div>
+<div class="l"><span class="ln">21</span>        <span class="k">let</span> count = (bounds.size.height.<span class="n">0</span> / line_height).<span class="f">ceil</span>() <span class="k">as</span> <span class="t">usize</span> + <span class="n">2</span>;</div>
+<div class="l"><span class="ln">22</span>        first..first + count</div>
+<div class="l"><span class="ln">23</span>    }</div>
+<div class="l"><span class="ln">24</span></div>
+<div class="l cur"><span class="ln">25</span>    <span class="k">fn</span> <span class="f">paint_carets</span>(&amp;<span class="k">mut self</span>, <span class="n">layout</span>: &amp;<span class="t">LayoutState</span>, <span class="n">window</span>: &amp;<span class="k">mut</span> <span class="t">Window</span>) {</div>
+<div class="l"><span class="ln">26</span>        <span class="k">for</span> caret <span class="k">in</span> &amp;layout.carets {</div>
+<div class="l"><span class="ln">27</span>            <span class="k">let</span> glide = caret.animation.<span class="f">progress</span>(); <span class="c">// 70ms ease-out</span></div>
+<div class="l"><span class="ln">28</span>            window.<span class="f">paint_quad</span>(<span class="f">fill</span>(caret.bounds, <span class="k">self</span>.style.caret));</div>
+<div class="l"><span class="ln">29</span>        }</div>
+<div class="l"><span class="ln">30</span>    }</div>
+<div class="l"><span class="ln">31</span>}</div>
+</div>
+</div>
+<div class="toast">
+<div class="th"><span style="color: var(--acc); display: flex"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="m8 12 3 3 5-6"></path></svg></span><b>Glint 0.3.0 is ready</b><span class="tx">✕</span></div>
+<div class="tm">Restart Glint to finish updating. Your windows open again.</div>
+<div class="ta"><button class="btn">Restart</button><a class="btn ring" href="ReleaseNotes.dc.html">Release Notes</a></div>
+</div>
+</div>
+</div>
+<div class="sb"><span>crates / glint-editor / src / element.rs</span><span class="r"><span>25:13</span><span>4 spaces</span><span>UTF-8</span><span>Rust</span><a class="sbver" href="ReleaseNotes.dc.html" aria-label="Release Notes, Glint version"><span style="color: var(--acc); display: flex"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"></path><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"></path></svg></span>v0.2.0<span class="updot"></span></a></span></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

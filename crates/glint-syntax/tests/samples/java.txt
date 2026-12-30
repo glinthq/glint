@@ -1,0 +1,51 @@
+package com.example;
+
+import java.util.List;
+
+/** A greeter. */
+@Deprecated
+public class Greeter<T> extends Base implements Runnable {
+    private static final int MAX_COUNT = 10;
+    private String name = "world\n";
+
+    public Greeter(String name) { this.name = name; }
+
+    @Override
+    public void run() {
+        if (name != null && MAX_COUNT > 0) {
+            System.out.println("Hello " + name);
+        }
+        for (int i = 0; i < 3; i++) { continue; }
+        List<String> items = List.of("a", "b");
+        boolean ok = true;
+        char c = 'x';
+        return;
+    }
+}
+// plain comment
+~~~ colors
+Comment             // plain comment
+DocComment          /** A greeter. */
+Keyword             package  import  public  class
+Control             if  for  return  continue
+Method              run  println
+Type                Greeter  Base  String
+BuiltinType         int
+Constructor         «Greeter»(String
+VariableBuiltin     this
+Constant            MAX_COUNT  null
+Number              10
+Boolean             true
+String              "world
+StringEscape        \n
+Character           'x'
+Operator            &&
+Punctuation         ;
+PunctuationBracket  {
+Attribute           @Deprecated
+~~~ outline
+Class Greeter
+  Field MAX_COUNT
+  Field name
+  Method Greeter
+  Method run

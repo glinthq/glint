@@ -1,0 +1,40 @@
+# A comment.
+variable "env" {
+  type    = string
+  default = "dev"
+}
+
+resource "aws_s3_bucket" "logs" {
+  bucket = "logs-${var.env}"
+  count  = 2
+  tags = {
+    Name    = upper("logs")
+    Enabled = true
+  }
+  // line comment
+  for_each = { for k, v in local.items : k => v if v != null }
+}
+~~~ colors
+Comment             # A comment.  // line comment
+Keyword             variable  resource
+Control             { «for» k
+Function            upper
+Type                "env"
+VariableBuiltin     «var».env
+Property            type
+Constant            null
+Number              2
+Boolean             true
+String              "dev"  "logs-
+Operator            =>
+Punctuation         ${
+PunctuationBracket  {
+~~~ outline
+Module variable "env"
+  Field type
+  Field default
+Module resource "aws_s3_bucket" "logs"
+  Field bucket
+  Field count
+  Field tags
+  Field for_each

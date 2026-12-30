@@ -1,0 +1,24 @@
+<script>
+  export let name = "world";
+</script>
+
+<!-- A comment. -->
+{#if name}
+  <h1 class="title">Hello {name.toUpperCase()}!</h1>
+{:else}
+  <p>Nobody</p>
+{/if}
+
+<style>
+  h1 { color: red; }
+</style>
+~~~ colors
+Comment             <!-- A comment. -->
+Keyword             export
+Control             if
+Method              toUpperCase
+Property            color
+String              "world"
+Attribute           class
+Tag                 h1
+~~~ outline

@@ -1,0 +1,69 @@
+[package]
+name = "glint-editor"
+description = "The Glint code editor: GPUI view and custom element over glint-text and glint-syntax."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+# benches/ holds timed tests, declared below.
+autobenches = false
+license.workspace = true
+# One integration-test program, tests/main.rs.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform and headless rendering, for tests, examples and glint-shot only: the shipped
+# app builds without it. The crate lists itself under [dev-dependencies] with it.
+test-support = ["gpui-kit/test-support", "glint-kit/test-support", "glint-text/test-support", "glint-theme/test-support", "glint-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-platform.workspace = true
+glint-theme.workspace = true
+glint-text.workspace = true
+glint-syntax.workspace = true
+glint-kit.workspace = true
+glint-ui.workspace = true
+# The find bar's field placeholders in the interface language.
+glint-l10n.workspace = true
+smallvec.workspace = true
+log.workspace = true
+unicode-segmentation.workspace = true
+encoding_rs.workspace = true
+# Snippet date variables (`CURRENT_YEAR` …), as glint-agent has it.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[dev-dependencies]
+glint-editor = { workspace = true, features = ["test-support"] }
+# `#[perf]`: speed measured apart from the tests.
+glint-perf-macros.workspace = true
+glint-settings.workspace = true
+env_logger.workspace = true
+
+[[example]]
+name = "editor"
+path = "examples/editor.rs"
+
+[[example]]
+name = "shot"
+path = "examples/shot.rs"
+
+# Real-renderer timings must run on the main thread, so this test owns `main`.
+# It is skipped unless `--ignored` is passed:
+#   cargo test -p glint-editor --release --test perf -- --ignored
+[[test]]
+name = "perf"
+path = "tests/perf.rs"
+harness = false
+
+# The budget for an edit through the display layers, a `#[perf]` test.
+[[test]]
+name = "display_layers_edit"
+path = "benches/display_layers_edit.rs"
+
+# Every file in tests/ is a module of this one program.
+[[test]]
+name = "tests"
+path = "tests/main.rs"

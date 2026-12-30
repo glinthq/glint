@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ACP agents · signing in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.st{--win:#0A0A0A;--isl:#171717;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.15);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--acc:#00BC7D;--accsoft:rgba(0,188,125,.06);--accbd:rgba(0,188,125,.40);--fill:#006045;--onfill:#ECFDF5;--sel:#262626;--hov:rgba(255,255,255,.06);--err:#FF6467;--well:#0F0F0F;--bubble:#262626;box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;border-radius:12px;padding:18px 8px 8px;display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));grid-template-rows:repeat(2, minmax(0, 1fr));gap:14px 8px}
+.st.light{--win:#F5F5F5;--isl:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--acc:#009966;--accsoft:rgba(0,153,102,.05);--accbd:rgba(0,153,102,.40);--fill:#007A55;--onfill:#ECFDF5;--sel:#F0F0F0;--hov:rgba(0,0,0,.04);--err:#DC2626;--well:#F7F7F7;--bubble:#F0F0F0}
+.st *{box-sizing:border-box}
+.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.cell{display:flex;flex-direction:column;gap:8px;min-height:0}
+.cap{font-size:12px;color:var(--mut);font-weight:600;padding:0 6px}
+.isl{flex:1;min-height:0;background:var(--isl);border:1px solid var(--bd);border-radius:14px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;overflow:hidden;padding-top:12px}
+.msg{align-self:flex-end;margin:0 10px auto 40px;background:var(--bubble);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--fg)}
+.ic{border:1px solid var(--accbd);border-radius:12px;background:var(--accsoft);padding:12px 14px;display:flex;flex-direction:column;gap:10px;margin:0 10px}
+.ih{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.ih .i{color:var(--acc)}
+.ip{font-size:12px;color:var(--mut);line-height:1.6;margin:0}
+.ip.err{color:var(--err)}
+.meth{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.md{font-size:11.5px;color:var(--mut);line-height:1.5}
+.md.run{color:var(--fg2)}
+.cmd{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:8px;background:var(--well);padding:7px 10px;font-size:12px;color:var(--fg);white-space:nowrap;overflow:hidden}
+.cmd span{flex:1;overflow:hidden;text-overflow:ellipsis}
+.cmd .p{flex:none;color:var(--mut)}
+.cmd .i{color:var(--mut)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.b{height:28px;border-radius:7px;font:inherit;font-size:12px;font-weight:500;padding:0 10px;display:flex;align-items:center;gap:6px;border:1px solid var(--bd2);background:transparent;color:var(--fg)}
+.b.pri{background:var(--fill);border-color:var(--fill);color:var(--onfill)}
+.b.ghost{border-color:transparent}
+.wait{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg2)}
+.wait .i{color:var(--acc)}
+.comp{flex:none;margin:0 10px 10px;border:1px solid var(--bd2);border-radius:12px;background:var(--isl);padding:10px 10px 6px 12px;display:flex;flex-direction:column;gap:10px}
+.ph{font-size:12.5px;color:var(--mut)}
+.cbar{display:flex;align-items:center;gap:2px;font-size:12px}
+.mm{border:0;background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:500;display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;white-space:nowrap}
+.mm .i{width:11px;height:11px;color:var(--mut)}
+.plus{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--mut);border:0;background:transparent;padding:0}
+.send{width:24px;height:24px;border-radius:50%;background:var(--sel);color:var(--mut);display:flex;align-items:center;justify-content:center;border:0;padding:0;margin-left:auto}
+.term{flex:none;height:150px;background:var(--isl);border:1px solid var(--bd);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+.ttabs{height:34px;display:flex;align-items:center;gap:2px;padding:0 6px;flex:none}
+.tt{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:8px;font-size:12px;color:var(--mut);border:1px solid transparent;white-space:nowrap}
+.tt.on{color:var(--fg);border-color:var(--bd2);background:var(--hov)}
+.tbody{padding:6px 14px;font-size:12px;line-height:20px;white-space:pre;overflow:hidden;color:var(--fg2)}
+.cursor{display:inline-block;width:7px;height:15px;background:var(--fg);vertical-align:-3px}
+</style>
+</helmet>
+<div class="st {{theme}}" style="width: 1440px; height: 820px">
+
+<div class="cell">
+<div class="cap">two methods · nothing is sent until a press</div>
+<div class="isl">
+<div class="msg">Add a --json flag to the list command.</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to GitHub Copilot</div>
+<p class="ip">GitHub Copilot needs you to sign in. GitHub Copilot keeps its own sign-in; Glint stores no password or key.</p>
+<div class="meth"><button class="b">Log in with GitHub</button><span class="md">Opens github.com in the browser.</span></div>
+<div class="meth"><button class="b">Log in in a terminal</button><span class="md">Signs in with a one-time code.</span><span class="md run">In the terminal: npx -y @github/copilot@1.0.116 --acp --login</span></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">one method · its button is the primary one</div>
+<div class="isl">
+<div class="msg">Why does the cache test fail on Linux?</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to Gemini CLI</div>
+<p class="ip">Gemini CLI needs you to sign in. Gemini CLI keeps its own sign-in; Glint stores no password or key.</p>
+<div class="meth"><button class="b pri">Log in with Google</button><span class="md">Opens the browser to sign in.</span></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">Gemini CLI</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">an agent method · the agent opens the browser itself</div>
+<div class="isl">
+<div class="msg">Add a --json flag to the list command.</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to GitHub Copilot</div>
+<div class="wait"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.22-8.56"></path></svg>Waiting for GitHub Copilot…</div>
+<div class="btns"><button class="b">Cancel</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a terminal method · its tab comes to the front, keyboard in it</div>
+<div class="isl">
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to GitHub Copilot</div>
+<div class="wait"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.22-8.56"></path></svg>Finish signing in in the terminal</div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+<div class="term">
+<div class="ttabs"><span class="tt">zsh</span><span class="tt on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 12px; height: 12px"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>Sign in · GitHub Copilot</span></div>
+<div class="tbody"><span style="color: var(--mut)">$</span> npx -y @github/copilot@1.0.116 --acp --login
+<span style="color: var(--mut); font-style: italic">[GitHub Copilot's own sign-in prompt]</span>
+<span class="cursor"></span></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">a terminal sign-in that did not finish · the buttons again</div>
+<div class="isl">
+<div class="msg">Add a --json flag to the list command.</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to GitHub Copilot</div>
+<p class="ip err">The sign-in did not finish (exit code 1).</p>
+<div class="meth"><button class="b">Log in with GitHub</button><span class="md">Opens github.com in the browser.</span></div>
+<div class="meth"><button class="b">Log in in a terminal</button><span class="md run">In the terminal: npx -y @github/copilot@1.0.116 --acp --login</span></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+<div class="cell">
+<div class="cap">Windows · npx.cmd is a batch file: shown with Copy, not run</div>
+<div class="isl">
+<div class="msg">Add a --json flag to the list command.</div>
+<div class="ic">
+<div class="ih"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg>Sign in to GitHub Copilot</div>
+<p class="ip">Run this in a terminal, then Check Again.</p>
+<div class="cmd"><span class="p">&gt;</span><span>npx.cmd -y @github/copilot@1.0.116 --acp --login</span><svg class="i" viewBox="0 0 24 24" aria-label="Copy" role="img"><rect x="8" y="8" width="14" height="14" rx="2"></rect><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"></path></svg></div>
+<div class="btns"><button class="b pri">Check Again</button></div>
+</div>
+<div class="comp"><div class="ph">Ask the agent to change your code…</div><div class="cbar"><button class="plus" aria-label="Add"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><button class="mm">GitHub Copilot</button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="mm">Default<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><button class="send" aria-label="Send"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M12 19V5"></path></svg></button></div></div>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

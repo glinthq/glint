@@ -1,0 +1,43 @@
+package example
+
+import scala.collection.mutable
+
+/** A shape. */
+trait Shape { def area: Double }
+
+case class Circle(radius: Double) extends Shape {
+  val label: String = "c\n"
+  override def area: Double = math.Pi * radius * radius
+}
+
+object Main {
+  def run(args: Array[String]): Unit = {
+    if (args.nonEmpty && args.length > 1) println("hi")
+    for (i <- 1 to 3) yield i * 2
+    val ok = true
+    args.foreach(a => println(s"arg $a"))
+  }
+}
+// plain comment
+~~~ colors
+Comment             // plain comment
+DocComment          /** A shape. */
+Keyword             package  import  trait  def  case  override  object
+Control             if  for  yield
+Function            println
+Method              area  run  foreach
+Type                Shape  Double  Circle
+Parameter           radius
+Number              1
+Boolean             true
+String              "c
+Operator            &&
+PunctuationBracket  {
+~~~ outline
+Trait Shape
+  Method area
+Class Circle
+  Field label
+  Method area
+Module Main
+  Method run

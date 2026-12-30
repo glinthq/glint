@@ -1,0 +1,43 @@
+# A comment.
+"""Doc string."""
+type User implements Node @key(fields: "id") {
+  id: ID!
+  name(format: String = "short"): String
+  friends(first: Int = 10): [User!]!
+}
+
+enum Role { ADMIN USER }
+
+query GetUser($id: ID!, $flag: Boolean = true) {
+  user(id: $id) @include(if: $flag) {
+    ...UserFields
+    alias: name
+  }
+}
+
+fragment UserFields on User { id }
+~~~ colors
+Comment             # A comment.
+DocComment          """Doc string."""
+Keyword             type  implements  query
+Function            GetUser  UserFields
+Type                User
+BuiltinType         ID
+Parameter           format  $id
+Property            «id»: ID!
+Constant            ADMIN
+Number              10
+Boolean             true
+String              "short"
+PunctuationBracket  {
+Attribute           @key
+~~~ outline
+Class User
+  Field id
+  Field name
+  Field friends
+Enum Role
+  EnumMember ADMIN
+  EnumMember USER
+Function query GetUser
+Function fragment UserFields

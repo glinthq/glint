@@ -1,0 +1,31 @@
+{
+  "command": "cargo test -p glint-editor --release --test perf -- --ignored",
+  "date": "2026-12-15",
+  "glint": "0.7.4",
+  "machine": {
+    "model": "MacBook Pro, 14-inch (Mac15,6)",
+    "chip": "Apple M3 Pro",
+    "memory": "18 GB",
+    "os": "macOS 27.2.1"
+  },
+  "open_100_mb": {
+    "line": "100 MB load (background read, no syntax)",
+    "runs_ms": [
+      84.888667,
+      89.97225,
+      89.591459,
+      90.267417,
+      89.700375
+    ]
+  },
+  "keystroke": {
+    "line": "keystroke, events, frame (== 10k-line Rust file)",
+    "runs_ms": [
+      1.691,
+      1.709,
+      1.816,
+      1.937,
+      1.871
+    ]
+  }
+}

@@ -1,0 +1,91 @@
+//! Crate docs.
+use std::collections::HashMap;
+
+/// A point.
+#[derive(Debug, Clone)]
+pub struct Point<'a, T> {
+    pub x: f64,
+    name: &'a str,
+}
+
+const MAX_LEN: usize = 10;
+
+impl<'a, T> Point<'a, T> {
+    pub fn new(x: f64, name: &'a str) -> Self {
+        let v = vec![origin(), 2];
+        if x > 0.0 { return Self { x, name }; }
+        println!("{} {}", x, "\n");
+        Some(x).map(|y| y + 1.0);
+        'outer: loop { break 'outer; }
+        let c = 'c';
+        let ok = true;
+        helper(v);
+        self.len()
+    }
+}
+// plain comment
+fn helper(items: Vec<u8>) -> Option<u8> { items.first().copied()? }
+~~~ colors
+Comment             // plain comment
+DocComment          //! Crate docs.  /// A point.
+Keyword             use  pub  struct
+Control             if  return  loop  break  ?
+Function            «helper»(v  fn «helper»  origin
+Method              new  map  len
+Macro               vec!  println!
+Type                HashMap  Debug  Point
+BuiltinType         f64  Self
+Constructor         Some
+VariableBuiltin     self
+Parameter           f64, «name»  y
+Property            pub «x»: f64
+Constant            MAX_LEN
+Number              10  0.0
+Boolean             true
+String              "{} {}"
+StringEscape        \n
+Character           'c'
+Operator            ->  =
+Punctuation         ;  ::
+PunctuationBracket  (  {
+Attribute           #[derive
+Namespace           std
+Label               'a  'outer
+~~~ text
+
+mod net {
+    pub struct Point { x: f64, y: f64 }
+    pub enum Shape { Circle(f64), Square }
+    pub trait Area { fn area(&self) -> f64; }
+    impl Area for Point { fn area(&self) -> f64 { 0.0 } }
+    impl Point { pub fn new() -> Self { todo!() } }
+    pub fn helper() {}
+}
+extern "C" { fn ext(); }
+const LIMIT: u32 = 3;
+static NAME: &str = "x";
+type Pair = (u8, u8);
+macro_rules! square { ($x:expr) => { $x * $x }; }
+fn main() {}
+~~~ outline
+# Functions in a module body are functions, not methods.
+Module net
+  Struct Point
+    Field x
+    Field y
+  Enum Shape
+    EnumMember Circle
+    EnumMember Square
+  Trait Area
+    Method area
+  Impl impl Area for Point
+    Method area
+  Impl impl Point
+    Method new
+  Function helper
+Function ext
+Constant LIMIT
+Constant NAME
+TypeAlias Pair
+Macro square
+Function main

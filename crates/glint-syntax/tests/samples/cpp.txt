@@ -1,0 +1,49 @@
+#include <vector>
+namespace app {
+template <typename T>
+class Box : public Base {
+public:
+    explicit Box(T v) : value(v) {}
+    T get() const { return this->value; }
+private:
+    T value;
+    Box(const Box&) = default;
+};
+}
+int main() {
+    switch (1) { default: break; }
+    auto b = app::Box<int>(1);
+    std::vector<int> v{1, 2};
+    try { throw 1; } catch (...) {}
+    return b.get();
+}
+~~~ colors
+# `= default` is not control flow, the `default` of a switch is.
+Keyword             #include  namespace  template  typename  class  public  default
+Control             try  throw  catch  { «default»:
+Method              get  b.«get»
+Type                Box
+BuiltinType         auto
+VariableBuiltin     this
+Property            T «value»
+PunctuationBracket  template «<»
+Namespace           app  «app»::Box  std
+~~~ text
+namespace geo {
+class Shape {
+public:
+    virtual double area() const = 0;
+    int id;
+};
+double Shape::scale(double k) { return k; }
+using Id = int;
+}
+int main() { return 0; }
+~~~ outline
+Module geo
+  Class Shape
+    Method area
+    Field id
+  Method Shape::scale
+  TypeAlias Id
+Function main

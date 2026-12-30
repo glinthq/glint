@@ -1,0 +1,24 @@
+{
+ "version": "0.9.6",
+ "notes_url": "https://example.com/n",
+ "platforms": {
+  "darwin-aarch64": {
+   "url": "Glint-darwin-aarch64.tar.gz",
+   "size": 123,
+   "sha256": "abababababababababababababababababababababababababababababababab",
+   "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "linux-x86_64": {
+   "url": "Glint-linux-x86_64.tar.gz",
+   "size": 123,
+   "sha256": "abababababababababababababababababababababababababababababababab",
+   "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  },
+  "windows-x86_64": {
+   "url": "Glint-windows-x86_64.tar.gz",
+   "size": 123,
+   "sha256": "abababababababababababababababababababababababababababababababab",
+   "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+  }
+ }
+}

@@ -1,0 +1,100 @@
+{
+  "title": "Claude Code GUI for macOS, Windows and Linux — Glint",
+  "description": "Glint is a desktop app that runs the Claude Code and Codex you already have in one window: chats side by side, changes to review, a board of tasks and a code editor.",
+  "link": "Claude Code GUI",
+  "h1": "A window for Claude Code and Codex",
+  "lede": "Glint is a desktop app that gives Claude Code a window on macOS, Windows and Linux. It runs the Claude Code you have installed, under your own sign-in, and does the same for Codex. The chats sit next to a code editor, so you read and change the agent’s work where it was made.",
+  "checked": "Checked on 22 December 2026, on Glint 0.9.6",
+  "shot": {
+    "name": "chats",
+    "alt": "Glint’s window: the list of chats on the left, and a chat in which Claude Code asks before it runs a command",
+    "caption": "A project’s chats. The one on top waits for an answer: may the agent run this command?"
+  },
+  "sections": [
+    {
+      "h2": "What you do in it",
+      "parts": [
+        {
+          "ul": [
+            "<b>Run several agents at once.</b> Each chat can work in its own Git worktree, so two agents do not write over each other’s files. The chats that wait for you are at the top of the list.",
+            "<b>Review what they wrote.</b> Read the changes as a diff, leave a comment on a line and send the comments back to the agent. Commit, or open a pull request on GitHub, from the same window.",
+            "<b>Give a task to three of them.</b> On the board one agent plans, one builds and one reviews. You approve the plan, and you merge.",
+            "<b>Ask two agents the same thing.</b> Send one request to several agents and compare what they did, or carry a chat on in another agent.",
+            "<b>Edit the code yourself.</b> Completion, go to definition, rename and problems come from language servers. Search, a terminal and Git history are there too."
+          ]
+        }
+      ]
+    },
+    {
+      "h2": "How it works with your Claude Code",
+      "parts": [
+        { "p": "Install Claude Code or Codex first. Glint looks for the <code>claude</code> and <code>codex</code> commands on your computer, starts them and shows what they answer. If one is missing or signed out, it offers to install it or sign in." },
+        { "p": "The sign-in is the agent’s own, in your browser. What you ask in Glint counts against the same plan as what you ask in the terminal. Your settings, your MCP servers and your <code>CLAUDE.md</code> work as they did, and the chats you had in the terminal are listed under Past Chats." }
+      ]
+    },
+    {
+      "h2": "Next to the makers’ own apps",
+      "parts": [
+        { "p": "Anthropic and OpenAI have desktop apps of their own. Each runs its maker’s agent." },
+        {
+          "table": {
+            "head": ["", "Glint", "Claude desktop app", "ChatGPT desktop app"],
+            "rows": [
+              ["Agents", "Claude Code, Codex, and others from the ACP registry, such as GitHub Copilot and OpenCode", "Claude Code", "Codex"],
+              ["macOS", "11 or later", "Yes", "Yes"],
+              ["Windows", "10 or later, x64", "x64 and ARM64", "Yes"],
+              ["Linux", "x86-64 with glibc 2.35: Ubuntu 22.04, Debian 12, Fedora 36 and newer", "Beta: Ubuntu 22.04 and Debian 12 or later", "Preview: Ubuntu 24.04 and 26.04, Debian 13, Fedora 43 and 44"],
+              ["Reviewing changes", "Diff, with comments on lines", "Diff, with comments on lines", "Review panel"],
+              ["Git worktrees", "Yes", "Yes", "Yes"],
+              ["Editing code", "Editor with language servers", "File editor", "Not checked"],
+              ["Work on another machine", "Tasks from the board only, on a computer you have paired or over SSH. So far checked only by automated tests", "SSH, cloud sessions", "Not checked"]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "h2": "When something else suits you more",
+      "parts": [
+        {
+          "ul": [
+            "<b>You use Claude Code alone and want it in the cloud, or on folders over SSH.</b> Take Anthropic’s app. Glint has neither.",
+            "<b>You live in VS Code and its extensions.</b> Stay there: Claude Code and Codex both have an extension for it.",
+            "<b>You are happy in the terminal.</b> Then you do not need a window. Glint can also run an agent’s own terminal screen as a chat, if you want both."
+          ]
+        }
+      ]
+    },
+    {
+      "h2": "What Glint does not have",
+      "parts": [
+        {
+          "ul": [
+            "A debugger.",
+            "Signed installers. They are not signed by Apple or Microsoft yet, so the first launch shows a warning. <a href=\"/install/\">The install page</a> says what to press and how to check the file.",
+            "Extensions that run code. Themes, icon themes and snippets made for VS Code do work.",
+            "Folders over SSH, cloud agents and a phone app.",
+            "Builds for ARM on Windows and Linux."
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": {
+    "h2": "Questions",
+    "items": [
+      { "q": "Do I need an API key?", "a": "No. If Claude Code is signed in with your Claude plan, Glint uses that. If you have set <code>ANTHROPIC_API_KEY</code>, Claude Code takes the key instead. In the terminal it asks you first." },
+      { "q": "Is there a window for Claude Code on Fedora?", "a": "Glint runs on Fedora 36 and newer. Anthropic’s own app is for Debian and Ubuntu, and its documentation sends Fedora users to the command line." },
+      { "q": "Does it run Cursor’s agent?", "a": "Glint can start it, but we have tested it only up to the sign-in since Cursor became Grok Build. Do not choose Glint for it yet." },
+      { "q": "Who makes Glint?", "a": "Glint is an independent program. Anthropic and OpenAI have no part in it and do not endorse it." }
+    ]
+  },
+  "sources": {
+    "h2": "Where the facts come from",
+    "links": [
+      { "text": "Claude Code on desktop, Anthropic’s documentation", "href": "https://code.claude.com/docs/en/desktop" },
+      { "text": "Claude Desktop on Linux, Anthropic’s documentation", "href": "https://code.claude.com/docs/en/desktop-linux" },
+      { "text": "Codex in the ChatGPT desktop app for Linux, OpenAI’s announcement", "href": "https://community.openai.com/t/codex-in-chatgpt-desktop-app-for-linux-is-now-in-preview/1390027" }
+    ]
+  }
+}

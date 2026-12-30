@@ -1,0 +1,16 @@
+error: `cx.notify()` called during render schedules a re-render every render pass
+  --> $DIR/notify_in_render.rs:20:9
+   |
+LL |         cx.notify();
+   |         ^^^^^^^^^^^
+   |
+   = note: `#[deny(notify_in_render)]` on by default
+
+error: `cx.notify()` called during render schedules a re-render every render pass
+  --> $DIR/notify_in_render.rs:33:13
+   |
+LL |             cx.notify();
+   |             ^^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

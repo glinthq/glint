@@ -1,0 +1,57 @@
+// glint-extension.json — the Stripe connector (spec 026)
+{
+  "id": "stripe",
+  "name": "Stripe",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Payments, customers and Stripe's documentation, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "payments",
+    "billing"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "stripe",
+        "remote": {
+          "url": "https://mcp.stripe.com"
+        },
+        "signIn": {
+          "oauth": true,
+          "token": {
+            "header": "Authorization",
+            "value": "Bearer {token}",
+            "label": "Stripe agent API key",
+            "create": "https://dashboard.stripe.com/apikeys"
+          }
+        },
+        "tools": [
+          {
+            "name": "stripe_api_search",
+            "description": "Finds the Stripe API calls for a task."
+          },
+          {
+            "name": "stripe_api_read",
+            "description": "Reads from your Stripe account."
+          },
+          {
+            "name": "stripe_api_write",
+            "description": "Changes your Stripe account."
+          },
+          {
+            "name": "get_stripe_account_info",
+            "description": "Says which account is connected."
+          },
+          {
+            "name": "search_stripe_documentation",
+            "description": "Searches Stripe's documentation."
+          }
+        ]
+      }
+    ]
+  }
+}

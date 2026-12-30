@@ -1,0 +1,21 @@
+[package]
+name = "word-count"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+# A component is a library: Glint calls what it exports.
+crate-type = ["cdylib"]
+
+[dependencies]
+glint-extension-api = { path = "../../api" }
+
+# Its own workspace: an extension is built on its own.
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

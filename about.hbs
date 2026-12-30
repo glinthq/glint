@@ -1,0 +1,28 @@
+# Third-party licences
+
+Glint links the Rust crates below. Where a crate publishes no licence text of its own, the standard
+one stands here, and the crate's authors after its name, if its `Cargo.toml` says who they are. The
+fonts, icons, colours and code that come without a crate are at the end; `NOTICE` says where they
+are used. This file is made by `scripts/third-party-licenses.sh` (cargo-about, `about.toml`); do not
+edit it by hand.
+
+## Overview
+
+{{#each overview}}
+- {{{name}}} ({{count}})
+{{/each}}
+
+{{#each licenses}}
+## {{{name}}}
+
+Used by:
+
+{{#each used_by}}
+- [{{crate.name}} {{crate.version}}]({{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}}){{#unless ../source_path}}{{#if (ne ../id "Apache-2.0")}}{{#each crate.authors}}{{#if @first}}, by {{else}}, {{/if}}{{{this}}}{{/each}}{{/if}}{{/unless}}
+{{/each}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

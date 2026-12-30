@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Markdown Preview · states</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.st{--win:#0A0A0A;--isl:#171717;--pop:#1C1C1C;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.16);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--dim:#8A8A8A;--faint:#525252;--acc:#00BC7D;--hov:rgba(255,255,255,.045);--code:rgba(255,255,255,.08);--seti:#519ABA;--shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,monospace;border-radius:12px;padding:20px 8px 8px;display:flex;flex-direction:column;gap:14px}
+.st.light{--win:#F5F5F5;--isl:#FFFFFF;--pop:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--dim:#737373;--faint:#B5B5B5;--acc:#009966;--hov:rgba(0,0,0,.035);--code:rgba(0,0,0,.055);--seti:#3B7EA1;--shadow:0 12px 32px rgba(0,0,0,.12)}
+.st *{box-sizing:border-box}
+.row{display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px;flex:1;min-height:0}
+.cap{font-size:12px;color:var(--dim);font-weight:600;padding:0 6px}
+.isl{background:var(--isl);border:1px solid var(--bd);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.tabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px}
+.tab{height:28px;display:flex;align-items:center;gap:7px;padding:0 11px;border-radius:8px;font-size:13px;color:var(--fg);background:var(--hov);border:1px solid var(--bd2);white-space:nowrap}
+.tab .x{color:var(--dim);font-size:11px;margin-left:3px}
+.pv{flex:1;position:relative;padding:22px 28px;font-size:14px;line-height:1.6;color:var(--fg2)}
+.pv p{margin:0 0 14px}
+.pv a{color:var(--acc);text-decoration:none}
+.pv a.hot{text-decoration:underline}
+.pv code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:13px;color:var(--fg);font-family:inherit}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;padding:24px}
+.empty b{font-size:13px;color:var(--fg);font-weight:600}
+.empty span{font-size:12.5px;color:var(--mut)}
+.broken{border:1px dashed var(--bd2);border-radius:8px;height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--mut);font-size:12.5px}
+.broken b{color:var(--fg2);font-weight:500}
+.broken small{font-size:11.5px;color:var(--dim)}
+.tip{position:absolute;z-index:3;white-space:nowrap;background:var(--pop);border:1px solid var(--bd);border-radius:7px;padding:4px 8px;font-size:12px;color:var(--fg);box-shadow:var(--shadow);display:flex;gap:10px}
+.tip span{color:var(--dim)}
+</style>
+</helmet>
+<div class="st {{theme}}" style="width: 1440px; height: 560px">
+<div class="row">
+<div style="display: flex; flex-direction: column; gap: 8px; min-height: 0">
+<div class="cap">Empty file</div>
+<div class="isl" style="flex: 1">
+<div class="tabs"><span class="tab"><span style="display: flex; color: var(--seti)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg></span>Preview NOTES.md<span class="x">✕</span></span></div>
+<div class="pv"><div class="empty"><b>NOTES.md is empty</b><span>Type in the editor and the preview follows.</span></div></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; min-height: 0">
+<div class="cap">An image that is not there</div>
+<div class="isl" style="flex: 1">
+<div class="tabs"><span class="tab"><span style="display: flex; color: var(--seti)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg></span>Preview RELEASING.md<span class="x">✕</span></span></div>
+<div class="pv">
+<p>The release script signs the archive, then uploads it with the feed:</p>
+<div class="broken"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="22" y1="2" y2="22"></line><path d="M10.41 10.41a2 2 0 1 1-2.83-2.83"></path><line x1="13.5" x2="6" y1="13.5" y2="21"></line><line x1="18" x2="21" y1="12" y2="15"></line><path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59"></path><path d="M21 15V5a2 2 0 0 0-2-2H9"></path></svg><b>Release flow</b><small>images/release-flow.png was not found</small></div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; min-height: 0">
+<div class="cap">A link under the pointer</div>
+<div class="isl" style="flex: 1">
+<div class="tabs"><span class="tab"><span style="display: flex; color: var(--seti)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg></span>Preview README.md<span class="x">✕</span></span></div>
+<div class="pv">
+<p>It draws every pixel itself on the GPU through <a href="https://www.gpui.rs">GPUI</a>, so it stays smooth on large files.</p>
+<p>See <a class="hot" href="RELEASING.md">RELEASING.md</a> for the rest, and <a href="CHANGELOG.md#030">what changed in 0.3.0</a>.</p>
+<span class="tip" style="left: 68px; top: 132px">docs/RELEASING.md<span>opens its preview</span></span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { theme: this.props.theme ?? 'dark' };
+  }
+}
+</script>
+</body>
+</html>

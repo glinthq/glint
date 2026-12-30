@@ -1,0 +1,11 @@
+// A comment.
+__global__ void add(float *a) {}
+void host(int n) { if (n > 0) a[0] = 1.0f; }
+~~~ colors
+Comment             // A comment.
+Control             if
+BuiltinType         «void» host
+Number              1.0f
+~~~ outline
+Function add
+Function host

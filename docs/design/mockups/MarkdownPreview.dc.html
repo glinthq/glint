@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Markdown Preview · to the side</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mp{--win:#0A0A0A;--isl:#171717;--pop:#1C1C1C;--bd:rgba(255,255,255,.10);--bd2:rgba(255,255,255,.16);--fg:#FAFAFA;--fg2:#D4D4D4;--mut:#A1A1A1;--dim:#8A8A8A;--faint:#525252;--acc:#00BC7D;--acc-bd:rgba(0,188,125,.40);--pri:#006045;--prifg:#ECFDF5;--hov:rgba(255,255,255,.045);--sel:rgba(255,255,255,.07);--cur:rgba(255,255,255,.04);--code:rgba(255,255,255,.08);--block:rgba(255,255,255,.035);--seti:#519ABA;--note:#7DD3FC;--x-text:#E5E5E5;--x-punct:#A3A3A3;--x-title:#5EE9B5;--x-link:#7DD3FC;--x-str:#FDE68A;--x-kw:#5EE9B5;--x-fn:#7DD3FC;--x-par:#FED7AA;--x-tag:#FDA4AF;--x-attr:#F9A8D4;--x-url:#8A8A8A;--shadow:0 12px 32px rgba(0,0,0,.45);box-sizing:border-box;background:var(--win);color:var(--fg);font-family:'JetBrains Mono',ui-monospace,monospace;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;position:relative}
+.mp.light{--win:#F5F5F5;--isl:#FFFFFF;--pop:#FFFFFF;--bd:#E5E5E5;--bd2:#D4D4D4;--fg:#0A0A0A;--fg2:#404040;--mut:#636363;--dim:#737373;--faint:#B5B5B5;--acc:#009966;--acc-bd:rgba(0,153,102,.40);--pri:#007A55;--prifg:#ECFDF5;--hov:rgba(0,0,0,.035);--sel:rgba(0,0,0,.055);--cur:rgba(0,0,0,.035);--code:rgba(0,0,0,.055);--block:rgba(0,0,0,.03);--seti:#3B7EA1;--note:#0369A1;--x-text:#171717;--x-punct:#737373;--x-title:#007A55;--x-link:#0369A1;--x-str:#B45309;--x-kw:#007A55;--x-fn:#0369A1;--x-par:#9A3412;--x-tag:#BE123C;--x-attr:#BE185D;--x-url:#737373;--shadow:0 12px 32px rgba(0,0,0,.12)}
+.mp *{box-sizing:border-box}
+.tb{height:40px;flex:none;display:flex;align-items:center;gap:4px;padding:0 14px;position:relative}
+.lights{display:flex;gap:8px;margin-right:14px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.ic{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--mut)}
+.tbc{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:22px;align-items:center;font-size:13px}
+.tbc b{font-weight:600;color:var(--fg)}
+.tbc span{color:var(--mut)}
+.tbr{margin-left:auto;display:flex;gap:4px;align-items:center}
+.body{flex:1;display:flex;gap:8px;padding:0 8px;min-height:0}
+.isl{background:var(--isl);border:1px solid var(--bd);border-radius:12px;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;position:relative}
+.files{width:270px;flex:none}
+.ed{flex:1}
+.tabs{height:38px;flex:none;display:flex;align-items:center;gap:2px;padding:0 6px}
+.tab{height:28px;display:flex;align-items:center;gap:7px;padding:0 11px;border-radius:8px;font-size:13px;color:var(--mut);border:1px solid transparent;white-space:nowrap}
+.tab.on{background:var(--hov);color:var(--fg)}
+.tab.focus{border-color:var(--bd2);background:var(--hov);color:var(--fg)}
+.tab .x{color:var(--dim);font-size:11px;margin-left:3px}
+.plus{color:var(--dim);padding:0 10px;font-size:16px}
+.spacer{flex:1}
+.act{width:24px;height:24px;border-radius:7px;border:0;background:transparent;color:var(--mut);display:flex;align-items:center;justify-content:center;padding:0;margin-right:2px;position:relative;cursor:pointer}
+.act:hover,.act.hot{background:var(--sel);color:var(--fg)}
+.tip{position:absolute;top:30px;right:-4px;z-index:5;white-space:nowrap;background:var(--pop);border:1px solid var(--bd);border-radius:7px;padding:4px 8px;font-size:12px;color:var(--fg);box-shadow:var(--shadow);display:flex;gap:10px}
+.tip span{color:var(--dim)}
+.tree{padding:2px 8px;font-size:13px}
+.tree div{height:26px;display:flex;align-items:center;gap:7px;color:var(--fg2);white-space:nowrap;padding-left:6px}
+.tree .root{font-weight:600;color:var(--fg)}
+.tree .sel{background:var(--sel);border-radius:6px;color:var(--fg)}
+.seti{color:var(--seti);display:flex;flex:none}
+.src{flex:1;min-height:0;overflow:hidden;padding-top:4px;font-size:13px;line-height:22px;position:relative}
+.r{display:flex;height:22px;white-space:pre;color:var(--x-text)}
+.r.cur{background:var(--cur)}
+.ln{width:44px;padding-right:14px;text-align:right;color:var(--faint);flex:none;font-size:12px}
+.r.cur .ln{color:var(--fg)}
+.caret{display:inline-block;width:2px;height:18px;background:var(--acc);vertical-align:-4px;margin-left:1px}
+.p{color:var(--x-punct)}.h{color:var(--x-title);font-weight:700}.t{color:var(--x-text)}.l{color:var(--x-link)}.u{color:var(--x-url);text-decoration:underline;text-decoration-color:var(--faint)}.c{color:var(--x-str)}.k{color:var(--x-kw)}.tg{color:var(--x-tag)}.at{color:var(--x-attr)}.s{color:var(--x-str)}.b{color:var(--fg);font-weight:700}
+.chip{position:absolute;top:8px;right:14px;z-index:3;display:flex;align-items:center;gap:7px;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--bd2);background:var(--isl);color:var(--fg);font:500 12px 'JetBrains Mono',monospace;cursor:pointer}
+.chip span{color:var(--dim);font-weight:400}
+.chip.hot{background:var(--sel)}
+.pv{flex:1;min-height:0;overflow:hidden;position:relative}
+.col{padding:26px 32px 40px;font-size:14px;line-height:1.6;color:var(--fg2)}
+.wide .col{max-width:860px;margin:0 auto;padding:34px 44px 48px}
+.col p{margin:0 0 14px}
+.col a{color:var(--acc);text-decoration:none}
+.col a:hover{text-decoration:underline}
+.col code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:13px;color:var(--fg);font-family:inherit}
+.logo{display:block;height:56px;margin:4px 0 18px}
+.h2{font-size:20px;font-weight:600;color:var(--fg);line-height:1.3;padding-bottom:8px;border-bottom:1px solid var(--bd);margin:26px 0 14px}
+.tbl{border:1px solid var(--bd);border-radius:10px;margin:0 0 14px;font-size:13.5px}
+.trow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);border-top:1px solid var(--bd);position:relative}
+.trow:first-child{border-top:0}
+.trow > div{padding:7px 12px}
+.trow.head > div{color:var(--mut);font-weight:500}
+.mark::before{content:"";position:absolute;left:-17px;top:4px;bottom:4px;width:2px;border-radius:2px;background:var(--acc)}
+.alert{border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin:0 0 14px;display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:10px;row-gap:2px;font-size:13.5px}
+.alert .ai{color:var(--note);display:flex;padding-top:3px}
+.alert .at2{color:var(--fg);font-weight:600}
+.alert .ab{grid-column:2;color:var(--mut)}
+.cb{background:var(--block);border:1px solid var(--bd);border-radius:10px;padding:11px 14px;margin:0 0 14px;font-size:13px;line-height:22px;white-space:pre;position:relative;overflow:hidden}
+.cb .lang{position:absolute;top:8px;right:10px;display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--dim)}
+.cb .cp{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--mut);border:1px solid var(--bd);background:var(--isl)}
+.fn{color:var(--x-fn)}.pa{color:var(--x-par)}
+.tasks{margin:0 0 14px;padding:0;list-style:none}
+.tasks li{display:flex;align-items:flex-start;gap:10px;margin:3px 0}
+.box{width:15px;height:15px;border-radius:4px;flex:none;margin-top:4px;display:flex;align-items:center;justify-content:center}
+.box.on{background:var(--pri);color:var(--prifg)}
+.box.off{border:1px solid var(--bd2)}
+.shot{display:block;width:100%;border-radius:8px;border:1px solid var(--bd)}
+.thumb{position:absolute;right:3px;width:6px;border-radius:3px;background:var(--bd2)}
+.menu{position:absolute;z-index:6;width:300px;background:var(--pop);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--shadow);padding:4px;font-size:12.5px}
+.mi{height:28px;display:flex;align-items:center;padding:0 8px;border-radius:6px;color:var(--fg)}
+.mi span{margin-left:auto;color:var(--dim)}
+.mi.hot{background:var(--sel)}
+.mi .mic{display:flex;color:var(--mut);margin-right:8px}
+.msep{height:1px;background:var(--bd);margin:4px -4px}
+.sb{height:28px;flex:none;display:flex;align-items:center;padding:0 16px;font-size:12px;color:var(--mut);gap:6px}
+.sb .r2{margin-left:auto;display:flex;gap:14px;align-items:center}
+.sbi{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 7px;margin:0 -7px;border-radius:6px;color:var(--mut)}
+.sbi.hot{background:var(--sel);color:var(--fg)}
+.sbi .g{color:var(--acc);display:flex}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;color:var(--mut)}
+</style>
+</helmet>
+<div class="mp {{theme}}" style="width: 1440px; height: 900px">
+<div class="tb">
+<div class="lights"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>
+<span class="ic" style="color: var(--fg)"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M3 15h18"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M15 4v16"></path></svg></span>
+<div class="tbc"><b>glint ⌄</b><span>main</span></div>
+<div class="tbr">
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h7l-1 8 9-12h-7z"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"></path></svg></span>
+<span class="ic"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><circle cx="12" cy="12" r="8"></circle></svg></span>
+</div>
+</div>
+<div class="body">
+<div class="isl files">
+<div class="tabs"><span class="tab on">Files</span><span class="tab">Git <span style="color: var(--acc)">3</span></span></div>
+<div class="tree">
+<div class="root">glint</div>
+<div>› .github</div>
+<div>› assets</div>
+<div>› crates</div>
+<div>› docs</div>
+<div>› site</div>
+<div style="padding-left: 6px">Cargo.toml</div>
+<div><span class="seti"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V7l4 5 4-5v10"></path><path d="M17 7v10"></path><path d="m14 14 3 3 3-3"></path></svg></span>CHANGELOG.md</div>
+<div class="sel"><span class="seti"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V7l4 5 4-5v10"></path><path d="M17 7v10"></path><path d="m14 14 3 3 3-3"></path></svg></span>README.md</div>
+<div>rust-toolchain.toml</div>
+</div>
+</div>
+
+<sc-if value="{{showSource}}" hint-placeholder-val="{{ true }}">
+<div class="isl ed">
+<div class="tabs">
+<span class="tab">Cargo.toml<span class="x">✕</span></span>
+<span class="{{srcTabCls}}"><span class="seti"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V7l4 5 4-5v10"></path><path d="M17 7v10"></path><path d="m14 14 3 3 3-3"></path></svg></span>README.md<span class="x">✕</span></span>
+<span class="plus">+</span>
+<span class="spacer"></span>
+<sc-if value="{{entryA}}" hint-placeholder-val="{{ true }}">
+<button class="{{actCls}}" aria-label="Open Preview to the Side" onClick="{{toggle}}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M16 12h2"></path><path d="M16 8h2"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path><path d="M6 12h2"></path><path d="M6 8h2"></path></svg><sc-if value="{{tip}}" hint-placeholder-val="{{ false }}"><span class="tip">Open Preview to the Side<span>⌘K V</span></span></sc-if></button>
+</sc-if>
+</div>
+<div class="src">
+<sc-if value="{{entryC}}" hint-placeholder-val="{{ false }}"><button class="{{chipCls}}" onClick="{{toggle}}"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg>Preview<span>⌘K V</span></button></sc-if>
+<sc-for list="{{rows}}" as="row" hint-placeholder-count="30"><div class="{{row.cls}}"><span class="ln">{{row.n}}</span><span><sc-for list="{{row.segs}}" as="s" hint-placeholder-count="3"><span class="{{s.c}}">{{s.t}}</span></sc-for></span></div></sc-for>
+</div>
+<sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
+<div class="menu" style="left: 236px; top: 262px">
+<div class="mi">Add Line to Chat<span>⌘L</span></div>
+<div class="mi">Add Line to New Chat</div>
+<div class="msep"></div>
+<div class="mi">Open Preview<span>⇧⌘V</span></div>
+<div class="mi hot">Open Preview to the Side<span>⌘K V</span></div>
+<div class="msep"></div>
+<div class="mi">Cut<span>⌘X</span></div>
+<div class="mi">Copy<span>⌘C</span></div>
+<div class="mi">Paste<span>⌘V</span></div>
+<div class="msep"></div>
+<div class="mi">Command Palette…<span>⇧⌘P</span></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showPreview}}" hint-placeholder-val="{{ true }}">
+<div class="{{pvIslCls}}">
+<div class="tabs">
+<sc-if value="{{tabMode}}" hint-placeholder-val="{{ false }}"><span class="tab"><span class="seti"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V7l4 5 4-5v10"></path><path d="M17 7v10"></path><path d="m14 14 3 3 3-3"></path></svg></span>README.md<span class="x">✕</span></span></sc-if>
+<span class="{{pvTabCls}}"><span style="display: flex; color: var(--seti)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M16 12h2"></path><path d="M16 8h2"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path><path d="M6 12h2"></path><path d="M6 8h2"></path></svg></span>Preview README.md<span class="x">✕</span></span>
+<span class="plus">+</span>
+<span class="spacer"></span>
+<sc-if value="{{entryA}}" hint-placeholder-val="{{ true }}">
+<button class="act" aria-label="Open Source"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12.5 8 15l2 2.5"></path><path d="m14 12.5 2 2.5-2 2.5"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"></path></svg></button>
+</sc-if>
+</div>
+<div class="pv">
+<div class="col">
+<img class="logo" src="{{logo}}" alt="Glint">
+<p>A fast, native code editor for macOS, Windows and Linux, written in Rust. It draws every pixel itself on the GPU through <a href="https://www.gpui.rs">GPUI</a>.</p>
+<div class="h2">Install</div>
+<div class="tbl">
+<div class="trow head"><div>System</div><div>How</div></div>
+<div class="trow"><div>macOS 11 or later</div><div>the disk image</div></div>
+<div class="{{markRow}}"><div>Windows 10 or later</div><div>the installer, no admin rights</div></div>
+<div class="trow"><div>Linux, glibc 2.35</div><div><code>install.sh</code> into <code>~/.local</code></div></div>
+</div>
+<div class="alert"><span class="ai"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg></span><span class="at2">Note</span><span class="ab">To build from source you need Rust 1.100.0, pinned in <code>rust-toolchain.toml</code>.</span></div>
+<div class="cb"><span class="lang">bash<span class="cp"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg></span></span><span class="fn">cargo</span> run <span class="pa">--release</span> <span class="pa">-p</span> glint-app <span class="pa">--</span> /path/to/project</div>
+<div class="h2">Before a release</div>
+<ul class="tasks">
+<li><span class="box on"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><span>Write the version's section in <code>CHANGELOG.md</code></span></li>
+<li><span class="box on"><svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></span><span>Bump the version in <code>Cargo.toml</code></span></li>
+<li><span class="box off"></span><span>Run <code>scripts/check.sh</code>, then tag the commit</span></li>
+</ul>
+<p>See <a href="RELEASING.md">RELEASING.md</a> for the rest.</p>
+<img class="shot" src="{{shot}}" alt="Glint: two editors side by side">
+</div>
+<span class="thumb" style="{{thumbStyle}}"></span>
+</div>
+</div>
+</sc-if>
+</div>
+<div class="sb">
+<span>glint</span><span style="color: var(--faint)">/</span><span>README.md</span><span style="color: var(--faint)">›</span><span>{{crumb}}</span>
+<span class="r2">
+<sc-if value="{{editorStatus}}" hint-placeholder-val="{{ true }}"><span>12:31</span><span>Spaces: 2</span><span>UTF-8</span><span>LF</span><span>Markdown</span></sc-if>
+<sc-if value="{{entryB}}" hint-placeholder-val="{{ false }}"><span class="{{sbiCls}}"><span class="g"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"></path><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"></path></svg></span>{{sbLabel}}</span></sc-if>
+<span class="sbi"><span class="g"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"></path><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"></path></svg></span>v0.3.0</span>
+</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"mode":{"editor":"enum","options":["side","tab","source"],"default":"side"},"entry":{"editor":"enum","options":["tabrow","infobar","chip"],"default":"tabrow"},"menu":{"editor":"boolean","default":false},"tip":{"editor":"boolean","default":false},"sync":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  rows(theme) {
+    const logo = theme === 'light' ? 'logo-on-light.svg' : 'logo-on-dark.svg';
+    const P = 'p', H = 'h', T = 't', L = 'l', U = 'u', C = 'c', K = 'k', TG = 'tg', AT = 'at', S = 's';
+    return [
+      [1, [['<', P], ['img', TG], [' src', AT], ['=', P], ['"assets/brand/' + logo + '"', S]]],
+      ['', [['     alt', AT], ['=', P], ['"Glint"', S], [' height', AT], ['=', P], ['"56"', S], ['>', P]]],
+      [2, []],
+      [3, [['A fast, native code editor for macOS, Windows and', T]]],
+      ['', [['Linux, written in Rust. It draws every pixel itself', T]]],
+      ['', [['on the GPU through ', T], ['[', P], ['GPUI', L], ['](', P], ['https://www.gpui.rs', U], [')', P], ['.', T]]],
+      [4, []],
+      [5, [['## ', P], ['Install', H]]],
+      [6, []],
+      [7, [['| ', P], ['System', T], [' | ', P], ['How', T], [' |', P]]],
+      [8, [['| --- | --- |', P]]],
+      [9, [['| ', P], ['macOS 11 or later', T], [' | ', P], ['the disk image', T], [' |', P]]],
+      [10, [['| ', P], ['Windows 10 or later', T], [' | ', P], ['the installer, no admin rights', T], [' |', P]], true],
+      [11, [['| ', P], ['Linux, glibc 2.35', T], [' | ', P], ['`install.sh`', C], [' into ', T], ['`~/.local`', C], [' |', P]]],
+      [12, []],
+      [13, [['> ', P], ['[!NOTE]', K]]],
+      [14, [['> ', P], ['To build from source you need Rust 1.100.0,', T]]],
+      ['', [['pinned in ', T], ['`rust-toolchain.toml`', C], ['.', T]]],
+      [15, []],
+      [16, [['```', P], ['bash', K]]],
+      [17, [['cargo run --release -p glint-app -- /path/to/project', T]]],
+      [18, [['```', P]]],
+      [19, []],
+      [20, [['## ', P], ['Before a release', H]]],
+      [21, []],
+      [22, [['- [x] ', P], ["Write the version's section in ", T], ['`CHANGELOG.md`', C]]],
+      [23, [['- [x] ', P], ['Bump the version in ', T], ['`Cargo.toml`', C]]],
+      [24, [['- [ ] ', P], ['Run ', T], ['`scripts/check.sh`', C], [', then tag the commit', T]]],
+      [25, []],
+      [26, [['See ', T], ['[', P], ['RELEASING.md', L], ['](', P], ['RELEASING.md', U], [')', P], [' for the rest.', T]]],
+      [27, []],
+      [28, [['![', P], ['Glint: two editors side by side', L], [']', P]]],
+      ['', [['(', P], ['docs/images/glint-' + (theme === 'light' ? 'light' : 'dark') + '.png', U], [')', P]]]
+    ].map((r) => {
+      const segs = r[1].map((s) => ({ t: s[0], c: s[1] }));
+      if (r[2]) segs.push({ t: '', c: 'caret' });
+      return { n: String(r[0]), cls: r[2] ? 'r cur' : 'r', segs: segs };
+    });
+  }
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const mode0 = this.props.mode ?? 'side';
+    const entry = this.props.entry ?? 'tabrow';
+    const st = this.state || {};
+    const mode = st.mode || mode0;
+    const sync = this.props.sync ?? true;
+    const side = mode === 'side';
+    const tab = mode === 'tab';
+    const light = theme === 'light';
+    const toggle = () => this.setState({ mode: mode === 'source' ? 'side' : 'source' });
+    return {
+      theme: theme,
+      rows: this.rows(theme),
+      showSource: mode !== 'tab',
+      showPreview: mode !== 'source',
+      tabMode: tab,
+      entryA: entry === 'tabrow',
+      entryB: entry === 'infobar',
+      entryC: entry === 'chip',
+      menu: (this.props.menu ?? false) && mode !== 'tab',
+      tip: this.props.tip ?? false,
+      toggle: toggle,
+      actCls: (this.props.tip ?? false) ? 'act hot' : 'act',
+      chipCls: (this.props.tip ?? false) ? 'chip hot' : 'chip',
+      srcTabCls: 'tab focus',
+      pvTabCls: tab ? 'tab focus' : 'tab on',
+      pvIslCls: tab ? 'isl ed wide' : 'isl ed',
+      markRow: sync && side ? 'trow mark' : 'trow',
+      logo: light ? '/_blob/fb00a00942280cdad2cdbda1a31b5f8d' : '/_blob/d4bf9a41245191ee2f0afeac885636e3',
+      shot: light ? '/_blob/4f96ff5dae3578b23730056ae407f2d0' : '/_blob/3eab24e8d19a83b0f48d11d996c17d1e',
+      thumbStyle: tab ? 'top: 6px; height: 420px' : 'top: 6px; height: 560px',
+      crumb: 'Install',
+      editorStatus: !tab,
+      sbLabel: tab ? 'Source' : 'Preview',
+      sbiCls: (this.props.tip ?? false) ? 'sbi hot' : 'sbi'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# glint-updates: Glint's update feed at dl.tryglint.dev (README.md).
+name = "glint-updates"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+routes = [{ pattern = "dl.tryglint.dev", custom_domain = true }]
+
+[vars]
+# The repository whose releases carry the feed and the archives.
+REPO = "glinthq/glint"
+# SHA-256 of the unlisted path part in ~/.config/glint-release/update-url; the
+# part itself is never stored here.
+PATH_SHA256 = "9c12f04cb74f90fc23cff1a8b870a349bf261c1c6b041de0ce6c4d647a907775"
+
+# Umami's website ids for what the worker counts (README.md, "What it counts"): tryglint.dev's for
+# downloads, "Glint app — counts, not people" for the app's update checks and updates. Not secret.
+# Empty: nothing is sent for that website.
+STATS_SITE_ID = "86033d85-7bde-4fbf-8524-e21af5f3cf49"
+STATS_APP_ID = "a88c3c19-3e35-4bbf-85dd-a35744ba79a7"
+
+# GITHUB_TOKEN is a secret: npx wrangler secret put GITHUB_TOKEN
+# STATS_KEY is a secret, the one tryglint.dev's server has: npx wrangler secret put STATS_KEY
+# Without it nothing is counted.

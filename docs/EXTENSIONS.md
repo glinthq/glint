@@ -1,0 +1,537 @@
+# Writing a Glint extension
+
+A Glint extension is a folder with a manifest, `glint-extension.json`, and the files it names.
+Version 1 of the manifest describes data: language servers, formatters and the programs they
+download, the programs of tools Glint drives, color themes, file icon themes and snippets. For these
+Glint's own code does the work. What data cannot say, code can: a server whose command depends on
+the project, or a command of your own (WebAssembly; see "Code" below). Linters Glint does not drive
+come later. Extensions are published in Glint's store (see "Publishing" below).
+
+## Try it
+
+1. Make a folder with a `glint-extension.json` (below).
+2. In Glint, run **Extensions: Install Extension from Location…** and choose the folder.
+   Glint checks the manifest and links the folder: it reads it where it is.
+3. Edit the folder, then run the command again. Glint reads it again, restarts its
+   language servers, and fetches what its tools and formatters download.
+
+A manifest that fails its checks is not installed. The notification gives the first error
+with its line and column: ``glint-extension.json:12:5: unknown field `languageServer` ``.
+The Installed tab (**Extensions: Show Installed Extensions**) lists the extension first,
+under *Glint Extensions*, with what it may do, in sentences Glint writes from the
+manifest, in the language of the person's interface. Your names (the formatter's, a
+theme's label) are shown as you write them.
+
+## The manifest
+
+JSON, as Glint's settings are: comments and trailing commas are allowed. Every field this
+Glint does not know is an error, at any level, so a typo is never quietly ignored. A
+manifest written for a newer Glint is refused by its `glint` range instead.
+
+```jsonc
+// glint-extension.json — the TypeScript extension
+{
+  "id": "typescript",
+  "name": "TypeScript and JavaScript",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Completions, problems, go to definition and rename for TypeScript and JavaScript, with TypeScript 7.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.5.0",
+  "keywords": ["javascript", "tsx", "jsx", "node"],
+  "contributes": {
+    "languageServers": [
+      {
+        "id": "typescript",
+        "name": "TypeScript",
+        "languages": ["typescript", "typescriptreact", "javascript", "javascriptreact"],
+        // the project's own TypeScript 7, as Node.js finds it from the project's `typescript`
+        "programs": [
+          { "resolve": "@typescript/typescript-{npm-os}-{npm-cpu}/lib/tsc", "from": "typescript", "args": ["--lsp", "--stdio"] }
+        ],
+        "download": { "from": "tsc", "args": ["--lsp", "--stdio"] }
+      }
+    ]
+  },
+  "downloads": {
+    "tsc": {
+      "npm": "@typescript/typescript-{npm-os}-{npm-cpu}",
+      "version": "7.0.2",
+      "program": "lib/tsc",
+      "integrity": {
+        "macos-aarch64": "sha512-gowzar9MwS/aRWp6f3a4KUqzRjAZjOsmGNCM6LcTgXum+dBfgsBVMN+AgvOCCbguXyick6LJhpBszxMebJ8syA==",
+        "windows-x86_64": "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="
+      }
+    }
+  }
+}
+```
+
+The whole file is in `crates/glint-extensions/tests/fixtures/glint/typescript/`.
+
+| Field | Needed | What it is |
+|---|---|---|
+| `id` | yes | 2 to 40 lower-case letters, digits and dashes, starting with a letter or digit, and not a name Windows keeps for devices (`con`, `prn`, `aux`, `nul`, `com1`–`com9`, `lpt1`–`lpt9`). The folder's name and the prefix of its commands and settings keys. |
+| `name`, `description` | yes | For people. The description is one line. |
+| `version` | yes | A semantic version: `1.0.0`. |
+| `publisher` | yes | Who publishes it. |
+| `license` | yes | An SPDX id: `MIT`, `Apache-2.0`. |
+| `repository` | yes | The `https://` address of its source. |
+| `glint` | yes | The Glint versions it works with, as a semver range: `>=0.5.0`. Outside it, Glint refuses the extension with "Needs Glint 0.7.0 or newer". |
+| `icon` | no | A square PNG or SVG in the folder, at most 256 px. |
+| `keywords` | no | Words search finds it by. |
+| `standsInFor` | no | The Open VSX ids (lower case) whose work it does. |
+| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands` and `configuration`. |
+| `downloads` | no | The programs it fetches, by name. |
+| `code` | no | `{ "wasm": "extension.wasm", "api": "0.1" }`: its code, and the API it was built for ("Code" below). |
+| `permissions` | no | What its code may do beyond its sandbox; only with `code`. |
+
+Paths in the manifest are relative to the extension's folder, written with `/`. A path
+with `..` or one that starts at a root or a drive is an error.
+
+## Language servers
+
+```jsonc
+"languageServers": [
+  {
+    "id": "marksman",
+    "name": "Marksman",
+    "languages": ["markdown"],
+    "programs": [
+      { "name": "marksman", "args": ["server"], "project": "none" }
+    ],
+    "download": { "from": "marksman", "args": ["server"] },
+    "settings": { "marksman": { "toc": true } },
+    "initializationOptions": {}
+  }
+]
+```
+
+| Field | What it is |
+|---|---|
+| `id` | Its id in `glint.lsp.servers.<id>`. The id of a server Glint knows (`typescript`, `python`, `rust-analyzer`, `gopls`) adds this extension's programs and download to it; a new id is a new server. |
+| `name` | For people: the title bar, the ⚡ tooltip, messages. |
+| `languages` | The LSP language ids it serves. Each must be one Glint detects (`markdown`, `toml`, `zig` …); an unknown one is an error. |
+| `programs` | Where a project or its person may have it (see below). |
+| `download` | `{ "from": "<download>", "args": [...] }`: the program to fetch when none of `programs` is found. `from` must name an entry of `downloads`. |
+| `settings` | What it reads through `workspace/configuration`, by section. The person's `glint.lsp.servers.<id>.settings` are merged over it. |
+| `initializationOptions` | Its `initializationOptions`; the person's are merged over them. |
+
+A program is one of:
+
+- `{ "name": "marksman", "args": [...], "project": "node" | "python" | "none" }`: a
+  command. With `node` it is looked for in the project's `node_modules/.bin` first, with
+  `python` in its `.venv` and `venv` (and `node_modules/.bin`), then on `PATH`.
+- `{ "path": "tools/marksman", "args": [...] }`: a file searched from the opened file's
+  folder up to the project's root.
+- `{ "resolve": "<package>/<path in it>", "from": "<package>", "args": [...] }`: a file of a
+  package found as Node.js would find it from the project's package `from`, after
+  following links, so npm's, pnpm's and Yarn's layouts all work.
+
+On Windows a program is looked for with the system's suffixes (`.exe`, `.cmd`), as on
+`PATH`.
+
+**Which program runs**, in order: the person's `glint.lsp.servers.<id>.path`; the
+project's own install (Glint's own programs for the server first, then the extension's);
+the extension's download; `PATH` and the toolchains' folders. The arguments and defaults
+belong to the program that is found: an extension's program keeps its own `args` and the
+manifest's `settings` and `initializationOptions`; the person's `args` reach it only
+together with `path`.
+
+**When.** A server from an extension runs only in a trusted folder, with `glint.smartMode`
+and `glint.lsp.enabled` on, as every language server in Glint does. Its download is
+fetched on the server's first start, so opening files in a folder that is not trusted
+downloads nothing.
+
+A file gets one server. A new server serves the languages no server serves yet; when two
+extensions serve one language, the one installed first does.
+
+## Formatters
+
+A program that reads a file's text on its input and writes it formatted on its output
+(`"glint": ">=0.7.0"`):
+
+```jsonc
+"formatters": [{
+  "id": "shfmt",                         // what "editor.defaultFormatter" names
+  "name": "shfmt",
+  "languages": ["shellscript"],
+  "program": { "download": "shfmt" },    // or { "name": "shfmt" }
+  "args": ["-filename", "${file}", "-"]  // reads its input, writes its output
+}]
+```
+
+| Field | What it is |
+|---|---|
+| `id` | Its id in `editor.defaultFormatter`: 2 to 40 lower-case letters, digits and dashes. Glint's own names (`prettier`, `biome`, `ruff` and the language servers' ids) come first, so choose another. |
+| `name` | For people: Format Document With…, messages, the ⚡ tooltip. |
+| `languages` | The LSP language ids it formats. Each must be one Glint detects. |
+| `program` | `{ "download": "<download>" }`, or `{ "name": "<command>", "project": "node" \| "python" \| "none" }`, found as a language server's command is. |
+| `args` | Its arguments, with `${file}` (the file's path), `${fileDirname}`, `${tabSize}` and `${insertSpaces}`. |
+
+It is **used only where `editor.defaultFormatter` names it**, `"[language]"` blocks
+included, as in VS Code. Format Document With… lists it for its languages where its
+program is found, and Configure Default Formatter… can make it the default. It formats
+whole files only: Format Selection says so. It runs on the file's unsaved text, in the
+project root, only in a trusted folder with `glint.smartMode` on; its output replaces the
+text in one undo step. A non-zero exit or a timeout is said as Prettier's are, with the
+first line it wrote to its error output.
+
+## Tools
+
+Prettier, Biome and Ruff are tools Glint's own code drives; an extension gives one's
+program and nothing changes in how Glint uses it (`"glint": ">=0.7.0"`):
+
+```jsonc
+"tools": [{ "id": "ruff", "download": "ruff" }]
+```
+
+`id` is `prettier`, `biome` or `ruff` (another is refused: "Glint has no tool named …"),
+and `download` names an entry of `downloads`. Prettier's download is a script with
+`"runsWith": "node"`; Biome's and Ruff's are programs. Glint looks for a tool's program in
+`prettier.prettierPath` (Prettier only), then the project's own install, then the
+extension's download, then `PATH`.
+
+## Downloads
+
+A download names one program, at one pinned version, with a checksum for each system it
+has a build for. The checksum is in the manifest, so what is checked is what the author
+pinned, not what a registry says today.
+
+```jsonc
+"downloads": {
+  // npm: one package per system, each with npm's dist.integrity (SHA-512) of that version
+  "tsc": {
+    "npm": "@typescript/typescript-{npm-os}-{npm-cpu}",
+    "version": "7.0.2",
+    "program": "lib/tsc",
+    "integrity": { "macos-aarch64": "sha512-…", "windows-x86_64": "sha512-…" }
+  },
+  // a GitHub release: each asset with its SHA-256, since a release's assets can be replaced
+  "ruff": {
+    "github": "astral-sh/ruff",
+    "tag": "0.17.6",
+    "assets": {
+      "macos-aarch64": { "file": "ruff-aarch64-apple-darwin.tar.gz", "sha256": "…", "program": "ruff-aarch64-apple-darwin/ruff" },
+      "windows-x86_64": { "file": "ruff-x86_64-pc-windows-msvc.zip", "sha256": "…", "program": "ruff.exe" }
+    }
+  }
+}
+```
+
+- **Systems** are `macos-aarch64`, `macos-x86_64`, `linux-x86_64`, `linux-aarch64`,
+  `windows-x86_64`, `windows-aarch64`. A system with no entry has no build: Glint says
+  "No build for this system (linux-aarch64)" and looks on `PATH` instead.
+- **Placeholders** in npm names and paths: `{npm-os}` (`darwin`, `linux`, `win32`),
+  `{npm-cpu}` (`arm64`, `x64`), `{os}` (`macos`, `linux`, `windows`), `{arch}`
+  (`aarch64`, `x86_64`), `{rust-target}` (`aarch64-apple-darwin`,
+  `x86_64-pc-windows-msvc`, …).
+- **`program`** is the path inside the unpacked download (an npm tarball's `package/`
+  folder is dropped).
+- **`"runsWith": "node"`** marks a script Node.js runs. Without Node.js, Glint says the
+  server "needs Node.js" with Node.js's Install Guide.
+- **Archives**: `.tgz` and `.tar.gz`, `.zip`, `.gz` (one file), or a plain file. Nothing
+  is unpacked outside the download's folder: a path with `..`, an absolute path or a link
+  that points out is refused.
+- **When**: the store fetches every download at install; a folder's server downloads are
+  fetched on the server's first start, and its tools' and formatters' when the folder is
+  linked.
+- **Where**: `<data>/extensions/<id>/downloads/<name>/<version>/` (`folder-downloads/` for
+  an extension installed from a folder), through a `.download-*` folder renamed into
+  place, so a stopped or failed download leaves nothing. A download that does not match
+  its checksum is deleted. A new version goes beside the old one; the old one is removed
+  once nothing runs it.
+- The network is HTTPS only.
+
+To pin an npm package's integrity, read it from the registry:
+`npm view @typescript/typescript-darwin-arm64@7.0.2 dist.integrity`.
+
+## Color themes, file icon themes, snippets
+
+The shapes are VS Code's, so a VS Code theme or snippet file works as it is:
+
+```jsonc
+"contributes": {
+  "themes": [{ "label": "Dusk", "uiTheme": "vs-dark", "path": "themes/dusk.json" }],
+  "iconThemes": [{ "id": "dusk-icons", "label": "Dusk Icons", "path": "icons/theme.json" }],
+  "snippets": [{ "language": "rust", "path": "snippets/rust.json" }]
+}
+```
+
+`uiTheme` is `vs`, `vs-dark`, `hc-black` or `hc-light`. A theme without a `label` takes its
+`id`. A snippets file without a `language` serves the languages its snippets' `scope`
+names. They appear in Color Theme…, File Icon Theme… and the snippet list under the
+extension's name.
+
+## MCP servers (connectors)
+
+A connector gives agents an MCP server. It runs nothing of its own in Glint: Glint adds its server
+to the list it gives every agent (MCP Servers), where it shows as From the store. A remote one:
+
+```jsonc
+"contributes": {
+  "mcpServers": [{
+    "name": "linear",
+    "remote": { "url": "https://mcp.linear.app/mcp" },   // "type": "sse" for an SSE server
+    "signIn": {
+      "oauth": true,                                     // the agents sign in themselves
+      "token": {                                         // or a token kept in the keychain
+        "header": "Authorization",
+        "value": "Bearer {token}",
+        "label": "Linear API key",
+        "create": "https://linear.app/settings/account/security"
+      }
+    },
+    "settings": [{ "id": "team", "label": "Team", "required": true, "header": "X-Team" }],
+    "tools": [{ "name": "list_issues", "description": "Lists issues." }]
+  }]
+}
+```
+
+A local one runs a package at an exact version, with npx (`"npx": "@playwright/mcp@0.0.87"`),
+uvx (`"uvx": "mcp-server-git==2025.1.14"`) or one of the extension's downloads (`"from":
+"<download>"`), with `args`; its settings are `env` variables. The rules, which the store's
+check also applies:
+
+- A server is `remote` or `local`, not both. A remote address is `https://`.
+- No text has `${…}`: a connector cannot name your environment or your secrets.
+- `signIn` is for a remote server, and names `oauth`, `token` or both; `value` holds
+  `{token}`.
+- A setting's `id` is lower-case letters, digits and dashes. A `secret` one has no
+  `default`; its value goes to the keychain unless the person unticks it.
+- `name` is the server's name in every agent: two extensions cannot give the same one.
+- `"glint": ">=0.8.0"`: older Glints do not read `mcpServers`.
+
+The person's changes (`enabled`, `disabledTools`, a token's header, a setting's value) go to
+`glint.mcp.servers.<name>` as an entry with neither `command` nor `url`, merged over the
+connector's server. Uninstalling removes the server, that entry and the secrets kept for it.
+
+## Code
+
+An extension can have code: a WebAssembly component, written in Rust, which Glint runs in a
+sandbox. It can do two things in this version: answer for a language server (its command,
+options and settings), and run commands. It has no panels, no network and no way to write files
+or start programs itself. Use it only for what the manifest's data cannot say; an extension
+without code starts nothing and asks for less.
+
+```jsonc
+"glint": ">=0.10.0",                                  // older Glints run no code
+"code": { "wasm": "extension.wasm", "api": "0.1" },
+"permissions": {
+  "programs": ["lua-language-server"],                // names it may find and have Glint run
+  "files": ["project"]                                // read the open project's files
+},
+"contributes": {
+  "languageServers": [{
+    "id": "lua", "name": "Lua Language Server", "languages": ["lua"],
+    "hooks": ["command", "initializationOptions", "workspaceConfiguration"]
+  }],
+  "commands": [{
+    "id": "lua-tools.sortRequires", "title": "Sort Requires", "category": "Lua",
+    "l10n": { "ru": { "title": "Сортировать require" } }
+  }],
+  "configuration": {
+    "lua-tools.style": {
+      "type": "string", "enum": ["std", "compact"], "default": "std",
+      "description": "How the requires are written."
+    }
+  }
+}
+```
+
+### Write and try it
+
+1. Beside the manifest make a crate, a library with `crate-type = ["cdylib"]`, that depends on
+   `glint-extension-api` from [glinthq/extensions](https://github.com/glinthq/extensions). Its
+   README has a whole extension in twenty lines, and `examples/` there has two:
+   `word-count` (a command) and `server-hook` (a server's command).
+2. Build it and put the component where `code.wasm` says:
+
+   ```bash
+   rustup target add wasm32-wasip2
+   cargo build --release --target wasm32-wasip2
+   cp target/wasm32-wasip2/release/lua_tools.wasm extension.wasm
+   ```
+
+3. Install the folder with **Extensions: Install Extension from Location…**. After a new build
+   run the command again.
+
+What the code prints, and its `host::log` lines, are in Glint's log under the extension's id.
+
+Do not commit the component: the registry builds it from your source and takes no `.wasm` file.
+Commit `Cargo.lock`, which the build needs.
+
+### Hooks
+
+A server that lists `hooks` asks the extension instead of the manifest:
+
+- `command`: which program to start, with which arguments and environment. It replaces
+  `programs` and `download`. The program must be one of the extension's downloads
+  (`host::download`), or a name in `permissions.programs` that `host::which` found: the project's
+  own copy, then `PATH`. Glint refuses any other, and refuses environment variables that make a
+  program load other code (`LD_*`, `DYLD_*`, `PATH`, `NODE_OPTIONS`, `PYTHONPATH` and others it
+  knows).
+- `initializationOptions` and `workspaceConfiguration`: the server's options and settings, as
+  JSON text. The person's `glint.lsp.servers.<id>` are merged over them.
+
+Everything said under "Language servers" holds: the folder is trusted, and nothing is asked until
+a file of its languages opens. When one of your settings changes, your servers with hooks start
+again.
+
+### Commands
+
+A command's id starts with the extension's id and a dot. The person finds it in ⇧⌘P
+(Ctrl+Shift+P) as "Category: Title"; the category is the extension's name when you give none. It can have a key in
+`keymap.json`, and the key's `args` reach `run_command` as JSON text (`null` without). As a
+server, a command runs only in a trusted folder and with `glint.smartMode` on:
+
+```jsonc
+{ "key": "ctrl+alt+w", "command": "lua-tools.sortRequires", "args": { "all": true } }
+```
+
+From a command, and only from one, the code can use:
+
+- `active_document`: the open file's path, language, text and selections;
+- `apply_edits`: changes to an open document, as one step of its undo. Only a document this same
+  command got from `active_document`, or a file it read with `read_file`. The offsets are bytes of
+  the text it got there. If the document changed since, the edits are refused: read it again;
+- `open`: a file of an open project, with the `files` permission;
+- `pick`: a list to choose from. In a hook it answers `None` at once.
+
+`notify` shows a notification, from a hook too. A notification with buttons and a list both wait
+for the person, and `None` means they closed it. A notification shows at most three buttons; when
+it leaves the screen unanswered it waits in the bell's list.
+
+The extension has one thread. While it waits for an answer, its other commands and hooks wait
+too, so ask only in a command, and only when you cannot go on without the answer.
+
+### Settings
+
+`configuration` adds settings. A key starts with the extension's id and a dot, and has a `type`
+(`string`, `number`, `integer`, `boolean`, `array`), a `default` and a `description`; `enum`,
+`minimum`, `maximum` and `items` are optional. The keys are checked in `settings.json` as Glint's
+own are and have a section on the Settings page. `host::setting("lua-tools.style")` gives the
+value as JSON text. An extension reads its own keys only.
+
+### Limits, and when it fails
+
+Glint loads the code at its first call, never at start. A hook has 2 seconds of its own running,
+a command 30; waiting for the person or for a download is not counted. It has 256 MB of memory.
+
+A call that fails, crashes or runs past a limit is said once, for example "The Lua Tools
+extension stopped: it ran past its time." The code starts afresh at its next call, so keep
+nothing important in memory. After the third stop in ten minutes it stays off until Glint
+restarts. Return an `Err` with a sentence for the person when something is missing: say what, and
+what to do about it.
+
+## What an extension may do
+
+Glint writes what an extension may do from its manifest, and shows it in the Installed
+tab before anything runs:
+
+- "Downloads typescript-darwin-arm64 7.0.2 from registry.npmjs.org, SHA-512 checked"
+- "Runs it as the language server of TypeScript, TypeScript JSX, JavaScript and JavaScript
+  JSX files, in trusted folders, with your user's rights"
+- "Runs shfmt as the formatter of Shell Script files, in trusted folders, with your user's
+  rights"
+- "Runs it as the formatter and linter of Python files, in trusted folders, with your
+  user's rights" (a tool)
+- "Color themes: Dusk, Dusk Soft"
+- "Connects your agents to mcp.linear.app" and "Signs in through Glint (OAuth), once for every agent, or with
+  a Linear API key kept in your keychain." (a connector)
+
+An extension with code says so and names each thing its code may do beyond the sandbox:
+
+- "Runs code in Glint's sandbox"
+- "May run lua-language-server"
+- "May read the project's files"
+
+Without the last one the code still sees the file you run its command on.
+
+The programs an extension starts are not sandboxed: a language server runs with your
+rights, as in every editor. Whatever its manifest says, an extension never runs a program
+other than its downloads or the programs its manifest names, never runs anything in a
+folder that is not trusted or with `glint.smartMode` off, never writes outside its
+downloads folder, never reaches the network except for its downloads, and never starts
+with Glint: it acts when a file of its languages opens or you run its command.
+
+## Turning an extension off
+
+**Extensions: Disable Extension** (`glint.extensions.disable`, `{"id": "…", "scope":
+"user" | "project"}`) and **Extensions: Enable Extension** (`glint.extensions.enable`)
+write `glint.extensions.disabled`: in your settings it is off everywhere, in a project's
+`.glint/settings.json` it is off in that project too (and for everyone who opens the
+project, if the file is committed). A disabled extension gives nothing; its files and
+downloads stay. In the Installed tab, ⌥↵ (Alt+Enter) disables or enables the selected
+one, and ⌘↵ (Ctrl+Enter) uninstalls it.
+
+## Publishing
+
+Glint's store is built from the public repository
+[glinthq/extensions](https://github.com/glinthq/extensions), whose README says every step;
+its first contents are in this repository's `infra/extensions-registry/`. In short:
+
+1. Put the extension in a public GitHub repository, with a licence file (`LICENSE`,
+   `LICENCE` or `COPYING`) and an OSI-approved licence in `license`.
+2. Set `publisher` to the repository's GitHub owner, in lower case.
+3. Open a pull request on `glinthq/extensions` that adds `entries/<id>.json`:
+
+   ```json
+   { "repository": "https://github.com/you/your-extension", "commit": "<the full SHA>", "path": "" }
+   ```
+
+4. CI checks it with `glint-store check`, the same code Glint uses: the manifest's checks,
+   the id free or yours, a newer version, a `glint` range no lower than the first Glint that
+   reads the fields you use, the licence, every download against the checksum you pinned,
+   and an archive of at most 20 MB and 2,000 files with no links. If the extension has code, CI
+   builds it from its source with `cargo build --release --locked`, on a machine that holds
+   no secret. The bot comments the
+   permission sentences Glint will show, in English, and marks **needs review** each one
+   that asks for
+   something new.
+5. The team reviews it: the source and manifest of a first version, the bot's comment for an
+   update. When it is merged, CI builds the archive from your source at that commit, uploads
+   it, and signs a new index. Glint installs it from the Glint tab, and updates to your next
+   version by itself unless it asks for a new permission, which waits for the person.
+
+You can run the checks yourself before the pull request, from the Glint repository:
+
+```bash
+cargo run -p glint-extensions --bin glint-store -- check path/to/your-extension --owner your-github-name
+```
+
+For an extension with code this runs its `cargo build`, build scripts included.
+
+The store never takes an uploaded archive or binary, and publishing needs no account in it. A version that
+turns out to be malicious or dangerous is withdrawn: every Glint removes it at its next
+check and says why.
+
+## Installs, ratings and reviews
+
+Glint shows how often an extension of the store was installed and how people rate it. Both are
+hints. An install counts once a day for each internet address, so one computer cannot run a count
+up, but many can; updates do not count.
+
+Anyone with a GitHub account at least 30 days old can rate an extension from its page in Glint: one
+to five stars and, if they like, up to 1,000 characters. One account has one review of an
+extension, and can change or delete it. The extension's publisher cannot rate it. A list shows the
+average once there are three ratings. Anyone signed in can report a review, and Glint's team reads
+the reports by hand and hides what is spam, abuse or not about the extension.
+
+What the store keeps about people:
+
+- **For counts:** nothing about a person. It keeps the number of installs for each extension and
+  day. To count an address once, it keeps a hash of it, made with a random value that changes every
+  day; both are deleted when the day is over. It never stores the address.
+- **For a review:** the GitHub account's id, its login and the day it was created, the stars, the
+  text, and when it was written and changed. Everyone sees the login with the review. Deleting the
+  review deletes all of it, unless the team hid it: then what is said of the account stays, without the
+  stars and the text, so that the account cannot post another.
+- **For a report:** the account that reported, the reason and the date. Only the team sees them.
+
+Glint signs in to the store with GitHub's own page, apart from the sign-in for GitHub Actions. It
+gets a token that can only read a public profile, sends it once to `extensions.tryglint.dev`, which
+reads the login and discards it, and keeps the store's own session in the system's keychain for 90
+days. Someone who does not sign in sends the store nothing about themselves: only which archive they
+download, and whether it is an install or an update.

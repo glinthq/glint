@@ -1,0 +1,72 @@
+import { readFile } from "fs";
+/** Docs */
+export interface Shape { area(): number; name?: string }
+type Id = string | number;
+enum Color { Red, Green }
+const MAX_COUNT = 10;
+export class Circle<T> extends Base implements Shape {
+  private readonly r: number = 1;
+  constructor(r: number) { super(); this.r = r; }
+  area(): number {
+    if (this.r > 0) { return Math.PI * this.r ** 2; }
+    const xs = [1, 2].map((x) => x * 2);
+    console.log(`r=${this.r}\n`, /ab+c/g, null, true);
+    return new Circle(2).area();
+  }
+}
+// line
+function greet(name: string, ...rest: any[]): void {}
+~~~ colors
+Comment             // line
+DocComment          /** Docs */
+Keyword             import  interface  class  private  readonly
+Control             if  return
+Function            greet
+Method              area  constructor  map
+Type                Shape  Id  Circle  Base
+BuiltinType         number  void
+Constructor         new «Circle»
+VariableBuiltin     super  this  console
+Parameter           constructor(«r»  ((«x»)  greet(«name»  rest
+Property            name
+Constant            Red  MAX_COUNT  null
+Boolean             true
+String              "fs"
+StringEscape        \n
+StringSpecial       ab+c
+Operator            =>
+Punctuation         ${
+PunctuationBracket  <
+~~~ text
+
+export interface Shape { area(): number; name: string }
+type Id = string;
+enum Color { Red }
+namespace Geo { export const ORIGIN = 0; }
+export abstract class Base { abstract size(): number; }
+export class Circle extends Base {
+  radius = 1;
+  constructor() { super(); }
+  size(): number { return 1; }
+}
+export function area(s: Shape): number { return s.area(); }
+export const toId = (n: number): Id => String(n);
+const MAX = 3;
+let counter = 0;
+~~~ outline
+Interface Shape
+  Method area
+  Field name
+TypeAlias Id
+Enum Color
+Module Geo
+Class Base
+  Method size
+Class Circle
+  Field radius
+  Method constructor
+  Method size
+Function area
+Function toId
+Constant MAX
+Variable counter

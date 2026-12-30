@@ -1,0 +1,15 @@
+# A comment.
+! Another comment.
+app.name=Demo
+app.url = https://example.com/${app.name}
+server.port: 8080
+~~~ colors
+Comment             # A comment.  ! Another comment.
+Property            «app».name
+String              Demo
+Operator            =
+Punctuation         ${
+~~~ outline
+Variable app.name
+Variable app.url
+Variable server.port

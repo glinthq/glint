@@ -1,0 +1,37 @@
+// glint-extension.json — the Context7 connector (spec 026)
+{
+  "id": "context7",
+  "name": "Context7",
+  "version": "1.0.0",
+  "publisher": "glint",
+  "description": "Up-to-date documentation of libraries, for every agent.",
+  "license": "MIT",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.8.0",
+  "keywords": [
+    "mcp",
+    "documentation",
+    "docs",
+    "libraries"
+  ],
+  "contributes": {
+    "mcpServers": [
+      {
+        "name": "context7",
+        "remote": {
+          "url": "https://mcp.context7.com/mcp"
+        },
+        "tools": [
+          {
+            "name": "resolve-library-id",
+            "description": "Finds a library's Context7 id."
+          },
+          {
+            "name": "query-docs",
+            "description": "Reads a library's documentation."
+          }
+        ]
+      }
+    ]
+  }
+}

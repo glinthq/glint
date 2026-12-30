@@ -1,0 +1,24 @@
+// glint-extension.json — an example of an extension with code: one command.
+{
+  "id": "word-count",
+  "name": "Word Count",
+  "version": "0.1.0",
+  "publisher": "glint",
+  "description": "Shows how many words the active document has.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.10.0",
+  // the component the registry builds from this folder's source (`cargo build --release
+  // --target wasm32-wasip2`), and the API it was built for
+  "code": { "wasm": "extension.wasm", "api": "0.1" },
+  "contributes": {
+    "commands": [
+      {
+        "id": "word-count.count",
+        "title": "Count Words",
+        "category": "Word Count",
+        "l10n": { "ru": { "title": "Посчитать слова" } }
+      }
+    ]
+  }
+}
