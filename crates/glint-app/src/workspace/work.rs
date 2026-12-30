@@ -185,9 +185,9 @@ fn next_work_id() -> u64 {
 
 /// What the window asks of Work about the tasks as the window reads, shows and writes them.
 pub trait WorkTasks: WorkWindow {
-    /// The project opened last can belong to another window. Work follows its own host,
-    /// including a guest folder. Read once per action so the next one sees edits to a
-    /// folder whose settings the app is not watching.
+    /// The settings of the window's own folder: the project opened last can belong to another
+    /// window. Read once per action so the next one sees edits to a folder whose settings the
+    /// app is not watching.
     fn work_settings(&self, cx: &App) -> Arc<Settings> {
         match self.work_root(cx) {
             Some(root) => glint_base::config::settings_for_project(&root, cx),

@@ -747,8 +747,8 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   splits, layout persistence, CommandPopup, keymap dispatch, live settings, terminal, info
   bar, notifications, menus. In wave 2 it uses its own placeholder items where the editor and
   tools will go and must not depend on glint-editor or glint-tools. Wave 3 swaps them in.
-  Work's own files (`workspace/work*.rs`, `workspace/youtrack_*.rs`) do not know the window: their
-  functions are traits over any `work_asks::WorkWindow`, which lists all that Work asks of its window,
+  Work's own files (`workspace/work*.rs`, not `worktrees.rs`, and `workspace/youtrack_*.rs`) do not
+  know the window: their functions are traits over any `work_asks::WorkWindow`, which lists all that Work asks of its window,
   and `workspace/work_window.rs` is the window's answer. They run in the update that called them, so
   what they ask happens at once and in order; an entity of their own would have to update the window
   from inside its update, and GPUI panics on that.
