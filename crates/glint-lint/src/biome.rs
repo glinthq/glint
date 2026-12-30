@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::process::{self, Cancel};
 use crate::text::{Lines, explain};
-use crate::{Error, Finding, Found, Linter, Severity};
+use crate::{Error, Finding, Found, Linter, Position, Severity};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
@@ -111,9 +111,11 @@ fn first_diagnostic(said: &str) -> String {
         .to_string()
 }
 
-/// The findings in Biome's JSON for `path`. Spans are byte offsets in the
-/// source it read: the one it sends along, else `disk`.
+/// The findings in Biome's JSON for `path`, whose text on the disk is `disk`. A finding with no
+/// place in the file is left out. Biome calls this format experimental, and 2.4.0 changed it: the
+/// words went from `description` to `message`, and [`place`] and [`fixable`] say what else.
 fn findings(value: &Value, path: &Path, disk: &str) -> Vec<Finding> {
+    let lines = Lines::new(disk);
     let mut out = Vec::new();
     for diagnostic in value
         .get("diagnostics")
@@ -121,52 +123,76 @@ fn findings(value: &Value, path: &Path, disk: &str) -> Vec<Finding> {
         .into_iter()
         .flatten()
     {
-        let location = diagnostic.get("location");
-        let Some(span) = location
-            .and_then(|l| l.get("span"))
-            .and_then(Value::as_array)
+        let Some((start, end)) = diagnostic
+            .get("location")
+            .and_then(|location| place(location, &lines))
         else {
             continue;
         };
-        let (Some(start), Some(end)) = (
-            span.first().and_then(Value::as_u64),
-            span.get(1).and_then(Value::as_u64),
-        ) else {
-            continue;
-        };
-        let source = location
-            .and_then(|l| l.get("sourceCode"))
-            .and_then(Value::as_str)
-            .unwrap_or(disk);
-        let lines = Lines::new(source);
-        let start = lines.position(saturate(start));
         let text = |key: &str| diagnostic.get(key).and_then(Value::as_str);
         out.push(Finding {
             path: path.to_path_buf(),
             start,
-            end: lines.position(saturate(end)).max(start),
+            end: end.max(start),
             severity: match text("severity") {
                 Some("warning") => Severity::Warning,
-                Some("information") => Severity::Info,
+                // The second is the word before 2.4.0.
+                Some("info" | "information") => Severity::Info,
                 Some("hint") => Severity::Hint,
                 _ => Severity::Error,
             },
-            message: text("description").unwrap_or_default().to_string(),
+            // Before 2.4.0 `message` was there too, as a list of styled pieces.
+            message: text("description")
+                .or_else(|| text("message"))
+                .unwrap_or_default()
+                .to_string(),
             linter: Linter::Biome,
             code: text("category").map(str::to_owned),
-            fixable: diagnostic
-                .get("tags")
-                .and_then(Value::as_array)
-                .is_some_and(|tags| tags.iter().any(|tag| tag.as_str() == Some("fixable"))),
+            fixable: fixable(diagnostic),
         });
     }
     out
 }
 
+/// Where a finding is. Since Biome 2.4.0: `start` and `end`, each a line and a column from 1, the
+/// column in characters; line 0 is Biome's word for no place in the file. Before: `span`, byte
+/// offsets in the file. The `sourceCode` beside it is not used: some versions drop parts of emoji
+/// and accents from it, and the offsets are not moved to match.
+fn place(location: &Value, lines: &Lines) -> Option<(Position, Position)> {
+    if let Some(span) = location.get("span") {
+        let at = |index: usize| Some(lines.position(saturate(span.get(index)?.as_u64()?)));
+        return Some((at(0)?, at(1)?));
+    }
+    let at = |key: &str| {
+        let point = location.get(key)?;
+        let line = point.get("line")?.as_u64().filter(|line| *line > 0)?;
+        Some(lines.at_chars(line, point.get("column")?.as_u64()?))
+    };
+    Some((at("start")?, at("end")?))
+}
+
+/// Whether Biome says that it can fix a finding. Before 2.4.0 it tagged each one it could. Since
+/// then a fix shows only as the text of an advice, and only for some rules: its JSON keeps an
+/// advice when it points at a place in the file.
+fn fixable(diagnostic: &Value) -> bool {
+    let any = |key: &str, says: &dyn Fn(&Value) -> bool| {
+        diagnostic
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(says))
+    };
+    any("tags", &|tag| tag.as_str() == Some("fixable"))
+        || any("advices", &|advice| {
+            advice
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|text| text.starts_with("Safe fix:"))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Position;
     #[cfg(unix)]
     use crate::test_support::TempDir;
 
@@ -177,6 +203,78 @@ mod tests {
       {"category":"parse","severity":"error","description":"Expected an expression","location":{"path":{"file":"a.js"},"span":[10,11]},"tags":[]},
       {"category":"configuration","severity":"information","description":"No span here","location":{"path":null},"tags":[]}
     ]}"#;
+
+    /// The text of [`PLACES`]: a character of four bytes and two UTF-16 units before a finding,
+    /// and a finding of several lines.
+    const PLACES_TEXT: &str = "let a = 1\nconst é = \"😀\"; debugger; foo(é)\nfunction f() {\n\treturn a;\n\tfoo(\n\t\t\"b\"\n\t);\n}\n";
+
+    /// What Biome 2.6.12 printed for [`PLACES_TEXT`], `useConst` set to `info` (the summary cut).
+    const PLACES: &str = r#"{"summary":{"errors":2,"warnings":1,"infos":1},"diagnostics":[
+{"severity":"info","message":"This let declares a variable that is only assigned once.","category":"lint/style/useConst","location":{"path":"a.js","start":{"line":1,"column":1},"end":{"line":1,"column":4}},"advices":[{"start":{"line":1,"column":5},"end":{"line":1,"column":6},"text":"Safe fix: Use const instead."}]},
+{"severity":"warning","message":"This function f is unused.","category":"lint/correctness/noUnusedVariables","location":{"path":"a.js","start":{"line":3,"column":10},"end":{"line":3,"column":11}},"advices":[]},
+{"severity":"error","message":"This is an unexpected use of the debugger statement.","category":"lint/suspicious/noDebugger","location":{"path":"a.js","start":{"line":2,"column":16},"end":{"line":2,"column":25}},"advices":[]},
+{"severity":"error","message":"This code will never be reached ...","category":"lint/correctness/noUnreachable","location":{"path":"a.js","start":{"line":5,"column":2},"end":{"line":7,"column":4}},"advices":[{"start":{"line":4,"column":2},"end":{"line":4,"column":11},"text":"... because this statement will return from the function beforehand"}]}
+],"command":"lint"}"#;
+
+    /// What Biome 2.6.12 printed for a file over `files.maxSize` (the summary cut): line 0 is no
+    /// place in the file.
+    const NO_PLACE: &str = r#"{"summary":{"warnings":1},"diagnostics":[
+{"severity":"warning","message":"The size of the file is 130 B, which exceeds the configured maximum of 10 B for this project.\nUse the `files.maxSize` configuration to change the maximum size of files processed, or `files.includes` to ignore the file.","category":"lint","location":{"path":"a.js","start":{"line":0,"column":0},"end":{"line":0,"column":0}},"advices":[]}
+],"command":"lint"}"#;
+
+    #[test]
+    fn findings_are_read_from_lines_and_character_columns() {
+        let value: Value = serde_json::from_str(PLACES).unwrap();
+        let found = findings(&value, Path::new("/p/a.js"), PLACES_TEXT);
+        let brief: Vec<_> = found
+            .iter()
+            .map(|f| (f.code.as_deref(), f.severity, f.start, f.end, f.fixable))
+            .collect();
+        // `debugger;` is at character column 16; é takes two bytes and 😀 four.
+        let line = PLACES_TEXT.lines().nth(1).unwrap();
+        assert_eq!(line.find("debugger;"), Some(19));
+        assert_eq!(
+            brief,
+            [
+                (
+                    Some("lint/style/useConst"),
+                    Severity::Info,
+                    Position::new(0, 0),
+                    Position::new(0, 3),
+                    true
+                ),
+                (
+                    Some("lint/correctness/noUnusedVariables"),
+                    Severity::Warning,
+                    Position::new(2, 9),
+                    Position::new(2, 10),
+                    false
+                ),
+                (
+                    Some("lint/suspicious/noDebugger"),
+                    Severity::Error,
+                    Position::new(1, 19),
+                    Position::new(1, 28),
+                    false
+                ),
+                // An advice that is no fix.
+                (
+                    Some("lint/correctness/noUnreachable"),
+                    Severity::Error,
+                    Position::new(4, 1),
+                    Position::new(6, 3),
+                    false
+                ),
+            ]
+        );
+        assert_eq!(
+            found[2].message,
+            "This is an unexpected use of the debugger statement."
+        );
+
+        let value: Value = serde_json::from_str(NO_PLACE).unwrap();
+        assert_eq!(findings(&value, Path::new("/p/a.js"), PLACES_TEXT), []);
+    }
 
     #[test]
     fn findings_are_read_from_byte_spans() {
@@ -205,7 +303,7 @@ mod tests {
                     Position::new(2, 24),
                     true
                 ),
-                // No source sent: the file's text. Without a span: skipped.
+                // Without a span: skipped.
                 (
                     Some("parse"),
                     Severity::Error,
@@ -214,6 +312,23 @@ mod tests {
                     false
                 ),
             ]
+        );
+    }
+
+    /// Biome 2.2.4's answer for this text (shortened): the source it sends along has lost a part
+    /// of the emoji, while the span is that of the file.
+    #[test]
+    fn a_byte_span_is_a_place_in_the_file_not_in_the_source_sent_along() {
+        let text = "\"é 👨\u{200d}👩\u{200d}👧\"; debugger;\n";
+        let value: Value = serde_json::from_str(
+            r#"{"diagnostics":[{"category":"lint/suspicious/noDebugger","severity":"error","description":"This is an unexpected use of the debugger statement.","location":{"path":{"file":"a.js"},"span":[25,34],"sourceCode":"\"é 👨\"; debugger;\n"},"tags":["fixable"],"source":null}]}"#,
+        )
+        .unwrap();
+        let found = findings(&value, Path::new("/p/a.js"), text);
+        assert_eq!(&text[25..34], "debugger;");
+        assert_eq!(
+            (found[0].start, found[0].end),
+            (Position::new(0, 25), Position::new(0, 34))
         );
     }
 

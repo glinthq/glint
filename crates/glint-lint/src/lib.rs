@@ -242,7 +242,8 @@ pub struct Finding {
     /// The rule: `no-unused-vars`, `lint/style/useConst`, `F401`,
     /// `clippy::needless_return`.
     pub code: Option<String>,
-    /// Whether the linter can fix it itself.
+    /// Whether the linter says that it can fix it itself. Biome since 2.4.0 says so for some
+    /// rules only, so `false` there is no promise that it cannot.
     pub fixable: bool,
 }
 
