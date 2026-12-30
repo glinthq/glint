@@ -44,6 +44,7 @@ mod mcp_header;
 mod menus;
 mod one_window;
 mod pairing;
+mod panels;
 mod perf_log;
 mod preview;
 mod profiles;

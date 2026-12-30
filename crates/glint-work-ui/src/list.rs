@@ -11,13 +11,12 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use glint_kit::context_menu::ContextMenuExt as _;
-use glint_kit::input::Input;
 use glint_kit::menu::{PopupMenu, PopupMenuItem};
 use glint_kit::tooltip::TooltipTrigger as _;
 use glint_l10n::{tr, translate};
 use glint_tasks::Stage;
-use glint_ui::{IconButton, IconName, icon};
-use gpui_kit::base::input::{InputEvent, InputState};
+use glint_ui::{IconButton, IconName, ToolRow, icon};
+use gpui_kit::base::input::{Escape, InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyBinding, MouseButton, MouseDownEvent,
@@ -38,9 +37,6 @@ use glint_tools::ui::{SectionHeader, selected_row, tool_root};
 pub const KEY_CONTEXT: &str = "Work";
 /// Where its keys act: not while its filter field has the keyboard.
 pub const BINDING_CONTEXT: &str = "Work && !Input";
-
-/// The height of every row of the list.
-const ROW: gpui_kit::Pixels = px(28.);
 
 /// The tool's own keys, the shared list ones: the arrows go from row to row and open or close a
 /// task, Enter and Space open a row.
@@ -430,7 +426,6 @@ pub struct WorkList {
     /// The row whose menu is open (a right click).
     menu_line: Option<usize>,
     filter: Entity<InputState>,
-    filter_shown: bool,
     scroll: UniformListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -448,7 +443,7 @@ impl WorkList {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| {
             let locale = glint_ui::locale(cx);
-            InputState::new(window, cx).placeholder(tr!(locale, "Filter tasks"))
+            InputState::new(window, cx).placeholder(tr!(locale, "Search tasks…"))
         });
         let subscription = cx.subscribe_in(
             &filter,
@@ -476,7 +471,6 @@ impl WorkList {
             selected: None,
             menu_line: None,
             filter,
-            filter_shown: false,
             scroll: UniformListScrollHandle::new(),
             _subscriptions: vec![subscription],
         }
@@ -747,52 +741,33 @@ impl WorkList {
         ))
     }
 
+    /// Empties the search; `false` when nothing is typed in it.
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.filter.read(cx).value().is_empty() {
+            return false;
+        }
+        self.filter
+            .update(cx, |filter, cx| filter.set_value("", window, cx));
+        self.state.filter.clear();
+        self.rebuild(cx);
+        true
+    }
+
     fn task_entry(&self, number: u32) -> Option<&TaskEntry> {
         self.snapshot.task(number)
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(4.))
-            .h(px(32.))
-            .px(px(10.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(t.text.primary)
-                    .child(self.snapshot.project_name()),
-            )
-            .child(
-                IconButton::new("work-filter", IconName::ListFilter)
-                    .tooltip(tr!(locale, "Filter Tasks").to_string())
-                    .toggled(self.filter_shown)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.filter_shown = !this.filter_shown;
-                        if this.filter_shown {
-                            this.filter.update(cx, |f, cx| f.focus(window, cx));
-                        } else {
-                            this.filter.update(cx, |f, cx| f.set_value("", window, cx));
-                            this.state.filter.clear();
-                            this.rebuild(cx);
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(
+        glint_ui::ToolHeader::top("work-header")
+            .search(&self.filter)
+            .action(
                 IconButton::new("work-open-board", IconName::SquareKanban)
                     .icon_selector("work-open-board")
                     .tooltip(tr!(locale, "Open Board").to_string())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(WorkEvent::OpenBoard))),
             )
-            .child(
+            .action(
                 IconButton::new("work-new-task", IconName::Plus)
                     .tooltip(tr!(locale, "New Task").to_string())
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(WorkEvent::NewTask))),
@@ -800,33 +775,20 @@ impl WorkList {
             .into_any_element()
     }
 
-    fn render_line(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_line(&self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
         let Some(line) = self.lines.get(ix).cloned() else {
             return div().into_any_element();
         };
         let selected = self.highlighted() == Some(ix);
-        let base = |depth: f32| {
-            let row = div()
-                .id(("work-row", ix))
+        let base = |depth: usize| {
+            ToolRow::new(("work-row", ix))
                 .debug_selector(move || format!("work-row-{ix}"))
-                .h(ROW)
-                .w_full()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .pl(px(8. + depth * 16.))
-                .pr(px(8.))
-                .rounded(t.radius.sm)
-                .whitespace_nowrap();
-            if selected {
-                selected_row(row, &t)
-            } else {
-                row.hover(|s| s.bg(t.surface.hover))
-            }
+                .indent(depth)
+                .selected(selected)
         };
-        let row_events = |row: gpui_kit::Stateful<gpui_kit::Div>, cx: &mut Context<Self>| {
+        let row_events = |row: ToolRow, cx: &mut Context<Self>| {
             row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(ix, cx)))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -850,6 +812,10 @@ impl WorkList {
             } => {
                 let (glyph, color) = stage_glyph(stage, &t);
                 let toggle_name = name;
+                let group = SharedString::from(format!("work-row-{ix}"));
+                // Its mark is its stage. Under the pointer, and while the keyboard is on the row, the
+                // chevron that opens it stands there instead, in the same square.
+                let on_row = self.selected == Some(ix) && self.focus_handle.is_focused(window);
                 let chevron = IconButton::new(
                     ("work-chevron", ix),
                     if expanded {
@@ -868,6 +834,31 @@ impl WorkList {
                     cx.stop_propagation();
                     this.toggle_task(&toggle_name, cx)
                 }));
+                let mark = div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size_full()
+                    .child(
+                        div()
+                            .when(on_row, |stage| stage.invisible())
+                            .group_hover(group.clone(), |stage| stage.invisible())
+                            .child(icon(glyph, px(14.), color)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            // Not `invisible`: what is not in sight takes no click, and a click on
+                            // the mark is one on the chevron that is about to stand there.
+                            .when(!on_row, |chevron| chevron.opacity(0.))
+                            .group_hover(group.clone(), |chevron| chevron.opacity(1.))
+                            .child(chevron),
+                    );
                 let warning = (!problems.is_empty()).then(|| {
                     let tip: SharedString = problems.join("\n").into();
                     div()
@@ -877,39 +868,41 @@ impl WorkList {
                         .child(icon(IconName::TriangleAlert, px(13.), t.status.warning))
                         .tip(move |_, _| glint_ui::tooltip(tip.clone()))
                 });
-                let row = base(0.)
-                    .pl(px(2.))
-                    .child(chevron)
-                    .child(icon(glyph, px(14.), color))
-                    .child(
+                let row = base(0)
+                    .group(group)
+                    .mark(mark)
+                    .title(
                         div()
                             .flex_none()
                             .text_color(t.text.faint)
                             .child(glint_tasks::format_number(number)),
                     )
-                    .child(
+                    .title(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            // A few letters of the name stay beside a long turn.
+                            .min_w(px(40.))
                             .truncate()
                             .text_color(t.text.primary)
                             .child(title),
                     )
-                    .children(warning)
-                    .children(machine.map(|machine| {
-                        div()
-                            .flex_none()
-                            .debug_selector(move || format!("work-machine-{number}"))
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(t.text.faint)
-                            .child(machine)
-                    }))
-                    .child(
+                    .when_some(warning, |row, warning| row.title(warning))
+                    .when_some(machine, |row, machine| {
+                        row.title(
+                            div()
+                                .flex_none()
+                                .debug_selector(move || format!("work-machine-{number}"))
+                                .text_size(t.font.ui_size_sm)
+                                .text_color(t.text.faint)
+                                .child(machine),
+                        )
+                    })
+                    .title(
                         div()
                             .flex()
                             .flex_shrink(1.)
                             .min_w_0()
-                            .max_w(gpui_kit::relative(0.6))
+                            .max_w(gpui_kit::relative(0.7))
                             .debug_selector(move || format!("work-turn-{number}"))
                             .child(super::turn::chip(&turn, SystemTime::now(), locale, cx))
                             .into_any_element(),
@@ -917,17 +910,16 @@ impl WorkList {
                 row_events(row, cx).into_any_element()
             }
             Line::Document { name, .. } => {
-                let row = base(1.)
-                    .pl(px(8. + 16. + 20.))
-                    .child(icon(IconName::FileText, px(14.), t.text.faint))
-                    .child(div().flex_1().min_w_0().truncate().child(name));
+                let row = base(1)
+                    .text_color(t.text.secondary)
+                    .mark(icon(IconName::FileText, px(14.), t.text.faint))
+                    .title(div().flex_1().min_w_0().truncate().child(name));
                 row_events(row, cx).into_any_element()
             }
             Line::Chat { row: chat, task } => {
-                let depth = if task.is_some() { 1. } else { 0. };
-                let indent = if task.is_some() { 8. + 16. + 20. } else { 8. };
-                // As a chat another started, or a run after the first, stands in Chats.
-                let indent = indent + if chat.under_first { 16. } else { 0. };
+                // Under its task; and as a chat another started, or a run after the first, stands in
+                // Chats.
+                let depth = usize::from(task.is_some()) + usize::from(chat.under_first);
                 let state = chat.state.and_then(State::label);
                 let end: AnyElement = match (chat.state, state) {
                     (Some(State::NeedsYou), Some(label)) => div()
@@ -955,9 +947,8 @@ impl WorkList {
                     chat.title.clone()
                 };
                 let row = base(depth)
-                    .pl(px(indent))
-                    .child(glint_tools::agents::mark(chat.agent, px(14.), cx))
-                    .child(
+                    .mark(glint_tools::agents::mark(chat.agent, px(18.), cx))
+                    .title(
                         div()
                             .flex_1()
                             .min_w_0()
@@ -965,7 +956,7 @@ impl WorkList {
                             .text_color(t.text.secondary)
                             .child(title),
                     )
-                    .child(div().flex_none().child(end));
+                    .end(end);
                 row_events(row, cx).into_any_element()
             }
             Line::Group { group, count, open } => div()
@@ -989,17 +980,17 @@ impl WorkList {
             Line::Calm => div()
                 .debug_selector(|| "work-calm".into())
                 .w_full()
-                .px(px(10.))
+                .px(px(8.))
                 .py(px(6.))
                 .text_color(t.text.faint)
                 .whitespace_normal()
                 .child(tr!(locale, "Nothing waits for you, and no agent works now.").to_string())
                 .into_any_element(),
-            Line::OpenBoard => base(0.)
+            Line::OpenBoard => base(0)
                 .debug_selector(|| "work-open-board-row".into())
                 .text_color(t.text.muted)
-                .child(icon(IconName::SquareKanban, px(14.), t.text.faint))
-                .child(
+                .mark(icon(IconName::SquareKanban, px(14.), t.text.faint))
+                .title(
                     div()
                         .flex_1()
                         .child(tr!(locale, "Open the board").to_string()),
@@ -1009,7 +1000,7 @@ impl WorkList {
             Line::Problem(why) => div()
                 .debug_selector(|| "work-problem".into())
                 .w_full()
-                .px(px(10.))
+                .px(px(8.))
                 .py(px(6.))
                 .flex()
                 .gap(px(6.))
@@ -1025,7 +1016,7 @@ impl WorkList {
             Line::NoTasks => div()
                 .debug_selector(|| "work-empty".into())
                 .w_full()
-                .px(px(10.))
+                .px(px(8.))
                 .py(px(6.))
                 .text_color(t.text.faint)
                 .whitespace_normal()
@@ -1201,19 +1192,20 @@ fn row_menu(
 }
 
 impl Render for WorkList {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
         let root = tool_root(&t)
             .id("work-tool")
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
-            .child(self.render_header(cx))
-            .when(self.filter_shown, |root| {
-                root.child(glint_ui::filter_row().child(div().flex_1().min_w_0().child(
-                    Input::new(&self.filter).prefix(icon(IconName::Search, px(14.), t.text.faint)),
-                )))
-            });
+            // In the search, Esc empties it first: then it goes on to the shell.
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                if this.clear_search(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(self.render_header(cx));
         let body: AnyElement = match self.loading {
             // The first read: nothing for a moment, then a spinner.
             Loading::Quiet => div().into_any_element(),
@@ -1221,7 +1213,7 @@ impl Render for WorkList {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .px(px(10.))
+                .px(px(14.))
                 .py(px(8.))
                 .text_color(t.text.faint)
                 .child(glint_ui::spinner(px(14.), t.text.faint, cx))
@@ -1234,13 +1226,14 @@ impl Render for WorkList {
                 let rows = uniform_list(
                     "work-rows",
                     count,
-                    cx.processor(move |this, range: Range<usize>, _window, cx| {
+                    cx.processor(move |this, range: Range<usize>, window, cx| {
                         range
                             .map(|ix| {
-                                div()
-                                    .w_full()
-                                    .px(px(6.))
-                                    .child(this.render_line(ix + notes, cx))
+                                div().w_full().px(px(6.)).child(this.render_line(
+                                    ix + notes,
+                                    window,
+                                    cx,
+                                ))
                             })
                             .collect::<Vec<_>>()
                     }),
@@ -1259,7 +1252,7 @@ impl Render for WorkList {
                             .w_full()
                             .flex_none()
                             .px(px(6.))
-                            .child(self.render_line(ix, cx))
+                            .child(self.render_line(ix, window, cx))
                     }))
                     .child(rows)
                     .into_any_element()

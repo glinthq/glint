@@ -637,6 +637,7 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Его файл сохранен как {file}.",
     ),
     ("", "More Actions", "Другие действия"),
+    ("", "Search tasks…", "Поиск задач…"),
     ("", "Search chats…", "Поиск по чатам…"),
     // ----- Chats in every window -----
     (
@@ -1907,7 +1908,6 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("stage", "In Progress", "В работе"),
     ("stage", "Review", "Ревью"),
     ("stage", "Done", "Готово"),
-    ("", "Filter Tasks", "Фильтр задач"),
     ("", "New Task", "Новая задача"),
     ("", "Open Board", "Открыть доску"),
     // The board and New Task. A task whose builder finished.
@@ -2806,8 +2806,7 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Files to exclude, e.g. *.lock",
         "Исключаемые файлы, например *.lock",
     ),
-    ("", "Filter symbols", "Фильтр символов"),
-    ("", "Filter tasks", "Фильтр задач"),
+    ("", "Search symbols…", "Поиск символов…"),
     ("", "Search settings", "Поиск параметров"),
     (
         "",

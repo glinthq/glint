@@ -75,6 +75,8 @@ gpui_kit::assets::icon_assets!(
         Crosshair,
         // A chat's goal.
         Target,
+        // New Chat, at the top of Chats.
+        SquarePen,
     ]
 );
 

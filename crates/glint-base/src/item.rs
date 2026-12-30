@@ -102,6 +102,8 @@ pub enum ItemEvent {
 /// What a choice in the list asks of its window.
 #[derive(Clone, Debug)]
 pub enum ChatsRequest {
+    /// New Chat, as ⌘N makes one.
+    New,
     /// An open chat was chosen: its tab here comes to the front, or it opens as a new tab of
     /// the middle island in focus. With `find`, its find bar opens at the first place it says
     /// that (a chat found by its text).

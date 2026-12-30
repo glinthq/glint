@@ -4,7 +4,7 @@
 //! - **By hand only.** A pinned chat stands where the person put it: a new pin goes to the
 //!   end, and after that only dragging moves it. Nothing the chat does changes its place.
 //! - **One for the app.** Every window shows the same pins in the same order. They are kept in
-//!   `pinned-chats.json` in Glint's data folder, with whether the part is folded.
+//!   `pinned-chats.json` in Glint's data folder, with which parts of the list are folded.
 //! - **Known by its session.** A pin holds what reopening the chat needs, so a pinned chat is
 //!   listed however old it is, also when its project's list no longer reaches it.
 
@@ -40,11 +40,44 @@ impl Pin {
     }
 }
 
+/// A part of the list of chats under a heading, which folds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The pinned chats.
+    Pinned,
+    /// The others.
+    Recents,
+    /// The chats found by what they say.
+    Found,
+}
+
+/// Which parts are folded. The names in the file are the fields'.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Folded {
+    /// The Pinned part, under the name it had while no other part folded.
+    #[serde(default, rename = "folded")]
+    pinned: bool,
+    #[serde(default, rename = "recentsFolded")]
+    recents: bool,
+    #[serde(default, rename = "foundFolded")]
+    found: bool,
+}
+
+impl Folded {
+    fn part(&mut self, part: Part) -> &mut bool {
+        match part {
+            Part::Pinned => &mut self.pinned,
+            Part::Recents => &mut self.recents,
+            Part::Found => &mut self.found,
+        }
+    }
+}
+
 /// What the file holds.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
-    #[serde(default)]
-    folded: bool,
+    #[serde(flatten)]
+    folded: Folded,
     #[serde(default)]
     pinned: Vec<Pin>,
 }
@@ -53,7 +86,7 @@ struct Kept {
 #[derive(Default)]
 pub struct Pins {
     pins: Vec<Pin>,
-    folded: bool,
+    folded: Folded,
     /// Where they are kept; `None` where the account's folders are not known.
     file: Option<PathBuf>,
     /// The last write: the next one waits for it, so the newest is the one that stays.
@@ -112,9 +145,10 @@ impl Pins {
         self.pins.iter().position(|pin| pin.is(agent, id))
     }
 
-    /// Whether the Pinned part is folded.
-    pub fn folded(&self) -> bool {
-        self.folded
+    /// Whether `part` is folded.
+    pub fn folded(&self, part: Part) -> bool {
+        let mut folded = self.folded;
+        *folded.part(part)
     }
 
     /// The pinned chats with their projects, in order, as far as Glint knows their agents and
@@ -238,10 +272,10 @@ pub fn unpin(agent: Agent, id: &str, cx: &mut App) {
     change(cx, |pins| pins.take(agent, id));
 }
 
-/// Folds the Pinned part, or opens it.
-pub fn set_folded(folded: bool, cx: &mut App) {
+/// Folds `part`, or opens it.
+pub fn set_folded(part: Part, folded: bool, cx: &mut App) {
     change(cx, |pins| {
-        std::mem::replace(&mut pins.folded, folded) != folded
+        std::mem::replace(pins.folded.part(part), folded) != folded
     });
 }
 
@@ -256,9 +290,9 @@ impl Pins {
         pins
     }
 
-    /// Folds the Pinned part.
-    pub(super) fn fold(&mut self) {
-        self.folded = true;
+    /// Folds `part`.
+    pub(super) fn fold(&mut self, part: Part) {
+        *self.folded.part(part) = true;
     }
 }
 
@@ -321,7 +355,10 @@ mod tests {
             ..summary("gone")
         };
         let kept = Kept {
-            folded: true,
+            folded: Folded {
+                pinned: true,
+                ..Folded::default()
+            },
             pinned: [&gone, &summary("here")]
                 .map(|summary| Pin {
                     session: KeptSession::of(summary),
@@ -332,7 +369,8 @@ mod tests {
         };
         std::fs::write(&file, serde_json::to_string(&kept).unwrap()).unwrap();
         let mut pins = Pins::load_from(Some(file.clone()));
-        assert!(pins.folded());
+        let folds = [Part::Pinned, Part::Recents, Part::Found].map(|part| pins.folded(part));
+        assert_eq!(folds, [true, false, false]);
         let gone_now = |pins: &Pins| pins.pins.iter().map(|pin| pin.gone).collect::<Vec<_>>();
         assert_eq!(gone_now(&pins), [true, false]);
         assert!(pins.read(std::slice::from_ref(&gone)));

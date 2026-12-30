@@ -17,7 +17,6 @@ use glint_theme::Platform;
 use std::collections::HashSet;
 use std::ops::Range;
 
-use glint_kit::input::Input;
 use glint_syntax::{Symbol, SymbolKind as SyntaxKind};
 use glint_ui::{EmptyState, HighlightedLabel, IconName, KindBadge, SymbolKind, TreeRow, icon};
 use gpui_kit::base::input::{self as kit_input, InputEvent, InputState};
@@ -181,7 +180,7 @@ impl StructureTool {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(glint_l10n::tr!(glint_ui::locale(cx), "Filter symbols"))
+                .placeholder(glint_l10n::tr!(glint_ui::locale(cx), "Search symbols…"))
         });
         let subscription =
             cx.subscribe_in(&filter, window, |this, _, event: &InputEvent, _, cx| {
@@ -533,18 +532,9 @@ impl Render for StructureTool {
                 )
                 .into_any_element();
         }
-        let toolbar = glint_ui::filter_row()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.filter).prefix(icon(
-                        IconName::Search,
-                        px(14.),
-                        t.text.faint,
-                    ))),
-            )
-            .child(
+        let toolbar = glint_ui::ToolHeader::top("structure-header")
+            .search(&self.filter)
+            .action(
                 row_action(
                     "structure-follow",
                     IconName::CircleDot,
@@ -556,7 +546,7 @@ impl Render for StructureTool {
                 )
                 .toggled(self.follow_cursor),
             )
-            .child(row_action(
+            .action(row_action(
                 "structure-collapse",
                 IconName::ChevronsDownUp,
                 "Collapse All",

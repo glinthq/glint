@@ -35,7 +35,6 @@ crates/glint-tabs/src/chats/drag.rs | tag | 1 | the place in the list where a dr
 crates/glint-tabs/src/chats/list.rs | pointer | 1 | list row (Chats)
 crates/glint-tabs/src/items/extensions.rs | popup | 2 | the Extensions window, a picker as ⌘K is; the filters under its field, which complete what is typed
 crates/glint-tabs/src/items/extensions.rs | card | 2 | the same two
-crates/glint-tabs/src/items/extensions.rs | tag | 1 | a list row's fill
 crates/glint-tabs/src/items/extensions.rs | pointer | 2 | list rows
 crates/glint-tabs/src/items/markdown_preview.rs | card | 2 | what the page's Markdown draws: GitHub's alert, and the dashed place of a picture that did not load
 crates/glint-tabs/src/items/media.rs | click | 1 | the picture itself: a click zooms, and the pointer is a magnifier

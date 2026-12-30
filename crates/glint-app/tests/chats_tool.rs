@@ -180,7 +180,7 @@ fn the_keyboard_in_the_list_and_in_its_chat(cx: &mut TestAppContext) {
 
 /// Every known project's chats are searched, also those older than the 200 newest that are listed.
 /// Those that say it come after those whose title does, under a heading, the newest first, in
-/// taller rows with the line that says it. The setting turns that off and on.
+/// rows as high as the others with the line that says it. The setting turns that off and on.
 #[gpui_kit::test]
 fn the_list_finds_chats_by_their_text(cx: &mut TestAppContext) {
     let (here, there) = (Project::new(&[]), Project::new(&[]));
@@ -228,8 +228,8 @@ fn the_list_finds_chats_by_their_text(cx: &mut TestAppContext) {
     let parts = [
         ("agents-row-0", 46.),
         ("agents-list-found", 0.),
-        ("agents-row-1", 64.),
-        ("agents-row-2", 64.),
+        ("agents-row-1", 46.),
+        ("agents-row-2", 46.),
     ];
     let mut above = px(0.);
     for (part, height) in parts {
@@ -240,6 +240,12 @@ fn the_list_finds_chats_by_their_text(cx: &mut TestAppContext) {
         above = drawn.bottom();
     }
     assert!(app.draws("agents-row-snippet-1"));
+    // Its heading folds those found by their text, and them alone.
+    let heading = "section-label-Found in conversations";
+    app.click_drawn(heading);
+    app.shows(Found::new(&["Fix the parser"], &[], &[]), App::finds);
+    app.click_drawn(heading);
+    app.shows(Found::new(&["Fix the parser"], &says, &[]), App::finds);
 
     let says = [by_text(blink[0], &here, "It «blinks» twice a second.")];
     for (on, says) in [(false, &[][..]), (true, &says[..])] {
@@ -248,6 +254,53 @@ fn the_list_finds_chats_by_their_text(cx: &mut TestAppContext) {
         common::settings(&settings.to_string(), app.cx);
         app.searches("blinks");
         app.shows(Found::new(&[], says, &[]), App::finds);
+    }
+}
+
+/// The button beside the search starts a chat, as ⌘N does.
+#[gpui_kit::test]
+fn new_chat_from_the_top(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, settings(), cx);
+    app.chats_list();
+    let by_key = app.new_by(|app| keys("cmd-n", app.cx));
+    app.chats_list();
+    let by_button = app.new_by(|app| app.click_drawn("chats-new-chat"));
+    for chat in [by_key, by_button] {
+        assert_eq!(app.said(&chat), Vec::<String>::new());
+    }
+}
+
+/// A click on a heading folds its part and opens it again, and the next start has it as it was
+/// left: this one begins with what the one before kept.
+#[gpui_kit::test]
+fn groups_stay_folded(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    past_talk("alpha", &["Alpha plan"], MINUTE, project.root());
+    past_talk("beta", &["Beta plan"], 2 * MINUTE, project.root());
+    let file = common::isolate().join("data/pinned-chats.json");
+    std::fs::write(&file, r#"{ "pinned": [], "recentsFolded": true }"#).expect("what was kept");
+    let kept = |_: &mut App| {
+        let text = std::fs::read_to_string(&file).expect("the file");
+        let kept: Value = serde_json::from_str(&text).expect("what is kept");
+        [&kept["folded"], &kept["recentsFolded"]].map(|part| *part == json!(true))
+    };
+    let mut app = App::open(&project, settings(), cx);
+    app.chats_list();
+    // The headings come with the first pin.
+    let both = ["Alpha plan", "Beta plan"].map(str::to_owned).to_vec();
+    app.shows(both.clone(), App::listed);
+    app.choose_in_row_menu(RowActionKind::Pin, "Alpha plan");
+    app.shows(both[..1].to_vec(), App::listed);
+    assert_eq!(kept(&mut app), [false, true]);
+    for (heading, listed, folded) in [
+        ("section-label-Recents", &both[..], [false, false]),
+        ("section-label-Pinned", &both[1..], [true, false]),
+        ("section-label-Recents", &[], [true, true]),
+    ] {
+        app.click_drawn(heading);
+        assert_eq!(app.listed(), listed, "{heading}");
+        app.shows(folded, kept);
     }
 }
 

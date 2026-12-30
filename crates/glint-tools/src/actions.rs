@@ -43,7 +43,7 @@ use gpui_kit::{
 
 use crate::dialog::ConfirmDialog;
 use crate::list::{self, PAGE};
-use crate::ui::{EmptyActions, tool_root, wide_button};
+use crate::ui::{EmptyActions, SectionHeader, tool_root, wide_button};
 
 /// Key context of GitHub Actions.
 pub const KEY_CONTEXT: &str = "GitHubActions";
@@ -1006,18 +1006,13 @@ impl ActionsTool {
     // ----- drawing -----
 
     fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = glint_theme::theme(cx).clone();
         let repo = self.model.repo.clone();
-        let mut header = ToolHeader::new("actions-header").title(TITLE);
-        if let Some(repo) = &repo {
-            header = header.child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(t.text.muted)
-                    .child(repo.to_string()),
-            );
-        }
+        // The tab says the tool's name. Without a repository there is nothing else to say.
+        let header = ToolHeader::top("actions-header");
+        let mut header = match &repo {
+            Some(repo) => header.title(repo.to_string()),
+            None => header.title(TITLE),
+        };
         // Refresh asks GitHub: only signed in is there anything to ask.
         if self.model.access == Access::SignedIn {
             header = header.action(
@@ -1091,6 +1086,40 @@ impl ActionsTool {
         )
     }
 
+    /// A group's heading, the same as in every other tool: the chevron, the name, and how many
+    /// rows it holds at the right end once they are known.
+    fn render_section(
+        &self,
+        ix: usize,
+        row: &Row,
+        label: &str,
+        open: bool,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = match row.node {
+            Node::BranchSection => self.model.branch_runs.as_ref().map(Vec::len),
+            _ => self.model.workflows.as_ref().map(Vec::len),
+        };
+        let mut header = SectionHeader::new(("actions-row", ix), label.to_string())
+            .collapsed(!open)
+            .on_toggle(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                window.focus(&this.focus_handle, cx);
+                this.select_index(ix, cx);
+                this.activate(ix, cx);
+            }));
+        if let Some(count) = count {
+            header = header.count(count);
+        }
+        let t = glint_theme::theme(cx);
+        div()
+            .mx(px(6.))
+            .rounded(t.radius.sm)
+            .when(selected, |this| crate::ui::selected_row(this, t))
+            .child(header)
+            .into_any_element()
+    }
+
     fn render_row(
         &self,
         ix: usize,
@@ -1100,6 +1129,9 @@ impl ActionsTool {
     ) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
         let selected = self.selected.as_ref() == Some(&row.node);
+        if let Item::Section(label, open) = &row.item {
+            return self.render_section(ix, row, label, *open, selected, cx);
+        }
         let indent = glint_ui::style::sizes::TREE_BASE_PADDING
             + glint_ui::style::sizes::TREE_INDENT * row.depth as f32;
         let hover = t.surface.hover;
@@ -1188,24 +1220,8 @@ impl ActionsTool {
             })
         };
         match &row.item {
-            Item::Section(label, open) => {
-                let (head, rest) = label.split_once(" · ").unwrap_or((label.as_str(), ""));
-                base.child(chevron(Some(*open)))
-                    .text_size(t.font.ui_size_sm)
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(t.text.muted)
-                    .child(div().flex_none().child(head.to_string()))
-                    .when(!rest.is_empty(), |this| {
-                        this.child(div().flex_none().child("·")).child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(t.text.secondary)
-                                .child(rest.to_string()),
-                        )
-                    })
-                    .into_any_element()
-            }
+            // Drawn above, as every group's heading.
+            Item::Section(..) => base.into_any_element(),
             Item::Workflow(workflow, open) => {
                 // ▶ on a workflow that can be started by hand, while the row is hovered or
                 // selected.

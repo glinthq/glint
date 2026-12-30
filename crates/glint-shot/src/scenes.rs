@@ -21,6 +21,7 @@ mod goal;
 mod language;
 mod machines;
 mod mcp;
+mod panels;
 mod popups;
 mod preview;
 mod side_question;
@@ -98,6 +99,7 @@ pub(crate) fn all(demo: &Demo) -> Vec<Scene> {
     scenes.extend(child_chats::scenes(demo));
     scenes.extend(codex_commands::scenes(demo));
     copies::add(&mut scenes, demo);
+    scenes.extend(panels::scenes(&scenes));
     scenes
 }
 
@@ -118,6 +120,7 @@ pub(crate) fn in_light(name: &str) -> bool {
         || base_name.starts_with("fit-")
         || base_name.starts_with("github-")
         || base_name.starts_with("ru-")
+        || base_name.starts_with("panels-")
         || base_name.starts_with("ui-font-")
         || base_name.starts_with("extension-code-")
         || base_name.starts_with("work-worktree-")

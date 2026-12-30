@@ -5,16 +5,15 @@
 //! once, and the rest of the list works.
 //!
 //! A search also finds chats by what they say: they follow under "Found in conversations", each row
-//! a line taller, with the words around the first place its conversation says the query. While
+//! with the words around the first place its conversation says the query after its project. While
 //! chats are still read for it, the list ends with a faint line that says how far it got.
 
 use std::time::SystemTime;
 
 use glint_agent_ui::agent::chats_list::{self, Item, Row, State};
 use glint_kit::badge::Badge;
-use glint_kit::input::Input;
 use glint_l10n::{tr, translate, trn};
-use glint_ui::{IconButton, IconName};
+use glint_ui::{IconButton, IconName, ToolHeader, ToolRow};
 use gpui_kit::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
@@ -24,17 +23,6 @@ use gpui_kit::{
 use super::drag::RowPlace;
 use super::row_menu::RowKey;
 use super::{ChatsList, ChatsRequest};
-
-/// A row's height: two lines.
-const ROW_HEIGHT: f32 = 46.;
-
-/// The height of a row found by its text: a line more, the words that say the query.
-const FOUND_ROW_HEIGHT: f32 = 64.;
-
-/// The lines of a row, set so that they fill it exactly with the padding and the gaps: at the
-/// text's own line height they are taller than the row, and the lower one lost its descenders.
-const TITLE_LINE: f32 = 18.;
-const SMALL_LINE: f32 = 16.;
 
 impl ChatsList {
     /// A key pressed while the list has the keyboard.
@@ -124,29 +112,13 @@ impl ChatsList {
         for section in sections {
             match section.heading {
                 Some(chats_list::PINNED_HEADING) => {
-                    body = body.child(self.render_pinned_heading(
-                        section.folded,
-                        drop.top.clone(),
-                        cx,
-                    ));
+                    body = body.child(self.render_pinned_heading(&section, drop.top.clone(), cx));
                 }
-                Some(chats_list::RECENTS_HEADING) => {
-                    body = body.child(self.render_recents_heading(drop.unpins, cx));
+                Some(chats_list::FOUND_HEADING) => {
+                    body = body.child(self.render_found_heading(&section, cx));
                 }
-                Some(heading) => {
-                    let found = heading == chats_list::FOUND_HEADING;
-                    body = body.child(
-                        div()
-                            .when(found, |this| {
-                                this.debug_selector(|| "agents-list-found".into())
-                            })
-                            .px(px(8.))
-                            .pt(px(10.))
-                            .pb(px(4.))
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(t.text.faint)
-                            .child(translate(locale, heading).to_string()),
-                    );
+                Some(_) => {
+                    body = body.child(self.render_recents_heading(&section, drop.unpins, cx));
                 }
                 None => {}
             }
@@ -222,17 +194,18 @@ impl ChatsList {
                     })),
             );
         }
-        let search = div()
-            .px(px(8.))
-            .pt(px(8.))
-            .pb(px(6.))
-            .child(Input::new(&self.query).cleanable(true));
+        let top = ToolHeader::top("chats-header").search(&self.query).action(
+            IconButton::new("chats-new-chat", IconName::SquarePen)
+                .icon_selector("chats-new-chat")
+                .tooltip(tr!(locale, "New Chat"))
+                .on_click(cx.listener(|this, _, _, cx| this.ask(ChatsRequest::New, cx))),
+        );
         // What the window says is a toast, wherever the list sits: no line under the search.
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(search)
+            .child(top)
             .child(body)
             .children(self.render_row_menu(window, cx))
             .into_any_element()
@@ -361,38 +334,38 @@ impl ChatsList {
                 t.text.primary,
                 format!("agents-row-snippet-{index}"),
             )
-            .flex_none()
-            .line_height(px(SMALL_LINE))
-            .text_size(t.font.ui_size_sm)
-            .text_color(t.text.faint)
+            .flex_1()
         });
-        let height = if found.is_some() {
-            FOUND_ROW_HEIGHT
-        } else {
-            ROW_HEIGHT
+        // Under the title: where it works; for one found by its text, that and what it says.
+        let place = div()
+            .debug_selector(move || format!("agents-row-place-{index}"))
+            .truncate()
+            .child(place);
+        let second = match found {
+            Some(found) => div()
+                .flex()
+                .min_w_0()
+                .gap(px(6.))
+                .text_color(t.text.faint)
+                // The words are what it was found for: the place takes a third at most.
+                .child(place.flex_none().max_w(gpui_kit::relative(0.33)))
+                .child(found),
+            None => place,
         };
-        let drawn = div()
-            .id(("agents-row", index))
+        let mark = match row.terminal {
+            // A terminal chat of a program Glint knows no agent for: the terminal's mark.
+            Some(mark) if !mark.known_agent => {
+                glint_ui::icon(IconName::Terminal, px(14.), t.text.secondary).into_any_element()
+            }
+            _ => glint_tools::agents::mark(row.agent, px(18.), cx),
+        };
+        let drawn = ToolRow::new(("agents-row", index))
             .debug_selector(move || format!("agents-row-{index}"))
             .group(group.clone())
-            .relative()
-            .flex_none()
-            .h(px(height))
-            .px(px(8.))
             // A run listed under its group's first stands in, as a reply does.
-            .when(row.under_first, |this| this.pl(px(24.)))
-            .py(px(5.))
-            .flex()
-            .gap(px(8.))
-            .rounded(t.radius.md)
+            .indent(usize::from(row.under_first))
+            .selected(selected)
             .cursor_pointer()
-            .map(|this| {
-                if selected {
-                    this.bg(t.surface.selected)
-                } else {
-                    this.hover(|style| style.bg(t.surface.hover))
-                }
-            })
             // The row the keyboard is on (⇧⌘A, ↑ ↓): Enter opens it.
             .when(self.cursor == Some(index), |this| {
                 this.border_1().border_color(t.accent.primary)
@@ -412,68 +385,31 @@ impl ChatsList {
                     this.open_menu_of(right_key.clone(), event.position, window, cx);
                 }),
             )
-            .child(
-                div().flex_none().pt(px(1.)).child(match row.terminal {
-                    // A terminal chat of a program Glint knows no agent for: the terminal's mark.
-                    Some(mark) if !mark.known_agent => {
-                        glint_ui::icon(glint_ui::IconName::Terminal, px(18.), t.text.secondary)
-                            .into_any_element()
-                    }
-                    _ => glint_tools::agents::mark(row.agent, px(18.), cx),
-                }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .line_height(px(TITLE_LINE))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(title)
-                            .when(marks_main, |this| this.child(render_main_mark(cx)))
-                            // The row's controls take the state's place under the pointer and
-                            // while its menu is open: drawn over it, they would cut it.
-                            .children((waiting > 0 || end.is_some()).then(|| {
-                                div()
-                                    .flex_none()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .debug_selector(move || format!("agents-row-end-{index}"))
-                                    .when(waiting > 0, |this| {
-                                        this.child(render_waiting(waiting, cx))
-                                    })
-                                    .children(end)
-                                    .when(controls_shown, |this| {
-                                        if menu_open {
-                                            this.invisible()
-                                        } else {
-                                            this.group_hover(group.clone(), |style| {
-                                                style.invisible()
-                                            })
-                                        }
-                                    })
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .truncate()
-                            .debug_selector(move || format!("agents-row-place-{index}"))
-                            .line_height(px(SMALL_LINE))
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(t.text.muted)
-                            .child(place),
-                    )
-                    .children(found),
-            )
+            .mark(mark)
+            .title(title)
+            .when(marks_main, |this| this.title(render_main_mark(cx)))
+            // The row's controls take the state's place under the pointer and while its menu is
+            // open: drawn over it, they would cut it.
+            .when(waiting > 0 || end.is_some(), |this| {
+                this.end(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .debug_selector(move || format!("agents-row-end-{index}"))
+                        .when(waiting > 0, |this| this.child(render_waiting(waiting, cx)))
+                        .children(end)
+                        .when(controls_shown, |this| {
+                            if menu_open {
+                                this.invisible()
+                            } else {
+                                this.group_hover(group.clone(), |style| style.invisible())
+                            }
+                        }),
+                )
+            })
+            .second(second)
             .children(controls);
         self.drags(drawn, row, drop, cx).into_any_element()
     }

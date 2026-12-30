@@ -1660,7 +1660,7 @@ impl GitTool {
         // same numbers, goes.
         let narrow = self.is_narrow();
         let counts = counts.filter(|_| !(narrow && action.is_some() && busy.is_none()));
-        glint_ui::ToolHeader::new("git-header")
+        glint_ui::ToolHeader::top("git-header")
             .child(icon(branch_icon, px(14.), t.text.muted))
             .title(branch)
             .when_some(counts, |this, counts| {
@@ -1739,6 +1739,7 @@ impl GitTool {
             .flex_none()
             .gap(px(8.))
             .px(px(12.))
+            .pt(px(10.))
             .pb(px(6.))
             .child(self.render_message_field(cx))
             .child(

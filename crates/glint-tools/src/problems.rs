@@ -15,7 +15,6 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use glint_kit::input::Input;
 use glint_ui::Says as _;
 use glint_ui::{EmptyState, FileIcon, IconName, icon};
 use gpui_kit::base::input::{self as kit_input, InputEvent, InputState};
@@ -560,13 +559,18 @@ impl ProblemsTool {
                     this.set_severity_visible(severity, visible, cx);
                 }))
             });
-        glint_ui::filter_row()
-            .children(counters)
-            .child(div().flex_1())
-            .child(div().flex_1().min_w(px(110.)).max_w(px(280.)).child(
-                Input::new(&self.filter).prefix(icon(IconName::ListFilter, px(14.), t.text.faint)),
-            ))
-            .child(row_action(
+        glint_ui::ToolHeader::top("problems-header")
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    // Over the marks of the rows: the button's own padding is before its icon.
+                    .ml(px(-8.))
+                    .children(counters),
+            )
+            .search(&self.filter)
+            .action(row_action(
                 "problems-collapse",
                 IconName::ChevronsDownUp,
                 "Collapse All",
