@@ -293,6 +293,12 @@ impl AgentView {
         self.session.set_task_env(dir, role);
     }
 
+    /// [`AgentView::bind_task`] for a chat on another machine: `dir` is the task's copy there, as
+    /// that machine writes it.
+    pub fn bind_task_there(&mut self, dir: &str, role: &str) {
+        self.session.set_task_there(dir, role);
+    }
+
     // ----- reading -----
 
     /// The setup for the chat's worktree, and whether its folder is trusted. Reads files:

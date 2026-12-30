@@ -325,7 +325,7 @@ on Ubuntu 22.04 sets the floor at glibc 2.35.
 
 ### Windows: the installer
 
-`scripts/release-windows.ps1` assembles `target\bundle\Glint` (`Glint.exe`, `release.json`, the
+`scripts/release-windows.ps1` assembles `target\bundle\Glint` (`Glint.exe`, `glint-task.exe`, `release.json`, the
 release notes and the licences), packs it for updates and builds
 `Glint-<version>-windows-x86_64-setup.exe` from `packaging/windows/glint.iss` with Inno
 Setup 6. The installer is for the person who runs it, without administrator rights:

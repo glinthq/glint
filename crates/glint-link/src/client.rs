@@ -10,7 +10,7 @@ use crate::Error;
 use crate::keys::{Identity, PublicKey};
 use crate::pairing::PairInfo;
 use crate::tls::{self, Channel};
-use crate::wire::{Frame, Msg};
+use crate::wire::{FileInfo, Frame, Msg};
 
 /// How long a host may take to answer a connection.
 pub const CONNECT: Duration = Duration::from_secs(5);
@@ -248,6 +248,12 @@ impl Session {
     /// The files under the folder `path` there, relative to it with `/`, sorted; empty when
     /// there is no such folder.
     pub fn list_files(&mut self, path: &str) -> Result<Vec<String>, Error> {
+        Ok(self.stat_files(path)?.into_iter().map(|f| f.name).collect())
+    }
+
+    /// [`Session::list_files`] with each file's size and time. For the path of a file: that file
+    /// alone.
+    pub fn stat_files(&mut self, path: &str) -> Result<Vec<FileInfo>, Error> {
         match self.ask(Msg::List { path: path.into() })? {
             Msg::Files { files } => Ok(files),
             other => Err(Error::Failed(format!("Unexpected answer: {other:?}"))),

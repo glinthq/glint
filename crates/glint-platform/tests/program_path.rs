@@ -365,3 +365,18 @@ fn test_module_start(text: &str) -> Option<usize> {
     }
     None
 }
+
+/// On Windows an agent's `Glint task` is the console program beside Glint, when it is there.
+#[test]
+fn the_task_program_is_the_one_with_a_console() {
+    use glint_platform::process::{TASK_PROGRAM, task_program_beside};
+    let dir = glint_platform::temp::run_dir("task-program");
+    std::fs::create_dir_all(&dir).unwrap();
+    let glint = dir.join("Glint.exe");
+    let console = dir.join(TASK_PROGRAM);
+    let beside = |platform| task_program_beside(&glint, platform);
+    assert_eq!(beside(glint_platform::Platform::Windows), glint);
+    std::fs::write(&console, "").unwrap();
+    assert_eq!(beside(glint_platform::Platform::Windows), console);
+    assert_eq!(beside(glint_platform::Platform::Mac), glint);
+}

@@ -13,6 +13,7 @@
 //! - [`roles`]: a task's planner, builder and reviewer, the reviewer's findings, and the lessons a
 //!   branch adds.
 //! - [`activity`]: what happened to each task, with its time, on this machine.
+//! - [`cli`]: `Glint task`, as its program runs it.
 //! - [`cleanup`]: when a done task's worktree goes, and when it stays.
 //! - [`fix`]: a step of a task that failed, and what its fixer agent is told.
 //! - [`schedule`]: when a template repeats, `every:`.
@@ -36,6 +37,7 @@ use glint_project::git::{GitError, GitOptions};
 
 pub mod activity;
 pub mod cleanup;
+pub mod cli;
 pub mod fix;
 pub mod format;
 /// The body of the fuzz target (`fuzz/`): built for tests and with the `fuzzing` feature only.

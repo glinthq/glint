@@ -303,6 +303,20 @@ impl Machine {
         Ok(files)
     }
 
+    /// Over a link: the files under the folder `path` there with their sizes and times, or the file
+    /// `path` alone, one JSON object a line (`glint_link::wire::FileInfo`). Over SSH there is no
+    /// Glint to say it: an error. Blocking.
+    pub fn stat_text(&self, path: &str) -> Result<String, Error> {
+        if !matches!(self.carrier, Carrier::Link { .. }) {
+            return Err(Error::Failed {
+                code: None,
+                stderr: "There is no Glint on that machine.".into(),
+            });
+        }
+        let output = self.link("stat", Some(path), None)?;
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
     /// Removes the folder `path` there with what is in it; a missing one is no error.
     /// Blocking.
     pub fn remove_dir(&self, path: &str) -> Result<(), Error> {

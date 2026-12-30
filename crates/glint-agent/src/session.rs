@@ -160,6 +160,8 @@ fn acp_models(agent: Agent, listed: Option<(Vec<ModelInfo>, Option<String>)>) ->
 
 pub struct Session {
     task_env: Vec<(String, String)>,
+    /// `task_env` names a folder on the chat's other machine ([`Session::set_task_there`]).
+    task_there: bool,
     agent: Agent,
     thread: Thread,
     /// Claude Code's CLI.
@@ -332,6 +334,7 @@ impl Session {
             acp: None,
             signal: Signal::new(),
             task_env: Vec::new(),
+            task_there: false,
             program: program.to_string(),
             // Without the `\\?\` prefix a canonical Windows path has: the
             // CLI is started in this folder and told its name, and neither
@@ -1049,19 +1052,39 @@ impl Session {
 
     /// Bind a task to this chat only. Other projects may launch agents concurrently.
     pub fn set_task_env(&mut self, folder: &Path, role: &str) {
-        if let Ok(exe) = std::env::current_exe() {
-            // Picking an agent can prepare its server before the first turn. A
-            // process that started without this environment must be prepared again.
-            if !self.thread.is_running() {
-                self.drop_codex();
-                self.acp = None;
-            }
-            self.task_env = vec![
-                ("GLINT".into(), exe.display().to_string()),
-                ("GLINT_TASK".into(), folder.display().to_string()),
-                ("GLINT_ROLE".into(), role.into()),
-                ("GLINT_AGENT".into(), self.agent.as_str().into()),
-            ];
+        let glint = glint_platform::process::task_program();
+        self.set_task(folder.display().to_string(), role, false);
+        self.task_env
+            .push(("GLINT".into(), glint.display().to_string()));
+    }
+
+    /// Binds a chat on another machine to its task's copy there, in the folder `folder` as that
+    /// machine writes it. Which program `GLINT` is there only that machine knows: it says it itself.
+    pub fn set_task_there(&mut self, folder: &str, role: &str) {
+        self.set_task(folder.to_owned(), role, true);
+    }
+
+    fn set_task(&mut self, folder: String, role: &str, there: bool) {
+        // Picking an agent can prepare its server before the first turn. A
+        // process that started without this environment must be prepared again.
+        if !self.thread.is_running() {
+            self.drop_codex();
+            self.acp = None;
+        }
+        self.task_there = there;
+        self.task_env = vec![
+            ("GLINT_TASK".into(), folder),
+            ("GLINT_ROLE".into(), role.into()),
+            ("GLINT_AGENT".into(), self.agent.as_str().into()),
+        ];
+    }
+
+    /// The task's variables for the machine the agent runs on; none when they are of another one.
+    fn started_env(&self) -> &[(String, String)] {
+        if self.remote.is_some() == self.task_there {
+            &self.task_env
+        } else {
+            &[]
         }
     }
     fn ensure_started(&mut self) {
@@ -1077,7 +1100,7 @@ impl Session {
                     agent,
                     &self.cwd,
                     self.signal.clone(),
-                    &self.task_env,
+                    self.started_env(),
                 ));
             }
             return;
@@ -1089,7 +1112,7 @@ impl Session {
                     &self.cwd,
                     self.profile.as_ref(),
                     self.remote.as_ref(),
-                    &self.task_env,
+                    self.started_env(),
                     self.signal.clone(),
                 ));
             }
@@ -1104,7 +1127,7 @@ impl Session {
         self.process = Some(Process::start_with_env(
             options,
             self.signal.clone(),
-            &self.task_env,
+            self.started_env(),
         ));
         // The handshake's answer lists the slash commands and the models.
         self.initialize_request = self.control(Control::Initialize);
@@ -1124,9 +1147,7 @@ impl Session {
         };
         let mut allowed = self.allowed.clone();
         let mut allowed_dirs = self.allowed_dirs.clone();
-        if self.remote.is_none()
-            && let Some((_, dir)) = self.task_env.iter().find(|(k, _)| k == "GLINT_TASK")
-        {
+        if let Some((_, dir)) = self.started_env().iter().find(|(k, _)| k == "GLINT_TASK") {
             allowed_dirs.push(dir.clone());
             allowed.push(r#"Bash("$GLINT" task:*)"#.into());
         }
@@ -1669,6 +1690,7 @@ impl Session {
         fork.fast = self.fast;
         fork.launch = self.launch.clone();
         fork.task_env = self.task_env.clone();
+        fork.task_there = self.task_there;
         // The fork's session is the same account's.
         fork.profile = self.profile.clone();
         fork.worktree = self.worktree.clone();
@@ -4606,5 +4628,61 @@ mod tests {
         let options = session.spawn_options();
         assert_eq!(options.allowed_dirs, ["/tmp/tasks/001"]);
         assert_eq!(options.allowed, [r#"Bash("$GLINT" task:*)"#]);
+    }
+
+    fn remote_pc() -> crate::remote::Remote {
+        crate::remote::Remote {
+            machine: glint_platform::remote::Machine {
+                ssh: "glint".into(),
+                target: "key".into(),
+                platform: glint_platform::Platform::Windows,
+                shell: glint_platform::remote::Shell::PowerShell,
+                carrier: glint_platform::remote::Carrier::Link {
+                    state: "link".into(),
+                    addresses: Vec::new(),
+                },
+            },
+            id: "pc".into(),
+            name: "Home PC".into(),
+            cwd: r"C:\work\glint".into(),
+            folder: r"C:\work".into(),
+            claude: String::new(),
+            codex: String::new(),
+            session: None,
+            max: 2,
+        }
+    }
+
+    /// On another machine the same is allowed for the copy there, and `GLINT` is left for that
+    /// machine to say; a folder of this one means nothing there and is not sent.
+    #[test]
+    fn a_task_there_may_use_its_command() {
+        let copy = r"C:\work\glint\.glint\guest-tasks\001-task";
+        let mut session = Session::new(Path::new("/tmp"), "claude");
+        session.set_remote(Some(remote_pc()));
+        session.set_task_env(Path::new("/tmp/tasks/001"), "builder");
+        assert!(session.started_env().is_empty());
+        assert!(session.spawn_options().allowed.is_empty());
+
+        session.set_task_there(copy, "builder");
+        let options = session.spawn_options();
+        assert_eq!(options.allowed_dirs, [copy]);
+        assert_eq!(options.allowed, [r#"Bash("$GLINT" task:*)"#]);
+        let names =
+            |env: &[(String, String)]| env.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            names(session.started_env()),
+            ["GLINT_TASK", "GLINT_ROLE", "GLINT_AGENT"]
+        );
+        let started = crate::process::remote_env(
+            session.remote.as_ref().unwrap(),
+            None,
+            session.started_env(),
+        );
+        assert!(started.contains(&("GLINT_TASK".into(), copy.into())));
+        // A chat that comes back to this machine is not told of the other one's folder.
+        session.set_remote(None);
+        assert!(session.started_env().is_empty());
+        assert!(session.spawn_options().allowed_dirs.is_empty());
     }
 }
