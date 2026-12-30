@@ -45,6 +45,16 @@ const STARTS: &[(&str, usize, Gets)] = &[
              there gets that machine's own PATH",
         ),
     ),
+    // A copy's folder on another machine, through the link.
+    (
+        "crates/glint-pickers/src/machines/copies.rs",
+        1,
+        Gets::Own(
+            "another machine's Glint, through the link: it runs there with that machine's PATH",
+        ),
+    ),
+    // `git merge-file`, for a document changed on two machines.
+    ("crates/glint-tasks/src/guest.rs", 1, Gets::Login),
     // Git, the task file and Check on another machine, through `ssh`.
     (
         "crates/glint-pickers/src/machines.rs",

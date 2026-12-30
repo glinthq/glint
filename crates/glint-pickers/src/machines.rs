@@ -444,6 +444,7 @@ impl Take {
             tasks: &self.config.folder,
             settings: &self.settings,
             ssh: &self.ssh,
+            git: &self.config.git,
         }
     }
 }
@@ -562,7 +563,7 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
             copies::exchange(&take.exchange(), &before, &dir)?;
         }
         let start = copies::head_there(&machine, &worktree)?;
-        let lacks = copies::unpushed(&take.project, &base, &take.config.git);
+        let lacks = copies::unpushed(&take.project, &take.config.git);
         let placed = copies::place(&take.exchange(), &machine, placed, &dir, |document| {
             if worked_on.is_some() {
                 return Ok(());
@@ -1209,6 +1210,7 @@ impl Move {
             tasks: &self.config.folder,
             settings,
             ssh,
+            git: &self.config.git,
         }
     }
 }

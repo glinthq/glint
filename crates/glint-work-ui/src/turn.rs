@@ -597,7 +597,10 @@ pub fn meta(entry: &TaskEntry, chats: &[&Row], snapshot: &Snapshot, locale: Loca
         out.push(tr!(locale, "Branch merged").to_string());
     }
     if let Some(machine) = entry.machine()
-        && !matches!(snapshot.runs.get(&number), Some(RunNote::NoAnswer { .. }))
+        && !matches!(
+            snapshot.runs.get(&number),
+            Some(RunNote::NoAnswer { .. } | RunNote::NotRead { .. })
+        )
     {
         out.push(tr!(
             locale,

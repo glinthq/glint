@@ -274,6 +274,7 @@ fn roles_tell_the_truth(cx: &mut TestAppContext) {
         },
         reviewer: true,
         machines: Vec::new(),
+        only_here: Vec::new(),
     };
     let time = |hour, minute| -> SystemTime {
         let time = chrono::Local.with_ymd_and_hms(2026, 1, 5, hour, minute, 0);

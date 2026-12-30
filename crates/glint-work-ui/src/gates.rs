@@ -43,19 +43,44 @@ pub enum RunNote {
         /// When; `None` when they never were.
         as_of: Option<std::time::SystemTime>,
     },
+    /// It is on another machine that answers, and what happened there cannot be brought here.
+    NotRead {
+        /// The machine's name.
+        machine: String,
+        /// Why.
+        why: String,
+        /// When the task and its copy there were last brought together.
+        as_of: Option<std::time::SystemTime>,
+    },
     /// It runs only on this machine, or cannot run on the one it names, and why.
     HereOnly(String),
     /// Auto would send it to this machine, which is busy or in use: its name.
     Busy(String),
 }
 
-/// What a card and the panel say of a task whose machine does not answer: "Home PC does not answer
-/// · as of 14:20".
+/// What a card and the panel say of a task shown as it was last seen on its machine: "Home PC does
+/// not answer · as of 14:20", or why it cannot be read.
 pub fn no_answer(note: &RunNote, locale: Locale) -> Option<String> {
-    let RunNote::NoAnswer { machine, as_of } = note else {
-        return None;
+    let (words, as_of) = match note {
+        RunNote::NoAnswer { machine, as_of } => (
+            tr!(locale, "{machine} does not answer", machine = machine),
+            as_of,
+        ),
+        RunNote::NotRead {
+            machine,
+            why,
+            as_of,
+        } => (
+            tr!(
+                locale,
+                "What happened on {machine} cannot be read: {why}",
+                machine = machine,
+                why = why
+            ),
+            as_of,
+        ),
+        _ => return None,
     };
-    let words = tr!(locale, "{machine} does not answer", machine = machine);
     Some(match as_of {
         Some(at) => format!(
             "{words} · {}",

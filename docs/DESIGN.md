@@ -3360,11 +3360,13 @@ A task can run on a PC paired by code, and its agent goes on there while the Mac
   and a card's right-click menu have the same items ("Run on Home PC", "Move to …").
 - **A machine that cannot take the task** stays in every list of machines, dimmed, with the reason
   in place of its load: "Old laptop · no Glint there: connect it by code" (a machine reached over
-  SSH, for a task whose record is `task.json`), "Home PC · a loop runs only on this Mac". Auto
-  passes over it.
+  SSH, for a task whose record is `task.json`), "Home PC · a loop runs only on this Mac", "Home PC ·
+  Cursor runs only on this Mac" (an agent that speaks the Agent Client Protocol). Auto passes over it.
 - **A machine that does not answer** leaves the task as it was last seen: the card's meta line and
   the panel's header say "Home PC does not answer · as of 14:20", and a task nothing here knows
-  to be at work reads "Waiting for Home PC", never "Idle".
+  to be at work reads "Waiting for Home PC", never "Idle"; its role says "no answer". On a card this
+  is a line of its own, wrapped rather than cut. When the machine answers and the task still cannot
+  be read, the same place says why: "What happened on Home PC cannot be read: …".
 - **A card's meta line** starts with "on Home PC" for a task there, and "went on while you
   were away" until its chat is opened when a turn ended there while the Mac was gone a minute
   or more. A chat taken up after Glint was closed says "Taken up on Home PC: it went on while

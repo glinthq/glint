@@ -828,7 +828,8 @@ fn project_settings(text: &str) -> Option<Value> {
     jsonc_parser::parse_to_serde_value::<Value>(text, &options).ok()
 }
 
-fn task_roots(project: &Path) -> Vec<PathBuf> {
+/// The folders of `project` that may hold its tasks: the one its settings name, then the usual ones.
+pub fn task_roots(project: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(text) = fs::read_to_string(project.join(".glint/settings.json"))
         && let Some(settings) = project_settings(&text)

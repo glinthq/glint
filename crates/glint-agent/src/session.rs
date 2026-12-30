@@ -4680,6 +4680,16 @@ mod tests {
             session.started_env(),
         );
         assert!(started.contains(&("GLINT_TASK".into(), copy.into())));
+        // Codex may write there whatever machine it runs on.
+        let codex = crate::codex::Client::start_on(
+            "",
+            Path::new("/tmp"),
+            None,
+            session.remote.as_ref(),
+            session.started_env(),
+            Arc::default(),
+        );
+        assert_eq!(codex.task_root.as_deref(), Some(copy));
         // A chat that comes back to this machine is not told of the other one's folder.
         session.set_remote(None);
         assert!(session.started_env().is_empty());

@@ -68,6 +68,9 @@ pub struct Card {
     /// The muted line under the chip: changes, pull request and checks, rounds, why it
     /// waits ([`turn::meta`](super::turn::meta)).
     pub meta: Vec<String>,
+    /// The part of `meta` that says the task is shown as it was last seen on its machine: it has
+    /// lines of its own.
+    pub last_seen: Option<String>,
     /// What is wrong with its `task.md`; a warning glyph by the number says it.
     pub problems: Vec<String>,
     /// Why it cannot be moved, when it cannot (a branch with no worktree).
@@ -259,6 +262,11 @@ impl Inputs<'_> {
             stage: shown.stage(),
             turn: Turn::of(&shown, &chats, self.snapshot),
             meta: super::turn::meta(&shown, &chats, self.snapshot, self.locale),
+            last_seen: self
+                .snapshot
+                .runs
+                .get(&entry.number())
+                .and_then(|note| super::gates::no_answer(note, self.locale)),
             problems: entry.task.problems.clone(),
             read_only: entry.read_only_reason(),
             agent: self.agent_of(entry, &chats),
@@ -288,6 +296,7 @@ impl Inputs<'_> {
             stage: Stage::Inbox,
             turn: Turn::of(entry, &[], self.snapshot),
             meta: Vec::new(),
+            last_seen: None,
             problems: entry.task.problems.clone(),
             read_only: entry
                 .read_only_reason_in(locale)
@@ -747,22 +756,21 @@ fn card_face(
         )
         .when(!card.meta.is_empty() || card.issue.is_some(), |surface| {
             // "went on while you were away" is a line of its own: on the line with the rest it was
-            // cut, and the parts after it, down to "…".
+            // cut, and the parts after it, down to "…". How old what the card shows is takes two.
             let away = tr!(locale, "went on while you were away");
-            let (surface, rest) = match card.meta.split_first() {
-                Some((first, rest)) if *first == away => (
-                    surface.child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(t.text.faint)
-                            .child(first.clone()),
-                    ),
-                    rest,
-                ),
-                _ => (surface, card.meta.as_slice()),
-            };
+            let (own, rest): (Vec<_>, Vec<_>) = card
+                .meta
+                .iter()
+                .partition(|part| **part == away || card.last_seen.as_ref() == Some(*part));
+            let surface = surface.children(own.into_iter().map(|part| {
+                div()
+                    .min_w_0()
+                    .line_clamp(3)
+                    .text_ellipsis()
+                    .text_size(t.font.ui_size_sm)
+                    .text_color(t.text.faint)
+                    .child(part.clone())
+            }));
             if rest.is_empty() && card.issue.is_none() {
                 return surface;
             }
@@ -790,7 +798,7 @@ fn card_face(
                     line = line.child(div().flex_none().child(" · "));
                 }
                 line = match (&changes, card.changes) {
-                    (Some(text), Some((a, r))) if text == part => line.child(
+                    (Some(text), Some((a, r))) if text == *part => line.child(
                         div()
                             .flex()
                             .flex_none()
@@ -798,7 +806,7 @@ fn card_face(
                             .child(div().text_color(t.git.added).child(format!("+{a}")))
                             .child(div().text_color(t.git.deleted).child(format!("−{r}"))),
                     ),
-                    _ => line.child(div().min_w_0().truncate().child(part.clone())),
+                    _ => line.child(div().min_w_0().truncate().child((*part).clone())),
                 };
             }
             surface.child(line)

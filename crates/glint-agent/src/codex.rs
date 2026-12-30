@@ -336,7 +336,7 @@ enum Line {
 
 /// One chat's `codex app-server`.
 pub(crate) struct Client {
-    task_root: Option<String>,
+    pub(crate) task_root: Option<String>,
     process: Process<Value>,
     /// The handshake is answered: requests go out as they are made.
     ready: bool,

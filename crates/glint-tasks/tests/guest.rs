@@ -57,13 +57,14 @@ impl Two {
                     checkout: checkout.to_string_lossy().into_owned(),
                     depth: 3,
                 },
+                git: glint_project::git::GitOptions::default(),
             },
             copy,
             checkout,
             left: Cell::new(-1),
             asked: Cell::default(),
         };
-        guest::place(&two.here, "pc", &two, |_| Ok(())).unwrap();
+        guest::place(&two.here, "pc", &two, None, |_| Ok(())).unwrap();
         two
     }
 
@@ -490,6 +491,74 @@ fn documents_go_both_ways() {
         assert_eq!(notes.matches(note).count(), 1, "{notes}");
     }
     two.assert_equal();
+}
+
+/// The agent linked a file of its worktree as a document: what the owner changes takes the link's
+/// place, the linked file stays as it is, and the task's state goes there all the same.
+#[cfg(unix)]
+#[test]
+fn a_linked_document_does_not_stop_the_task() {
+    let two = Two::new("guest-link");
+    let linked = two.checkout.join("docs/s.md");
+    fs::write(&linked, "Theirs\n").unwrap();
+    std::os::unix::fs::symlink(&linked, two.copy.join("spec.md")).unwrap();
+    two.exchange();
+    assert_eq!(two.doc("spec.md"), "Theirs\n");
+
+    fs::write(two.here.dir.join("spec.md"), "Ours\n").unwrap();
+    two.agent(&two.here.dir, &["step", "add", "Three"]).unwrap();
+    two.exchange();
+    assert_eq!(two.doc_there("spec.md"), "Ours\n");
+    assert_eq!(fs::read_to_string(&linked).unwrap(), "Theirs\n");
+    two.exchange();
+    two.assert_equal();
+
+    // A link here names a file of this machine: neither side's version is touched.
+    fs::remove_file(two.here.dir.join("spec.md")).unwrap();
+    std::os::unix::fs::symlink(two.here.dir.join("task.json"), two.here.dir.join("spec.md"))
+        .unwrap();
+    two.agent(&two.here.dir, &["step", "add", "Four"]).unwrap();
+    two.exchange();
+    assert_eq!(two.doc_there("spec.md"), "Ours\n");
+    assert_eq!(two.task(), two.task_there());
+}
+
+/// A spec's path as an agent on Windows writes it is the same path here.
+#[test]
+fn a_windows_path_is_a_path_here() {
+    let two = Two::new("guest-windows-path");
+    let entry = json!({
+        "at": 1, "actor": "claude builder", "stage": "in-progress",
+        "args": ["spec", "docs\\specs\\x.md"]
+    });
+    fs::create_dir_all(two.checkout.join("docs/specs")).unwrap();
+    fs::write(two.checkout.join("docs/specs/x.md"), "Spec\n").unwrap();
+    fs::write(two.copy.join(guest::JOURNAL), format!("{entry}\n")).unwrap();
+    two.exchange();
+    assert_eq!(two.task()["docs"]["spec"], "../../../docs/specs/x.md");
+    let mirrored = two.here.mirror.join("docs/specs/x.md");
+    assert_eq!(fs::read_to_string(mirrored).unwrap(), "Spec\n");
+}
+
+/// Two that find the copy gone put one new copy there, not one each.
+#[test]
+fn a_gone_copy_is_replaced_once() {
+    let two = Two::new("guest-replaced");
+    let place = |guest: &str| {
+        let here = Here {
+            about: About {
+                guest: guest.into(),
+                ..two.here.about.clone()
+            },
+            ..two.here.clone()
+        };
+        guest::place(&here, "pc", &two, Some("g-1"), |_| Ok(()))
+    };
+    fs::remove_dir_all(&two.copy).unwrap();
+    place("g-2").unwrap();
+    assert!(place("g-3").is_err());
+    assert_eq!(two.task()["away"]["guest"], "g-2");
+    assert_eq!(guest::about(&two.copy).unwrap().guest, "g-2");
 }
 
 #[test]

@@ -1990,7 +1990,28 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "a loop runs only on this computer",
         "цикл работает только на этом компьютере",
     ),
+    (
+        "",
+        "{agent} runs only on this Mac",
+        "{agent} работает только на этом Mac",
+    ),
+    (
+        "",
+        "{agent} runs only on this PC",
+        "{agent} работает только на этом ПК",
+    ),
+    (
+        "",
+        "{agent} runs only on this computer",
+        "{agent} работает только на этом компьютере",
+    ),
     ("", "{machine} does not answer", "{machine} не отвечает"),
+    (
+        "",
+        "What happened on {machine} cannot be read: {why}",
+        "Не удаётся прочитать, что сделано на {machine}: {why}",
+    ),
+    ("", "no answer", "нет ответа"),
     ("", "as of {time}", "данные на {time}"),
     (
         "",

@@ -388,6 +388,8 @@ pub enum RoleState {
     NeedsYou,
     /// A turn ended without the role reaching its gate.
     Idle,
+    /// Its chat is on a machine that does not answer: it may work or not.
+    Unseen,
     /// Its chat ended its turn.
     Done,
     /// The reviewer sent the task back this many times.
@@ -411,6 +413,7 @@ impl RoleState {
             RoleState::Working => tr!(locale, "working", in "role").to_string(),
             RoleState::NeedsYou => tr!(locale, "waiting for you").to_string(),
             RoleState::Idle => tr!(locale, "agent stopped").to_string(),
+            RoleState::Unseen => tr!(locale, "no answer").to_string(),
             RoleState::Done => tr!(locale, "done", in "role").to_string(),
             RoleState::SentBack(n) => tr!(locale, "sent back {n}", n = n),
             RoleState::Stopped { round, limit } => tr!(
@@ -1071,6 +1074,17 @@ impl TaskPanel {
             &self.roles.1,
             self.review.as_ref(),
         )
+        .into_iter()
+        .map(|mut row| {
+            // Nothing here says that its agent stopped.
+            if row.state == RoleState::Idle
+                && matches!(self.run, Some(super::RunNote::NoAnswer { .. }))
+            {
+                row.state = RoleState::Unseen;
+            }
+            row
+        })
+        .collect()
     }
 
     /// Opens `role`'s latest chat (a click on its state).
@@ -2781,7 +2795,7 @@ pub fn where_row(
     // Why a machine can never take the task, beside its name in place of its state.
     let reason = |count: &super::MachineCount| {
         (count.id != local.id)
-            .then(|| super::places::cannot_take(entry, count.has_glint))
+            .then(|| super::places::cannot_take(entry, count.has_glint, config))
             .flatten()
     };
     let words = |count: &super::MachineCount| match reason(count) {

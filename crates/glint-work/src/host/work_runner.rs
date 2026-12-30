@@ -1033,7 +1033,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 }
             }
         }
-        self.note_lost_machines(&tasks, &mut runs, settings);
+        self.note_lost_machines(&tasks, &mut runs, settings, cx);
         for (number, why) in &self.work().runner.failed {
             runs.insert(*number, RunNote::Failed(why.clone()));
         }
@@ -3804,6 +3804,7 @@ mod prompt_tests {
                 guest: "1".into(),
                 folder: folder.into(),
                 checkout: "work/app/.glint/worktrees/001-x".into(),
+                tasks: ".glint/tasks".into(),
             }),
             unfinished: false,
         };

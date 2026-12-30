@@ -530,6 +530,9 @@ pub struct RolesConfig {
     pub reviewer: bool,
     /// The other machines tasks run on, (id, name).
     pub machines: Vec<(String, String)>,
+    /// The ids of the agents that Glint starts only on this machine: those that
+    /// speak the Agent Client Protocol.
+    pub only_here: Vec<String>,
 }
 
 impl RolesConfig {

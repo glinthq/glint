@@ -824,7 +824,7 @@ fn an_edit_here_reaches_the_agent_first(cx: &mut TestAppContext) {
         .0;
     cx.update(|cx| view.update(cx, |view, cx| view.send_text("Go on.", cx)));
     let shown = sent.worktree_there().join("shown.txt");
-    // Before the clock brings an exchange.
+    // Not a hang guard: before the clock, which goes on by itself here, brings an exchange.
     super::work_runner::until_within(cx, "the second turn", Duration::from_secs(20), |_| {
         std::fs::read_to_string(&shown).is_ok_and(|text| text.contains("Say"))
     });
@@ -973,6 +973,91 @@ fn a_fixer_there_asks_for_the_retry(cx: &mut TestAppContext) {
     assert_eq!(sent.events("started-from").len(), 0, "nothing was unpushed");
     assert!(sent.document()["run"]["failed"].is_null());
     assert_eq!(on_machine(cx, &ws, 1).as_deref(), Some("pc"));
+    sent.host.stop();
+}
+
+/// The settings name another folder for tasks: the task stays where it is, so nothing of it there is
+/// removed, and what the agent does goes on coming here.
+#[gpui_kit::test]
+fn another_folder_for_tasks_deletes_nothing_there(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-folder", "stage: in-progress\nmachine: pc");
+    let done = glint_task(&["step add 'First'"]);
+    sent.fakes.chat(NEW, 1, true, Some(done));
+    let more = r#", "glint.work.folder": "backlog""#;
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    until(cx, "the agent there", |cx| {
+        !sent.fakes.received(NEW, 1).is_empty() && chat_count(cx, &ws)
+    });
+    let machines = [sent.entry.clone()];
+    let text = settings(&sent.fakes, Path::new(""), &machines, r#"["pc"]"#, more);
+    cx.update(|cx| glint_base::config::set_user_settings_text(&text, cx));
+    until(cx, "the other folder read", |cx| {
+        cx.update(|cx| ws.read(cx).work_snapshot().folder == Path::new("backlog"))
+    });
+    sent.fakes.go(NEW, 1);
+    until(cx, "the step here", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        sent.document()["steps"][0]["text"] == "First"
+    });
+    assert!(sent.copy().is_dir());
+    assert!(sent.worktree_there().is_dir());
+    sent.host.stop();
+}
+
+/// What stops the two from being brought together, while the PC answers, is said on the task, and
+/// a task that leaves the PC then leaves the copy there with what the agent did.
+#[gpui_kit::test]
+fn a_task_that_cannot_be_read_says_so(cx: &mut TestAppContext) {
+    let sent = Sent::new("json-unread", "stage: in-progress\nmachine: pc");
+    sent.fakes.chat(NEW, 1, true, None);
+    let (_window, ws) = sent.open(cx, r#"["pc"]"#, "");
+    until(cx, "the agent there", |cx| {
+        !sent.fakes.received(NEW, 1).is_empty() && chat_count(cx, &ws)
+    });
+    let about = sent.copy().join("guest.json");
+    let ours = std::fs::read_to_string(&about).expect("whose copy it is");
+    let mut other: serde_json::Value = serde_json::from_str(&ours).expect("json");
+    other["sender"] = "another".into();
+    std::fs::write(&about, other.to_string()).expect("another machine's");
+    let edit = |step: &str| {
+        glint_tasks::json::update(&sent.task, |document| {
+            document["steps"] = serde_json::json!([{"text": step, "done": false}]);
+            Ok(())
+        })
+        .expect("an edit here");
+    };
+    edit("Wave");
+    let unread = |cx: &mut TestAppContext| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        matches!(note(cx, &ws, 1), Some(RunNote::NotRead { why, .. }) if why.contains("another machine"))
+    };
+    until(cx, "why it is not read", unread);
+
+    std::fs::write(&about, &ours).expect("ours again");
+    until(cx, "read again", |cx| !unread(cx));
+
+    std::fs::write(&about, other.to_string()).expect("another machine's");
+    edit("Nod");
+    let data = glint_base::persistence::data_dir().expect("the data folder");
+    let ssh = PathBuf::new();
+    let left = cx.update(|cx| {
+        use glint_pickers::machines;
+        let settings = glint_base::config::settings(cx);
+        let (placed, dir) = machines::placed_task(&data, &sent.root, NEW).expect("its record");
+        let exchange = machines::copies::Exchange {
+            project: &sent.root,
+            data: &data,
+            tasks: Path::new("tasks"),
+            settings: &settings.glint.machines[0],
+            ssh: &ssh,
+            git: &glint_project::git::GitOptions::default(),
+        };
+        machines::copies::leave(&exchange, &placed, &dir, true)
+    });
+    let left = left.expect_err("the copy stays").to_string();
+    assert!(left.contains("guest-tasks"), "{left}");
+    assert!(sent.copy().is_dir());
+    assert!(sent.document().get("away").is_none());
     sent.host.stop();
 }
 

@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::json::{self, Given, atomic, invalid};
+use crate::json::{self, Given, atomic};
 use crate::{Error, MachineError, Result};
 
 /// Where a clone keeps the copies of tasks other machines sent, beside its own tasks.
@@ -105,6 +105,16 @@ pub fn new_id() -> String {
     )
 }
 
+/// The task of `here` is not in the copy it was taken to be in.
+fn elsewhere(here: &Here) -> Error {
+    Error::Refused(format!(
+        "{} is no longer in the copy {} on {}",
+        here.dir.display(),
+        here.about.guest,
+        here.about.machine
+    ))
+}
+
 fn applied(document: &Value) -> u64 {
     document["away"]["applied"].as_u64().unwrap_or_default()
 }
@@ -137,7 +147,7 @@ fn read_journal(dir: &Path) -> Result<Vec<u8>> {
 fn append(dir: &Path, journal: &[u8], entry: &Entry) -> Result<u64> {
     let path = dir.join(JOURNAL);
     if path.is_symlink() {
-        return Err(invalid("Invalid journal"));
+        return Err(Error::Refused(format!("{} is a link", path.display())));
     }
     let mut data = Vec::new();
     if !journal.is_empty() && !journal.ends_with(b"\n") {
@@ -200,8 +210,22 @@ pub(crate) fn command(dir: &Path, args: &[&str], actor: &str) -> Result<()> {
     json::save(dir, &document)
 }
 
-/// `path` in `checkout`, when no link on the way leads out of it.
+/// `path` in `checkout`, when no link on the way leads out of it and it is no link itself.
 fn in_checkout(checkout: &Path, path: &Path) -> Result<PathBuf> {
+    let file = below(checkout, path)?;
+    if file.is_symlink() {
+        return Err(outside(path));
+    }
+    Ok(file)
+}
+
+fn outside(path: &Path) -> Error {
+    Error::Refused(format!("{} is outside the checkout", path.display()))
+}
+
+/// `path` in `checkout`, when its folder is in it. The file itself may be a link, which is then
+/// only ever replaced or left, never written through.
+fn below(checkout: &Path, path: &Path) -> Result<PathBuf> {
     let file = checkout.join(path);
     let real = |path: &Path| {
         path.canonicalize()
@@ -214,11 +238,8 @@ fn in_checkout(checkout: &Path, path: &Path) -> Result<PathBuf> {
         .map(real)
         .transpose()?
         .is_some_and(|folder| real(checkout).is_ok_and(|root| folder.starts_with(root)));
-    if !inside || file.is_symlink() {
-        return Err(Error::Refused(format!(
-            "{} is outside the checkout",
-            path.display()
-        )));
+    if !inside {
+        return Err(outside(path));
     }
     Ok(file)
 }
@@ -265,7 +286,15 @@ fn replay_line(
 ) -> Result<(), String> {
     let entry: Entry =
         serde_json::from_slice(line).map_err(|_| "The entry cannot be read.".to_owned())?;
-    let args = entry.args.iter().map(String::as_str).collect::<Vec<_>>();
+    // An agent on Windows writes a path as Windows does.
+    let path = match entry.args.as_slice() {
+        [spec, path] if spec == "spec" => path.replace('\\', "/"),
+        _ => String::new(),
+    };
+    let args = match entry.args.as_slice() {
+        [spec, _] if spec == "spec" => vec!["spec", path.as_str()],
+        args => args.iter().map(String::as_str).collect::<Vec<_>>(),
+    };
     let actor = short(&entry.actor, 80);
     let at = entry.at.min(now);
     let set = match args.as_slice() {
@@ -332,7 +361,7 @@ impl Content {
                     std::str::from_utf8(pair)
                         .ok()
                         .and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                        .ok_or_else(|| invalid("Invalid document"))
+                        .ok_or_else(|| Error::Refused("Expected hex in a document's bytes".into()))
                 })
                 .collect(),
         }
@@ -483,12 +512,13 @@ fn write_file(path: &Path, content: Option<&[u8]>) -> Result<()> {
     }
 }
 
-/// The path of `document` under `dir`, a task's folder, or `checkout`, the project's.
+/// The path of `document` under `dir`, a task's folder, or `checkout`, the project's. A link may be
+/// there.
 fn path_of(document: &Document, dir: &Path, checkout: &Path) -> Result<PathBuf> {
     match document {
-        Document::Task(name) if is_document(name) => in_checkout(dir, Path::new(name)),
+        Document::Task(name) if is_document(name) => below(dir, Path::new(name)),
         Document::Project(name) if name.split('/').all(portable) => {
-            in_checkout(checkout, json::project_document(name)?)
+            below(checkout, json::project_document(name)?)
         }
         _ => Err(Error::Refused(format!(
             "{} is not a document of a task",
@@ -530,9 +560,19 @@ pub fn receive_with(dir: &Path, bundle: &[u8], between: &dyn Fn() -> Result<()>)
             )));
         }
         Some(there) if !bundle.place && there.guest != bundle.about.guest => {
-            return Err(invalid("The task was sent to this machine again since"));
+            return Err(Error::Refused(format!(
+                "{} was sent to this machine again since: it is the copy {}, not {}",
+                dir.display(),
+                there.guest,
+                bundle.about.guest
+            )));
         }
-        None if !bundle.place => return Err(invalid("The task's copy is not here")),
+        None if !bundle.place => {
+            return Err(Error::Refused(format!(
+                "{} is not a copy of a task",
+                dir.display()
+            )));
+        }
         _ => {}
     }
     let _lock = json::lock(dir)?;
@@ -554,7 +594,16 @@ pub fn receive_with(dir: &Path, bundle: &[u8], between: &dyn Fn() -> Result<()>)
     for sent in &bundle.documents {
         let path = path_of(&sent.document, dir, Path::new(&bundle.about.checkout))?;
         let content = sent.content.as_ref().map(Content::bytes).transpose()?;
-        let now = read_file(&path)?;
+        let now = if !path.is_symlink() {
+            read_file(&path)?
+        } else if matches!(sent.document, Document::Task(_)) {
+            // The agent linked a file of its worktree as the task's document. What is written here
+            // replaces the link; the file it names stays as it is.
+            fs::read(&path).ok()
+        } else {
+            answer.kept.push(sent.document.clone());
+            continue;
+        };
         if now == content {
             continue;
         }
@@ -622,6 +671,29 @@ pub struct Here {
     pub mirror: PathBuf,
     /// Whose copy it is; [`exchange`] checks its id against the task's.
     pub about: About,
+    /// The git that merges a document changed on both sides, as the project's git runs.
+    pub git: glint_project::git::GitOptions,
+}
+
+impl Here {
+    /// Waits until nothing else exchanges or places the task, and holds it until it is dropped.
+    /// Beside [`Here::kept`], which goes when the task is placed again.
+    fn alone(&self) -> Result<fs::File> {
+        let path = self.kept.with_added_extension("lock");
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(|e| Error::File(folder.to_path_buf(), e))?;
+        }
+        let open = || {
+            let file = fs::File::options()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(&path)?;
+            file.lock()?;
+            Ok(file)
+        };
+        open().map_err(|e| Error::File(path.clone(), e))
+    }
 }
 
 /// What an exchange did.
@@ -700,13 +772,21 @@ pub fn last_exchange(kept: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// Puts a new copy of the task on the machine and says in the task that it is there. `edit`
-/// changes the task in the same save (its branch).
+/// changes the task in the same save (its branch). `replaces`: the copy that is gone there, when
+/// this one is put in its place; refused when something else did that already.
 pub fn place(
     here: &Here,
     machine: &str,
     far: &dyn Far,
+    replaces: Option<&str>,
     edit: impl FnOnce(&mut Value) -> Result<()>,
 ) -> Result<()> {
+    let _alone = here.alone()?;
+    if let Some(gone) = replaces
+        && away(&json::read(&here.dir)?).is_none_or(|(_, id)| id != gone)
+    {
+        return Err(elsewhere(here));
+    }
     // What an earlier copy left would be compared with this one's documents.
     if here.kept.exists() {
         fs::remove_dir_all(&here.kept).map_err(|e| Error::File(here.kept.clone(), e))?;
@@ -804,10 +884,10 @@ fn send(here: &Here, machine: &str, far: &dyn Far, bundle: &Bundle) -> Result<An
 pub fn exchange(here: &Here, far: &dyn Far) -> Result<Exchanged> {
     let document = json::read(&here.dir)?;
     let Some((machine, guest)) = away(&document) else {
-        return Err(invalid("The task is on this machine"));
+        return Err(elsewhere(here));
     };
     if guest != here.about.guest {
-        return Err(invalid("The task is in another copy"));
+        return Err(elsewhere(here));
     }
     let machine = machine.to_owned();
     let failed = |file: &str, source| Error::Machine {
@@ -816,17 +896,8 @@ pub fn exchange(here: &Here, far: &dyn Far) -> Result<Exchanged> {
         source,
     };
     let between = || far.between().map_err(|e| failed(json::FILE, e));
+    let _alone = here.alone()?;
     fs::create_dir_all(&here.kept).map_err(|e| Error::File(here.kept.clone(), e))?;
-    let alone = here.kept.join("exchange.lock");
-    let alone = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&alone)
-        .map_err(|e| Error::File(alone.clone(), e))?;
-    alone
-        .lock()
-        .map_err(|e| Error::File(here.kept.clone(), e))?;
     let mut kept = Kept::load(here);
     let mut done = Exchanged::default();
     let mut listing = BTreeMap::new();
@@ -891,7 +962,7 @@ pub fn exchange(here: &Here, far: &dyn Far) -> Result<Exchanged> {
         json::update(&here.dir, |document| {
             // Moved while the journal was on its way: its entries are of another copy.
             if away(document).is_none_or(|(_, id)| id != here.about.guest) {
-                return Err(invalid("The task is in another copy"));
+                return Err(elsewhere(here));
             }
             done.here |= replay(
                 &here.dir,
@@ -926,7 +997,7 @@ pub fn exchange(here: &Here, far: &dyn Far) -> Result<Exchanged> {
     // 3. The state back.
     let document = json::read(&here.dir)?;
     if away(&document).is_none_or(|(_, id)| id != here.about.guest) {
-        return Err(invalid("The task is in another copy"));
+        return Err(elsewhere(here));
     }
     let state = mark(document.to_string().as_bytes());
     if state != kept.remembered.sent || !sending.is_empty() {
@@ -974,6 +1045,10 @@ fn one_document(
         fs::create_dir_all(&here.mirror).map_err(|e| Error::File(here.mirror.clone(), e))?;
     }
     let path = path_of(document, &here.dir, &here.mirror)?;
+    // A link here could name any file of this machine: it stays here, and so does what is there.
+    if path.is_symlink() {
+        return Ok(());
+    }
     let ours = read_file(&path)?;
     let key = format!(
         "{}{}",
@@ -1043,7 +1118,7 @@ fn one_document(
         }
         (Some(mine), Some(new)) => {
             let union = *document == Document::Task("notes.md".into());
-            let merged = merge(&here.kept, mine, base.as_deref(), new, union)?;
+            let merged = merge(here, document.name(), mine, base.as_deref(), new, union)?;
             if read_file(&path)? != ours {
                 kept.remembered.seen.remove(&key);
                 return Ok(());
@@ -1083,7 +1158,8 @@ fn one_document(
 /// Both versions of a document in one, line by line, or `None` when they change the same lines.
 /// With `union` such lines are all kept, this machine's first: notes are only ever added to.
 fn merge(
-    folder: &Path,
+    here: &Here,
+    name: &str,
     ours: &[u8],
     base: Option<&[u8]>,
     theirs: &[u8],
@@ -1098,18 +1174,23 @@ fn merge(
     // An agent on Windows may write its own line ends: they are not a change of every line.
     let crlf = ours.windows(2).any(|pair| pair == b"\r\n");
     let plain = |text: &[u8]| String::from_utf8_lossy(text).replace("\r\n", "\n");
+    let folder = here.kept.as_path();
     let mut files = Vec::new();
-    for (name, text) in [
+    for (side, text) in [
         ("ours", plain(ours)),
         ("base", plain(base.unwrap_or_default())),
         ("theirs", plain(theirs)),
     ] {
-        let path = folder.join(format!("merge-{name}"));
+        let path = folder.join(format!("merge-{side}"));
         write_file(&path, Some(text.as_bytes()))?;
         files.push(path);
     }
     use glint_platform::process::Spawn as _;
-    let mut git = glint_platform::process::command("git");
+    let mut git = glint_platform::process::command(&here.git.git_binary);
+    if let Some(path) = here.git.program_path() {
+        git.env("PATH", path);
+    }
+    git.envs(here.git.env.iter().map(|(key, value)| (key, value)));
     git.args(["merge-file", "-p", "-q"]);
     if union {
         git.arg("--union");
@@ -1118,7 +1199,7 @@ fn merge(
     for path in &files {
         write_file(path, None)?;
     }
-    let output = output?;
+    let output = output.map_err(|e| Error::File(here.git.git_binary.clone(), e))?;
     match output.status.code() {
         Some(0) => {
             let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1135,7 +1216,7 @@ fn merge(
         Some(1..128) => Ok(None),
         _ => Err(Error::Refused(format!(
             "Could not merge {}: {}",
-            folder.display(),
+            here.dir.join(name).display(),
             String::from_utf8_lossy(&output.stderr).trim()
         ))),
     }
@@ -1209,7 +1290,7 @@ pub fn read_bundle(from: &mut dyn std::io::Read) -> Result<Vec<u8>> {
     let most = 64 * MAX_DOCUMENT;
     from.take(most + 1).read_to_end(&mut data)?;
     if data.len() as u64 > most {
-        return Err(invalid("The task is too large to send"));
+        return Err(json::invalid("The task is too large to send"));
     }
     Ok(data)
 }

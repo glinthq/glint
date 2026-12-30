@@ -2656,6 +2656,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
                 .iter()
                 .map(|m| (m.id.clone(), m.shown_name().to_owned()))
                 .collect(),
+            only_here: agents_of_here(settings),
         }
     }
 
@@ -2684,6 +2685,18 @@ pub(super) trait WorkTasksParts: WorkWindow {
         let pick = super::work_runner::pick_or_default(&id, settings, cx);
         (Asker::Agent(pick.agent), pick.profile)
     }
+}
+
+/// The agents that speak the Agent Client Protocol: their programs are started on this machine only.
+/// None of them has profiles.
+fn agents_of_here(settings: &GlintSettings) -> Vec<String> {
+    let mut out: Vec<String> = glint_agent::Agent::ALL
+        .iter()
+        .filter(|agent| agent.speaks_acp())
+        .map(|agent| agent.as_str().to_owned())
+        .collect();
+    out.extend(settings.agent_servers.iter().map(|(id, _)| id.clone()));
+    out
 }
 
 impl<W: WorkWindow> WorkTasksParts for W {}

@@ -18,7 +18,9 @@ use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Task};
 
 use super::work_asks::*;
 use glint_base::notifications::Notification;
+use glint_pickers::machines::copies::Whereabouts;
 use glint_pickers::machines::{self, Placed, Refusal, copies};
+use glint_project::git::GitOptions;
 
 /// How often the task files there are read while their tasks run.
 pub(super) const SYNC_EVERY: Duration = Duration::from_secs(30);
@@ -81,6 +83,9 @@ pub(crate) struct Machines {
     awaiting: HashMap<u32, u64>,
     /// When each task was last brought together with its copy there, by folder name.
     exchanged: HashMap<String, SystemTime>,
+    /// Why a task could not be brought together with its copy there while its machine answers, by
+    /// folder name.
+    unread: HashMap<String, String>,
     /// The tasks whose copies there are being removed, or were, with the task done.
     leaving: HashSet<String>,
     /// The moves that failed, until Retry or Keep Here.
@@ -132,6 +137,7 @@ struct Synced {
     sessions: Vec<(String, Vec<glint_link::wire::SessionInfo>)>,
     brought: HashSet<String>,
     exchanged: HashMap<String, SystemTime>,
+    unread: HashMap<String, String>,
     left: Vec<LeftThere>,
 }
 
@@ -164,6 +170,7 @@ pub(super) struct ExchangeJob {
     settings: MachineSettings,
     /// `glint.sshPath`.
     ssh: String,
+    git: GitOptions,
     name: String,
 }
 
@@ -179,6 +186,7 @@ impl ExchangeJob {
             tasks: &self.tasks,
             settings: &self.settings,
             ssh: &ssh,
+            git: &self.git,
         };
         Some(with(&exchange, &placed, &dir))
     }
@@ -364,6 +372,12 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         };
         // A task stays on its machine for all its roles: its worktree is there.
         if let Place::Machine { machine, .. } = &entry.task.live {
+            // An agent given to it since then may be one that starts only here.
+            if let Some(why) = self.starts_only_here(entry, machine, settings) {
+                let words = Self::cannot_words(settings, machine, &why, cx);
+                runs.insert(number, RunNote::HereOnly(words));
+                return None;
+            }
             return self.spot_on(entry, &machine.clone(), used, runs, settings, cx);
         }
         // Where its Where says: this machine only, or one machine only, which neither the order nor
@@ -400,9 +414,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
             }
             glint_tasks::MachineChoice::Id(id) => {
                 if let Some(why) = self.cannot_go(entry, &id, settings) {
-                    let locale = glint_ui::locale(cx);
-                    let name = Self::machine_name(settings, &id);
-                    let words = format!("{name}: {}", why.text(locale));
+                    let words = Self::cannot_words(settings, &id, &why, cx);
                     runs.insert(number, RunNote::HereOnly(words));
                     return None;
                 }
@@ -502,9 +514,9 @@ pub(super) trait WorkMachinesParts: WorkWindow {
             RunNote::Busy(Self::machine_name(settings, &machine))
         } else if let Some(machine) = waits.lost.filter(|_| !waits.full) {
             RunNote::WaitingFor(Self::machine_name(settings, &machine))
-        } else if let Some(why) = waits.cannot.filter(|_| !waits.full) {
+        } else if let Some((machine, why)) = waits.cannot.filter(|_| !waits.full) {
             // No machine of `runOn` can ever take it.
-            RunNote::HereOnly(why.text(glint_ui::locale(cx)))
+            RunNote::HereOnly(Self::cannot_words(settings, &machine, &why, cx))
         } else {
             RunNote::Queued(glint_tasks::runner::Wait::Limit(
                 self.machines_limit(settings),
@@ -514,6 +526,31 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         None
     }
 
+    /// Why nothing starts for a task that is on `machine` already: an agent given to it since then
+    /// may be one that Glint starts only here.
+    fn starts_only_here(
+        &self,
+        entry: &TaskEntry,
+        machine: &str,
+        settings: &GlintSettings,
+    ) -> Option<places::CannotTake> {
+        if machine == LOCAL_MACHINE {
+            return None;
+        }
+        places::agent_of_here(entry, &Self::roles_config(settings)).map(places::CannotTake::Agent)
+    }
+
+    /// "Old laptop: no Glint there: connect it by code".
+    fn cannot_words(
+        settings: &GlintSettings,
+        id: &str,
+        why: &places::CannotTake,
+        cx: &App,
+    ) -> String {
+        let name = Self::machine_name(settings, id);
+        format!("{name}: {}", why.text(glint_ui::locale(cx)))
+    }
+
     /// Why the machine `id` can never take the task, if it cannot.
     fn cannot_go(
         &self,
@@ -521,7 +558,11 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         id: &str,
         settings: &GlintSettings,
     ) -> Option<places::CannotTake> {
-        places::cannot_take(entry, has_glint(settings, id))
+        places::cannot_take(
+            entry,
+            has_glint(settings, id),
+            &Self::roles_config(settings),
+        )
     }
 
     /// Whether the machine paired by code said last that it is too busy for a new task of Auto, or
@@ -583,6 +624,9 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         cx: &mut Context<Self>,
     ) -> bool {
         let machine = self.machine_for(entry);
+        if self.starts_only_here(entry, &machine, settings).is_some() {
+            return false;
+        }
         if !self.machine_online(&machine) {
             self.ask_machine(&machine, settings, cx);
             return false;
@@ -595,30 +639,45 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         false
     }
 
-    /// The cards of tasks on a machine that does not answer say so.
+    /// The cards of tasks that are shown as they were last seen on their machine, or for which
+    /// nothing starts there, say so.
     fn note_lost_machines(
         &self,
         tasks: &[TaskEntry],
         runs: &mut HashMap<u32, RunNote>,
         settings: &GlintSettings,
+        cx: &App,
     ) {
         for entry in tasks {
             let machine = machine_of_entry(entry);
-            if machine != LOCAL_MACHINE
-                && self.machine_lost(machine)
-                && entry.stage() != glint_tasks::Stage::Done
-            {
+            if machine == LOCAL_MACHINE || entry.stage() == glint_tasks::Stage::Done {
+                continue;
+            }
+            let as_of = || {
+                let exchanged = &self.work().runner.machines.exchanged;
+                exchanged.get(&entry.task.name).copied()
+            };
+            if self.machine_lost(machine) {
                 let machine = Self::machine_name(settings, machine);
                 let note = if entry.is_json() {
-                    let exchanged = &self.work().runner.machines.exchanged;
                     RunNote::NoAnswer {
                         machine,
-                        as_of: exchanged.get(&entry.task.name).copied(),
+                        as_of: as_of(),
                     }
                 } else {
                     RunNote::WaitingFor(machine)
                 };
                 runs.insert(entry.number(), note);
+            } else if let Some(why) = self.work().runner.machines.unread.get(&entry.task.name) {
+                let note = RunNote::NotRead {
+                    machine: Self::machine_name(settings, machine),
+                    why: why.clone(),
+                    as_of: as_of(),
+                };
+                runs.insert(entry.number(), note);
+            } else if let Some(why) = self.starts_only_here(entry, machine, settings) {
+                let words = Self::cannot_words(settings, machine, &why, cx);
+                runs.insert(entry.number(), RunNote::HereOnly(words));
             }
         }
     }
@@ -849,7 +908,8 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         let Some(data) = glint_base::persistence::data_dir() else {
             return;
         };
-        let folder = self.work_config_with(settings, cx).folder;
+        let config = self.work_config_with(settings, cx);
+        let (folder, git) = (config.folder, config.git);
         let configured = settings.ssh_path.clone();
         let machines = settings.machines.clone();
         let leaving = self.work().runner.machines.leaving.clone();
@@ -870,6 +930,8 @@ pub(super) trait WorkMachinesParts: WorkWindow {
             let mut changed = false;
             // The tasks brought together with their copies there now.
             let mut brought: HashSet<String> = HashSet::new();
+            // The tasks whose exchange failed while their machine answers, and why.
+            let mut unread: HashMap<String, String> = HashMap::new();
             // What could not be removed there after a task was deleted here.
             let mut left: Vec<LeftThere> = Vec::new();
             let mut unreachable: Vec<(String, String)> = Vec::new();
@@ -890,19 +952,26 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                         tasks: &folder,
                         settings,
                         ssh: &ssh,
+                        git: &git,
                     };
-                    if copies::keeps_its_folder(&root, &folder, &task.task) {
-                        copies::exchange(&exchange, task, dir)
-                    } else if let Some((task, dir)) = copies::follow(&exchange, task, dir) {
-                        copies::exchange(&exchange, &task, &dir).map(|_| true)
-                    } else {
+                    match copies::whereabouts(&exchange, task, dir) {
+                        Whereabouts::Here(now, dir) => {
+                            let followed = now.task != task.task;
+                            copies::exchange(&exchange, &now, &dir).map(|here| here || followed)
+                        }
                         // Deleted here: its copy goes too, once its machine answers.
-                        machines::ping(&machines::machine_of(task, settings, &ssh)).map(|()| {
-                            if let Err(why) = copies::leave(&exchange, task, dir, false) {
-                                left.push(LeftThere::of(task, settings, &why));
-                            }
-                            true
-                        })
+                        Whereabouts::Deleted => {
+                            machines::ping(&machines::machine_of(task, settings, &ssh)).map(|()| {
+                                if let Err(why) = copies::leave(&exchange, task, dir, false) {
+                                    left.push(LeftThere::of(task, settings, &why));
+                                }
+                                true
+                            })
+                        }
+                        Whereabouts::Unknown => {
+                            log::warn!("machines: the folder of {} is not found here", task.task);
+                            Ok(false)
+                        }
                     }
                 } else {
                     machines::sync(
@@ -924,7 +993,12 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                     Err(refusal @ Refusal::VersionsDiffer(_)) => {
                         unreachable.push((task.machine.clone(), refusal.to_string()));
                     }
-                    Err(why) => log::warn!("machines: could not read {}: {why}", task.task),
+                    Err(why) => {
+                        log::warn!("machines: could not read {}: {why}", task.task);
+                        if task.copy.is_some() {
+                            unread.insert(task.task.clone(), why.to_string());
+                        }
+                    }
                 }
             }
             // This machine's sessions on each machine paired by code.
@@ -956,6 +1030,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                 sessions,
                 brought,
                 exchanged,
+                unread,
                 left,
             }
         });
@@ -969,6 +1044,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                 sessions,
                 brought,
                 exchanged,
+                unread,
                 left,
             } = read.await;
             this.update(cx, |this, cx| {
@@ -978,6 +1054,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                     machines.sessions.extend(sessions);
                     machines.ssh = Some(ssh);
                     machines.exchanged = exchanged;
+                    machines.unread = unread;
                     let had = machines.placed.len();
                     machines.placed = placed
                         .into_iter()
@@ -1138,10 +1215,12 @@ pub(super) trait WorkMachinesParts: WorkWindow {
     ) -> Option<ExchangeJob> {
         let (placed, _) = self.work().runner.machines.placed.get(name)?;
         placed.copy.as_ref()?;
+        let config = self.work_config_with(settings, cx);
         Some(ExchangeJob {
             project: self.work_root(cx)?,
             data: glint_base::persistence::data_dir()?,
-            tasks: self.work_config_with(settings, cx).folder,
+            tasks: config.folder,
+            git: config.git,
             settings: machine_settings(settings, &placed.machine)?.clone(),
             ssh: settings.ssh_path.clone(),
             name: name.to_owned(),
@@ -1182,8 +1261,21 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                         })
                         .ok();
                     }
-                    // The message still goes: the chat says itself when its machine is lost.
-                    Err(why) => log::warn!("machines: before a message to {name}: {why}"),
+                    // The message still goes: the chat says itself when its machine is lost, and the
+                    // task what else is wrong.
+                    Err(why) => {
+                        log::warn!("machines: before a message to {name}: {why}");
+                        if !matches!(why, Refusal::Unreachable(_) | Refusal::VersionsDiffer(_)) {
+                            this.update(cx, |this, cx| {
+                                this.with_work(work_id, cx, |this, cx| {
+                                    let machines = &mut this.work_mut().runner.machines;
+                                    machines.unread.insert(name, why.to_string());
+                                    this.run_queue(cx);
+                                })
+                            })
+                            .ok();
+                        }
+                    }
                 }
             })
         });

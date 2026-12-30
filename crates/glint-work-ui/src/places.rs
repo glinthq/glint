@@ -4,21 +4,35 @@
 use glint_l10n::{Locale, tr};
 use glint_platform::Platform;
 
-use super::TaskEntry;
+use glint_tasks::Stage;
+use glint_tasks::roles::Role;
+
+use super::{RolesConfig, TaskEntry};
 
 /// Why a machine cannot take a task, whatever its state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CannotTake {
     /// It is reached over SSH, so there is no Glint for the agent's `Glint task`.
     NoGlint,
     /// The task works in rounds until its check passes, which this machine runs.
     Loop,
+    /// The agent of one of its roles, by name, is one that Glint starts only on this machine.
+    Agent(String),
 }
 
 impl CannotTake {
     /// The reason as the choice says it, in `locale`.
-    pub fn text(self, locale: Locale) -> String {
+    pub fn text(&self, locale: Locale) -> String {
         match (self, Platform::native()) {
+            (CannotTake::Agent(agent), Platform::Mac) => {
+                return tr!(locale, "{agent} runs only on this Mac", agent = agent);
+            }
+            (CannotTake::Agent(agent), Platform::Windows) => {
+                return tr!(locale, "{agent} runs only on this PC", agent = agent);
+            }
+            (CannotTake::Agent(agent), Platform::Linux) => {
+                return tr!(locale, "{agent} runs only on this computer", agent = agent);
+            }
             (CannotTake::NoGlint, _) => tr!(locale, "no Glint there: connect it by code"),
             (CannotTake::Loop, Platform::Mac) => tr!(locale, "a loop runs only on this Mac"),
             (CannotTake::Loop, Platform::Windows) => tr!(locale, "a loop runs only on this PC"),
@@ -31,8 +45,11 @@ impl CannotTake {
 }
 
 /// Why another machine cannot take `entry`; `None` when it can. `has_glint`: it is paired by code.
-/// A `task.md` task needs no Glint there.
-pub fn cannot_take(entry: &TaskEntry, has_glint: bool) -> Option<CannotTake> {
+/// A `task.md` task needs no Glint there. `config`: the project's agents for the roles.
+pub fn cannot_take(entry: &TaskEntry, has_glint: bool, config: &RolesConfig) -> Option<CannotTake> {
+    if let Some(agent) = agent_of_here(entry, config) {
+        return Some(CannotTake::Agent(agent));
+    }
     if !entry.is_json() {
         return None;
     }
@@ -43,8 +60,33 @@ pub fn cannot_take(entry: &TaskEntry, has_glint: bool) -> Option<CannotTake> {
     (!has_glint).then_some(CannotTake::NoGlint)
 }
 
+/// The name of the first agent of a role the task still needs that Glint starts only on this machine.
+pub fn agent_of_here(entry: &TaskEntry, config: &RolesConfig) -> Option<String> {
+    let fields = &entry.task.file.fields;
+    Role::ALL
+        .into_iter()
+        .filter(|role| match role {
+            Role::Plan => matches!(fields.stage, Stage::Inbox | Stage::Plan),
+            Role::Build => true,
+            Role::Review => config.reviewer,
+        })
+        .find_map(|role| {
+            let id = glint_tasks::roles::agent_for(fields, role, &config.defaults);
+            let id = if config.knows(&id) {
+                id.as_str()
+            } else {
+                config.fallback()
+            };
+            config
+                .only_here
+                .iter()
+                .any(|here| here == id)
+                .then(|| config.name(id))
+        })
+}
+
 /// What is known of a machine when Auto looks for one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
     /// It answers and has a free slot.
     Room,
@@ -84,8 +126,8 @@ pub struct AutoWaits {
     pub lost: Option<String>,
     /// The project has no `origin`, so another machine was passed over.
     pub no_origin: bool,
-    /// Can never take the task.
-    pub cannot: Option<CannotTake>,
+    /// Can never take the task, and why.
+    pub cannot: Option<(String, CannotTake)>,
 }
 
 /// The rule of Auto: the first machine of `order` (`glint.work.runOn`) with room. One that is
@@ -105,7 +147,7 @@ pub fn auto(order: &[String], mut says: impl FnMut(&str) -> Says) -> Auto {
             }
             Says::NoOrigin => waits.no_origin = true,
             Says::Cannot(why) => {
-                waits.cannot.get_or_insert(why);
+                waits.cannot.get_or_insert_with(|| (id.clone(), why));
             }
         }
     }
@@ -120,31 +162,31 @@ mod tests {
     fn auto_takes_the_first_with_room() {
         let order: Vec<String> = ["ssh", "pc", "local"].map(String::from).to_vec();
         let auto = |ssh, pc, local| {
-            auto(&order, |id| match id {
-                "ssh" => ssh,
-                "pc" => pc,
-                _ => local,
+            auto(&order, |id: &str| match id {
+                "ssh" => Says::clone(&ssh),
+                "pc" => Says::clone(&pc),
+                _ => Says::clone(&local),
             })
         };
-        let no_glint = Says::Cannot(CannotTake::NoGlint);
+        let no_glint = || Says::Cannot(CannotTake::NoGlint);
         assert_eq!(
-            auto(no_glint, Says::Room, Says::Room),
+            auto(no_glint(), Says::Room, Says::Room),
             Auto::Takes("pc".into())
         );
         assert_eq!(
-            auto(no_glint, Says::Busy, Says::Room),
+            auto(no_glint(), Says::Busy, Says::Room),
             Auto::Takes("local".into())
         );
         assert_eq!(
-            auto(no_glint, Says::Unknown, Says::Room),
+            auto(no_glint(), Says::Unknown, Says::Room),
             Auto::Asks("pc".into())
         );
         assert_eq!(
-            auto(no_glint, Says::Lost, Says::Full),
+            auto(no_glint(), Says::Lost, Says::Full),
             Auto::Waits(AutoWaits {
                 full: true,
                 lost: Some("pc".into()),
-                cannot: Some(CannotTake::NoGlint),
+                cannot: Some(("ssh".into(), CannotTake::NoGlint)),
                 ..AutoWaits::default()
             })
         );

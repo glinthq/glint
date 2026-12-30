@@ -231,7 +231,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 None if !has_glint(settings, &id) => Some(CannotTake::NoGlint),
                 _ => None,
             };
-            let detail = if let Some(why) = cannot {
+            let detail = if let Some(why) = &cannot {
                 why.text(locale)
             } else if id != LOCAL_MACHINE && self.machine_lost(&id) {
                 glint_l10n::tr!(locale, "does not answer").to_string()

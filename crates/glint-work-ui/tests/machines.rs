@@ -163,7 +163,7 @@ fn where_is_one_field() {
 }
 
 /// A machine that cannot take the task is dimmed and says why in place of its load: one without
-/// Glint for a `task.json` task, any other machine for a loop. A `task.md` task goes to any.
+/// Glint for a `task.json` task, any other machine for a loop or an agent that starts only here. A `task.md` task goes to any.
 #[test]
 fn where_says_why_not() {
     let project = Project::folder();
@@ -175,6 +175,9 @@ fn where_says_why_not() {
     });
     project.task("003-old", "stage: plan", "# Old");
     project.json_task("004-there", "stage: in-progress", |_| {});
+    project.json_task("005-cursor", "stage: plan", |document| {
+        document["roles"] = json!({"builder": "cursor"});
+    });
     let mut snap = project.read();
     on_the_pc(&mut snap, 4);
     let mut machines = counts();
@@ -187,12 +190,16 @@ fn where_says_why_not() {
         has_glint: false,
     });
     let platform = Platform::native();
-    let here = match platform {
-        Platform::Mac => "a loop runs only on this Mac",
-        Platform::Windows => "a loop runs only on this PC",
-        Platform::Linux => "a loop runs only on this computer",
+    let this = match platform {
+        Platform::Mac => "this Mac",
+        Platform::Windows => "this PC",
+        Platform::Linux => "this computer",
     };
-    let (pc_loops, laptop_loops) = (format!("Home PC · {here}"), format!("Old laptop · {here}"));
+    let on_both = |what: &str| {
+        ["Home PC", "Old laptop"].map(|name| format!("{name} · {what} runs only on {this}"))
+    };
+    let [pc_loops, laptop_loops] = on_both("a loop");
+    let [pc_agent, laptop_agent] = on_both("Cursor");
     let pc = "Home PC · 0/3 · in use";
     let no_glint = "Old laptop · no Glint there: connect it by code";
     #[rustfmt::skip]
@@ -205,10 +212,18 @@ fn where_says_why_not() {
             vec!["Move to This Mac · 1/2", "Move to Old laptop · no Glint there: connect it by code"],
             vec!["laptop"],
         ),
+        (5, vec!["Auto", "This Mac · 1/2", &pc_agent, &laptop_agent], vec!["pc", "laptop"]),
     ];
+    let config = RolesConfig {
+        agents: vec![
+            ("claude".into(), "Claude".into()),
+            ("cursor".into(), "Cursor".into()),
+        ],
+        only_here: vec!["cursor".into()],
+        ..Default::default()
+    };
     for (number, texts, cannot) in cases {
         let entry = snap.task(number).expect("the task");
-        let config = RolesConfig::default();
         let row = where_row(entry, &machines, &config, None, En).expect("Where");
         let shown: Vec<_> = row.choices.iter().map(|choice| choice.1.as_str()).collect();
         assert_eq!(shown, texts, "{number}");
