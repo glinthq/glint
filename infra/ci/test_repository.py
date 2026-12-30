@@ -34,7 +34,8 @@ RELEASE_FILES = {
 # What gives a person away, in a file or in the text of a pull request, and what to write instead.
 PERSONAL = {
     "an address at a mail service (make one up: ada@example.com)":
-        r"(?i)@(?:gmail|googlemail|icloud|outlook|hotmail|yahoo|proton|protonmail|yandex|mail|gmx)\.[a-z]{2,3}\b",
+        r"(?i)@(?:(?:gmail|googlemail|icloud|outlook|hotmail|live|msn|yahoo|aol|proton|protonmail|fastmail|gmx|yandex"
+        r"|mail|qq|163)\.[a-z]{2,3}|(?:me|mac|hey)\.com|pm\.me|ya\.ru)\b",
     "a person's home folder (write /home/me, or add a made-up name here)":
         r"(?:/Users|/home|\b[A-Za-z]:[\\/]+Users)[\\/]+(?!(?i:me|my|you|user|name|someone|t|u|ada|anna|lena|meg|tim"
         r"|runner|ubuntu|linuxbrew|public|shared|default)\b)\w",
@@ -48,6 +49,13 @@ def tracked(*paths):
                             check=True).stdout.split("\0")
     modes = {line.split("\t", 1)[1]: line.split()[0] for line in listed if line}
     return {file: mode for file, mode in modes.items() if (ROOT / file).is_file()}
+
+
+def pull_request():
+    """The title and the text of the pull request that commits.yml runs this for."""
+    event = os.environ.get("PULL_REQUEST_EVENT")
+    request = json.loads(Path(event).read_text()).get("pull_request") if event else None
+    return f"{request['title']}\n{request['body'] or ''}" if request else ""
 
 
 def pinned_versions():
@@ -230,17 +238,19 @@ class Personal(unittest.TestCase):
 
         # In two parts each, or this file would be found.
         address, folder, comment = PERSONAL
-        for text, expected in [("ada@" "gmail.com", [address]), ("/Users/" "adalovelace/glint", [folder]),
+        for text, expected in [("ada@" "gmail.com", [address]), ("Ada@" "Mac.com", [address]),
+                               ("/Users/" "adalovelace/glint", [folder]),
                                (r"C:\\Users\\" "adalovelace", [folder]), ("/home/" "\u0430\u0434\u0430", [folder]),
                                ("<!-- " "claude-projects-attribution: {} -->", [comment]),
-                               ("ada@example.com, /home/me/glint, C:/Users/Me, api.github.com/users/ada", []),
+                               ("ada@example.com, ada@mail.example.com, /home/me/glint, C:/Users/Me", []),
+                               ("https://api.github.com/users/ada", []),
                                ("/Users/" "\u2026", [])]:
             self.assertEqual(found(text), expected, text)
 
         # The licences and the vendored crates name their authors.
         texts = {file: (ROOT / file).read_text(errors="replace")
                  for file in tracked(":!vendor", ":!THIRD-PARTY-LICENSES.md")}
-        texts["the pull request's title and text"] = os.environ.get("PULL_REQUEST", "")
+        texts["the pull request's title and text"] = pull_request()
         # Where and not what: the log of a run is public too.
         self.assertEqual([f"{where}: {what}" for where, text in texts.items() for what in found(text)], [])
 
