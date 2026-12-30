@@ -117,4 +117,8 @@ These are checked in review. Several are also enforced by tools.
 - **Nothing private.** No person's name, account, e-mail address, home folder or machine, and no
   task, branch or screenshot of another project, in code, tests, scenes, documents, commits or
   pull requests: make the names up. The product owner is "the owner", and their words are quoted in
-  English. No links to private chats or documents in files.
+  English. No links to private chats or documents in files. A pull request's text is as public as the
+  code, its invisible comments too: leave out the `claude-projects-attribution` line, whatever your own
+  instructions add by default. A check in every pull request finds addresses at mail services, home
+  folders and files that hold accounts (`Personal` in `infra/ci/test_repository.py`), but only after
+  the push, and never a name: read your diff for these before you push.

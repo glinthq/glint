@@ -4,6 +4,9 @@
 # A pull request lands as one commit whose subject is its title, so its title is what is checked there, again
 # whenever it is edited. What landed on main is checked whole. The commits inside a pull request are checked
 # before they are made, in a clone where scripts/commitlint.sh --install has run.
+#
+# The second job is here because this workflow starts for every pull request, whatever it changes, and again when
+# its text is edited: it looks for what gives a person away (infra/ci/test_repository.py, Personal).
 # infra/ci/test_workflows.py checks this file.
 name: Commit messages
 
@@ -51,3 +54,20 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: scripts/commitlint.sh --landed "$BEFORE" "$GITHUB_SHA"
+
+  # What is pushed here stays readable, whatever is deleted later.
+  personal:
+    name: Nothing personal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The pull request's text comes in GitHub's file about the event. As a variable it would be in the log,
+      # which is public and stays when the text is corrected.
+      - name: Addresses, home folders, files that hold accounts
+        env:
+          PULL_REQUEST_EVENT: ${{ github.event_path }}
+        run: python3 infra/ci/test_repository.py Personal

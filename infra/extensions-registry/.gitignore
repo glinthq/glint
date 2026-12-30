@@ -1,0 +1,50 @@
+# Anyone can read this repository, and what was pushed once stays readable. So first come the files
+# that hold somebody's secrets or name. A name without a slash counts in every folder.
+
+# Passwords, tokens, keys and certificates. An example with nothing real in it may be committed.
+.env
+.env.*
+.envrc
+*.env
+.dev.vars*
+!.env.example
+!.dev.vars.example
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.cer
+id_rsa*
+id_ed25519*
+.netrc
+
+# Cloudflare's wrangler: the account it is signed in to, its owner's address, copies of databases.
+.wrangler/
+
+# What each person's system, editor and agent leave: folders that were opened, permissions, chats.
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.zed/
+*.swp
+*.swo
+*~
+CLAUDE.local.md
+**/.claude/settings.local.json
+.aider*
+
+# Logs, and what merges, patches and interrupted writes leave.
+*.log
+*.orig
+*.rej
+*.bak
+*.tmp
+
+# Builds. An extension's program is built by the checks from its source and never committed.
+target/
+node_modules/
+*.wasm

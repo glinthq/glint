@@ -31,6 +31,17 @@ RELEASE_FILES = {
                       f"Glint-{VERSION}-macos-universal-symbols.tar.gz"],
 }
 
+# What gives a person away, in a file or in the text of a pull request, and what to write instead.
+PERSONAL = {
+    "an address at a mail service (make one up: ada@example.com)":
+        r"(?i)@(?:(?:gmail|googlemail|icloud|outlook|hotmail|live|msn|yahoo|aol|proton|protonmail|fastmail|gmx|yandex"
+        r"|mail|qq|163)\.[a-z]{2,3}|(?:me|mac|hey)\.com|pm\.me|ya\.ru)\b",
+    "a person's home folder (write /home/me, or add a made-up name here)":
+        r"(?:/Users|/home|\b[A-Za-z]:[\\/]+Users)[\\/]+(?!(?i:me|my|you|user|name|someone|t|u|ada|anna|lena|meg|tim"
+        r"|runner|ubuntu|linuxbrew|public|shared|default)\b)\w",
+    "the comment with the account that a Claude project works for (delete it)": r"<!--\s*claude-projects-attribution",
+}
+
 
 def tracked(*paths):
     """The files git has under `paths`, each with its mode. One deleted and not yet committed is none."""
@@ -38,6 +49,13 @@ def tracked(*paths):
                             check=True).stdout.split("\0")
     modes = {line.split("\t", 1)[1]: line.split()[0] for line in listed if line}
     return {file: mode for file, mode in modes.items() if (ROOT / file).is_file()}
+
+
+def pull_request():
+    """The title and the text of the pull request that commits.yml runs this for."""
+    event = os.environ.get("PULL_REQUEST_EVENT")
+    request = json.loads(Path(event).read_text()).get("pull_request") if event else None
+    return f"{request['title']}\n{request['body'] or ''}" if request else ""
 
 
 def pinned_versions():
@@ -191,6 +209,50 @@ class SignRelease(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn(says, run.stderr)
                 self.assertFalse((dist / "latest.json").exists())
+
+
+class Personal(unittest.TestCase):
+    """Anyone can read the repository, and what was pushed once stays readable, whatever is deleted later.
+    commits.yml runs this for every pull request."""
+
+    def test_files_that_hold_accounts_stay_out(self):
+        def git(*args):
+            # Without what the person who runs this ignores everywhere.
+            run = subprocess.run(["git", "-c", "core.excludesFile=", *args], cwd=ROOT, capture_output=True, text=True)
+            return run.stdout.splitlines()
+
+        # Where tools and people leave secrets and names, in any folder.
+        left = [".wrangler/cache/wrangler-account.json", "infra/site-server/.wrangler/state", ".env", "site/.env.local",
+                "infra/stats.env", "infra/update-worker/.dev.vars", "release.key", "docs/AuthKey.p8",
+                ".vscode/settings.json", "crates/.DS_Store", "site/.claude/settings.local.json",
+                ".glint/tasks/001/task.json"]
+        ignored = git("check-ignore", "--no-index", *left)
+        self.assertEqual([file for file in left if file not in ignored], [], "a line for .gitignore")
+        # Nobody added such a file by force. These two of Glint's own folder are shared on purpose.
+        self.assertEqual(git("ls-files", "-ci", "--exclude-per-directory=.gitignore"),
+                         [".glint/.gitignore", ".glint/tasks/README.md"])
+
+    def test_nobody_is_named(self):
+        def found(text):
+            return [what for what, pattern in PERSONAL.items() if re.search(pattern, text)]
+
+        # In two parts each, or this file would be found.
+        address, folder, comment = PERSONAL
+        for text, expected in [("ada@" "gmail.com", [address]), ("Ada@" "Mac.com", [address]),
+                               ("/Users/" "adalovelace/glint", [folder]),
+                               (r"C:\\Users\\" "adalovelace", [folder]), ("/home/" "\u0430\u0434\u0430", [folder]),
+                               ("<!-- " "claude-projects-attribution: {} -->", [comment]),
+                               ("ada@example.com, ada@mail.example.com, /home/me/glint, C:/Users/Me", []),
+                               ("https://api.github.com/users/ada", []),
+                               ("/Users/" "\u2026", [])]:
+            self.assertEqual(found(text), expected, text)
+
+        # The licences and the vendored crates name their authors.
+        texts = {file: (ROOT / file).read_text(errors="replace")
+                 for file in tracked(":!vendor", ":!THIRD-PARTY-LICENSES.md")}
+        texts["the pull request's title and text"] = pull_request()
+        # Where and not what: the log of a run is public too.
+        self.assertEqual([f"{where}: {what}" for where, text in texts.items() for what in found(text)], [])
 
 
 class Files(unittest.TestCase):
