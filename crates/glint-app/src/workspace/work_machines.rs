@@ -15,7 +15,7 @@ use glint_tasks::Place;
 use glint_work_ui::{RunNote, TaskEntry};
 use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Task};
 
-use super::Workspace;
+use super::work_asks::*;
 use glint_pickers::machines::{self, Placed, Refusal};
 
 /// How often the task files there are read while their tasks run.
@@ -180,14 +180,15 @@ pub(super) fn run_on(settings: &GlintSettings) -> Vec<String> {
     out
 }
 
-impl Workspace {
+/// What Work's own files share of which machine a task runs on.
+pub(super) trait WorkMachinesParts: WorkWindow {
     /// The machine the task runs on: where its live copy is, else where the runner started
     /// it.
-    pub(super) fn machine_for(&self, entry: &TaskEntry) -> String {
+    fn machine_for(&self, entry: &TaskEntry) -> String {
         match &entry.task.live {
             Place::Machine { machine, .. } => machine.clone(),
             _ => self
-                .work
+                .work()
                 .runner
                 .machines
                 .assigned
@@ -198,20 +199,17 @@ impl Workspace {
     }
 
     /// Remembers where the runner starts the task.
-    pub(super) fn assign_machine(&mut self, number: u32, spot: &Spot) {
+    fn assign_machine(&mut self, number: u32, spot: &Spot) {
         let id = match spot {
             Spot::Here => LOCAL_MACHINE.to_owned(),
             Spot::There(id) => id.clone(),
         };
-        self.work.runner.machines.assigned.insert(number, id);
+        self.work_mut().runner.machines.assigned.insert(number, id);
     }
 
     /// Where the index finds the tasks on other machines: read off the main thread, from
     /// their records under Glint's data folder.
-    pub(super) fn machine_source(
-        settings: &GlintSettings,
-        root: &Path,
-    ) -> Option<glint_tasks::MachineSource> {
+    fn machine_source(settings: &GlintSettings, root: &Path) -> Option<glint_tasks::MachineSource> {
         if settings.machines.is_empty() {
             return None;
         }
@@ -226,9 +224,9 @@ impl Workspace {
     }
 
     /// The limit of every machine the runner may use now, summed: the queue's limit.
-    pub(super) fn machines_limit(&self, settings: &GlintSettings) -> usize {
+    fn machines_limit(&self, settings: &GlintSettings) -> usize {
         let mut ids = run_on(settings);
-        for (placed, _) in self.work.runner.machines.placed.values() {
+        for (placed, _) in self.work().runner.machines.placed.values() {
             if !ids.contains(&placed.machine) {
                 ids.push(placed.machine.clone());
             }
@@ -239,26 +237,24 @@ impl Workspace {
             .max(1)
     }
 
-    /// The name a machine shows ("Home PC"); its id when it has none.
-    pub(super) fn machine_name(settings: &GlintSettings, id: &str) -> String {
-        machine_settings(settings, id).map_or_else(|| id.to_owned(), |m| m.shown_name().to_owned())
-    }
-
     /// Whether the machine answered last time it was asked.
     fn machine_online(&self, id: &str) -> bool {
         id == LOCAL_MACHINE
-            || matches!(self.work.runner.machines.reach.get(id), Some(Reach::Online))
+            || matches!(
+                self.work().runner.machines.reach.get(id),
+                Some(Reach::Online)
+            )
     }
 
     /// Whether the machine did not answer.
-    pub(super) fn machine_lost(&self, id: &str) -> bool {
-        matches!(self.work.runner.machines.reach.get(id), Some(Reach::Lost))
+    fn machine_lost(&self, id: &str) -> bool {
+        matches!(self.work().runner.machines.reach.get(id), Some(Reach::Lost))
     }
 
     /// Where a task that `plan` started goes: the machine it is on already, else the first
     /// machine of `runOn` with a free slot that answers. `None`: it waits, and `runs` says
     /// why.
-    pub(super) fn spot_for(
+    fn spot_for(
         &mut self,
         entry: &TaskEntry,
         used: &mut HashMap<String, usize>,
@@ -318,7 +314,7 @@ impl Workspace {
                 return None;
             }
             glint_tasks::MachineChoice::Id(id) => {
-                return match self.work.runner.machines.origin {
+                return match self.work().runner.machines.origin {
                     Origin::Has => self.spot_on(entry, &id, used, runs, settings, cx),
                     Origin::None => {
                         runs.insert(
@@ -359,7 +355,7 @@ impl Workspace {
                 full = true;
                 continue;
             }
-            match self.work.runner.machines.origin {
+            match self.work().runner.machines.origin {
                 Origin::None => {
                     no_origin = true;
                     continue;
@@ -386,7 +382,7 @@ impl Workspace {
                 busy.get_or_insert_with(|| Self::machine_name(settings, &id));
                 continue;
             }
-            match self.work.runner.machines.reach.get(&id) {
+            match self.work().runner.machines.reach.get(&id) {
                 Some(Reach::Online) if free(&id, used) => {
                     *used.entry(id.clone()).or_default() += 1;
                     return Some(Spot::There(id));
@@ -446,8 +442,8 @@ impl Workspace {
 
     /// Whether the machine paired by code said last that it is too busy for a new task of Auto, or
     /// in use.
-    pub(super) fn too_busy(&self, id: &str, settings: &GlintSettings) -> bool {
-        self.work
+    fn too_busy(&self, id: &str, settings: &GlintSettings) -> bool {
+        self.work()
             .runner
             .machines
             .loads
@@ -495,7 +491,7 @@ impl Workspace {
     }
 
     /// Whether a reviewer of the task may start now on the task's machine; counts it.
-    pub(super) fn reviewer_slot(
+    fn reviewer_slot(
         &mut self,
         entry: &TaskEntry,
         used: &mut HashMap<String, usize>,
@@ -516,7 +512,7 @@ impl Workspace {
     }
 
     /// The cards of tasks on a machine that does not answer say so.
-    pub(super) fn note_lost_machines(
+    fn note_lost_machines(
         &self,
         tasks: &[TaskEntry],
         runs: &mut HashMap<u32, RunNote>,
@@ -540,7 +536,7 @@ impl Workspace {
     fn ask_machine(&mut self, id: &str, settings: &GlintSettings, cx: &mut Context<Self>) {
         if id == LOCAL_MACHINE
             || matches!(
-                self.work.runner.machines.reach.get(id),
+                self.work().runner.machines.reach.get(id),
                 Some(Reach::Asking(_) | Reach::Lost)
             )
         {
@@ -558,14 +554,14 @@ impl Workspace {
             let answer = machines::reach(&machine, &ssh, &data).and_then(|m| machines::ping(&m));
             (ssh, answer)
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let id = id.to_owned();
         let key = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let (ssh, answer) = asked.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.runner.machines.ssh = Some(ssh);
+                    this.work_mut().runner.machines.ssh = Some(ssh);
                     match answer {
                         Ok(()) => this.machine_answered(&id, cx),
                         Err(why) => this.machine_lost_now(&id, why.to_string(), cx),
@@ -575,7 +571,7 @@ impl Workspace {
             })
             .ok();
         });
-        self.work
+        self.work_mut()
             .runner
             .machines
             .reach
@@ -585,7 +581,7 @@ impl Workspace {
     /// The machine answers: its lost chats give way to new ones, which go on from the task
     /// file there.
     fn machine_answered(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.work
+        self.work_mut()
             .runner
             .machines
             .reach
@@ -594,7 +590,7 @@ impl Workspace {
             let view = view.read(cx);
             view.lost_machine() && view.remote().is_some_and(|r| r.id == id)
         };
-        let runner = &mut self.work.runner;
+        let runner = &mut self.work_mut().runner;
         runner
             .chats
             .retain(|_, chat| chat.view.upgrade().is_none_or(|view| !lost_here(&view, cx)));
@@ -605,18 +601,18 @@ impl Workspace {
     }
 
     /// The machine did not answer: it takes nothing until it is asked again, a minute on.
-    pub(super) fn machine_lost_now(&mut self, id: &str, why: String, cx: &mut Context<Self>) {
+    fn machine_lost_now(&mut self, id: &str, why: String, cx: &mut Context<Self>) {
         log::info!("machines: {id} does not answer: {why}");
-        self.work
+        self.work_mut()
             .runner
             .machines
             .reach
             .insert(id.to_owned(), Reach::Lost);
-        if self.work.runner.machines.retry.is_some() {
+        if self.work().runner.machines.retry.is_some() {
             return;
         }
-        let work_id = self.work.id;
-        self.work.runner.machines.retry = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().runner.machines.retry = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(RETRY_EVERY).await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| this.retry_machines_now(cx))
@@ -626,11 +622,11 @@ impl Workspace {
     }
 
     /// Asks every machine that did not answer again now (what the minute's timer does).
-    pub fn retry_machines_now(&mut self, cx: &mut Context<Self>) {
-        self.work.runner.machines.retry = None;
+    fn retry_machines_now(&mut self, cx: &mut Context<Self>) {
+        self.work_mut().runner.machines.retry = None;
         let settings = self.work_settings(cx);
         let lost: Vec<String> = self
-            .work
+            .work()
             .runner
             .machines
             .reach
@@ -639,7 +635,7 @@ impl Workspace {
             .map(|(id, _)| id.clone())
             .collect();
         for id in lost {
-            self.work.runner.machines.reach.remove(&id);
+            self.work_mut().runner.machines.reach.remove(&id);
             self.ask_machine(&id, &settings.glint, cx);
         }
         self.run_queue(cx);
@@ -647,7 +643,7 @@ impl Workspace {
 
     /// Asks once whether the project has an `origin`.
     fn ask_origin(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
-        if !matches!(self.work.runner.machines.origin, Origin::Unknown) {
+        if !matches!(self.work().runner.machines.origin, Origin::Unknown) {
             return;
         }
         let Some(root) = self.work_root(cx) else {
@@ -655,12 +651,12 @@ impl Workspace {
         };
         let git = self.work_config_with(settings, cx).git;
         let asked = cx.background_spawn(async move { machines::origin_url(&root, &git) });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let url = asked.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.runner.machines.origin = if url.is_some() {
+                    this.work_mut().runner.machines.origin = if url.is_some() {
                         Origin::Has
                     } else {
                         Origin::None
@@ -670,24 +666,24 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.machines.origin = Origin::Asking(task);
+        self.work_mut().runner.machines.origin = Origin::Asking(task);
     }
 
     /// Each pass: the records are read once, the sync's timer runs while tasks are there, a
     /// remote chat that lost its machine marks the machine, and one that finished a turn
     /// reads its task file there.
-    pub(super) fn watch_machines(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
-        if settings.machines.is_empty() && self.work.runner.machines.placed.is_empty() {
+    fn watch_machines(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
+        if settings.machines.is_empty() && self.work().runner.machines.placed.is_empty() {
             return;
         }
         self.watch_loads(settings, cx);
-        if !self.work.runner.machines.loaded {
-            self.work.runner.machines.loaded = true;
+        if !self.work().runner.machines.loaded {
+            self.work_mut().runner.machines.loaded = true;
             self.sync_machines_with(settings, cx);
         }
-        if self.work.runner.machines.ticker.is_none() {
-            let work_id = self.work.id;
-            self.work.runner.machines.ticker = Some(cx.spawn(async move |this, cx| {
+        if self.work().runner.machines.ticker.is_none() {
+            let work_id = self.work().id;
+            self.work_mut().runner.machines.ticker = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(SYNC_EVERY).await;
                     let going = this
@@ -704,11 +700,11 @@ impl Workspace {
             }));
         }
         let views: Vec<Entity<AgentView>> = self
-            .work
+            .work()
             .runner
             .chats
             .values()
-            .chain(self.work.runner.review_chats.values())
+            .chain(self.work().runner.review_chats.values())
             .filter_map(|chat| chat.view.upgrade())
             .collect();
         let mut turn_ended = false;
@@ -728,17 +724,17 @@ impl Workspace {
             let id = view.entity_id();
             if is_lost {
                 lost.push(machine);
-                self.work.runner.machines.working.remove(&id);
+                self.work_mut().runner.machines.working.remove(&id);
             } else if working {
-                self.work.runner.machines.working.insert(id);
-            } else if self.work.runner.machines.working.remove(&id) {
+                self.work_mut().runner.machines.working.insert(id);
+            } else if self.work_mut().runner.machines.working.remove(&id) {
                 turn_ended = true;
                 self.turn_ended_there(id, cx);
             }
         }
         for machine in lost {
             if matches!(
-                self.work.runner.machines.reach.get(&machine),
+                self.work().runner.machines.reach.get(&machine),
                 Some(Reach::Online)
             ) {
                 let why = format!("The connection to {machine} was lost.");
@@ -752,13 +748,13 @@ impl Workspace {
 
     /// Reads the task files there into their mirrors (what the 30 s timer and a finished
     /// turn do), then the tasks again when something changed.
-    pub fn sync_machines(&mut self, cx: &mut Context<Self>) {
+    fn sync_machines(&mut self, cx: &mut Context<Self>) {
         self.sync_machines_with(&self.work_settings(cx).glint, cx);
     }
 
-    pub(super) fn sync_machines_with(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
-        if self.work.runner.machines.syncing.is_some() {
-            self.work.runner.machines.sync_again = true;
+    fn sync_machines_with(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
+        if self.work().runner.machines.syncing.is_some() {
+            self.work_mut().runner.machines.sync_again = true;
             return;
         }
         let Some(root) = self.work_root(cx) else {
@@ -771,7 +767,7 @@ impl Workspace {
         let configured = settings.ssh_path.clone();
         let machines = settings.machines.clone();
         let lost: HashSet<String> = self
-            .work
+            .work()
             .runner
             .machines
             .reach
@@ -823,12 +819,12 @@ impl Workspace {
             }
             (ssh, placed, changed, unreachable, sessions)
         });
-        let work_id = self.work.id;
-        self.work.runner.machines.syncing = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().runner.machines.syncing = Some(cx.spawn(async move |this, cx| {
             let (ssh, placed, changed, unreachable, sessions) = read.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    let machines = &mut this.work.runner.machines;
+                    let machines = &mut this.work_mut().runner.machines;
                     machines.syncing = None;
                     machines.sessions.extend(sessions);
                     machines.ssh = Some(ssh);
@@ -846,7 +842,7 @@ impl Workspace {
                     } else {
                         this.run_queue(cx);
                     }
-                    if std::mem::take(&mut this.work.runner.machines.sync_again) {
+                    if std::mem::take(&mut this.work_mut().runner.machines.sync_again) {
                         this.sync_machines(cx);
                     }
                 })
@@ -857,22 +853,18 @@ impl Workspace {
 
     /// The remote a chat of the task `name` on the machine `id` runs through, and its folder
     /// here; `None` while the task's record is not read yet.
-    pub(super) fn chat_there(
-        &self,
-        name: &str,
-        settings: &GlintSettings,
-    ) -> Option<(PathBuf, Remote)> {
-        let (placed, dir) = self.work.runner.machines.placed.get(name)?;
+    fn chat_there(&self, name: &str, settings: &GlintSettings) -> Option<(PathBuf, Remote)> {
+        let (placed, dir) = self.work().runner.machines.placed.get(name)?;
         Self::remote_of(
             placed,
             dir,
             settings,
-            self.work.runner.machines.ssh.as_deref()?,
+            self.work().runner.machines.ssh.as_deref()?,
         )
     }
 
     /// The remote of a task taken there just now.
-    pub(super) fn remote_of(
+    fn remote_of(
         placed: &Placed,
         dir: &Path,
         settings: &GlintSettings,
@@ -897,15 +889,15 @@ impl Workspace {
     }
 
     /// Remembers a task just taken there, so its later chats find it.
-    pub(super) fn remember_placed(&mut self, placed: Placed, dir: PathBuf, ssh: PathBuf) {
-        let machines = &mut self.work.runner.machines;
+    fn remember_placed(&mut self, placed: Placed, dir: PathBuf, ssh: PathBuf) {
+        let machines = &mut self.work_mut().runner.machines;
         machines.ssh = Some(ssh);
         machines.placed.insert(placed.task.clone(), (placed, dir));
     }
 
     /// A take there failed because the project has no `origin`, or the machine did not
     /// answer: the task goes back to the queue (else it fails as a local take does).
-    pub(super) fn refused_there(
+    fn refused_there(
         &mut self,
         number: u32,
         machine: &str,
@@ -914,7 +906,7 @@ impl Workspace {
     ) {
         match refusal {
             Refusal::NoOrigin => {
-                self.work.runner.machines.origin = Origin::None;
+                self.work_mut().runner.machines.origin = Origin::None;
                 self.run_queue(cx);
             }
             // Glint there runs another version: no task goes there until they match, as with a
@@ -941,4 +933,11 @@ impl Workspace {
             Refusal::Step(failure) => self.take_failed(number, *failure, cx),
         }
     }
+
+    /// The name a machine shows ("Home PC"); its id when it has none.
+    fn machine_name(settings: &GlintSettings, id: &str) -> String {
+        machine_settings(settings, id).map_or_else(|| id.to_owned(), |m| m.shown_name().to_owned())
+    }
 }
+
+impl<W: WorkWindow> WorkMachinesParts for W {}

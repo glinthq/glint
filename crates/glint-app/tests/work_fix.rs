@@ -10,6 +10,7 @@
 
 extern crate gpui_kit as gpui;
 
+use glint_app::workspace::work_asks::*;
 use std::path::{Path, PathBuf};
 
 use glint_agent::{Agent, PermissionMode};

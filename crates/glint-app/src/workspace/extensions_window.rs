@@ -1225,7 +1225,7 @@ impl ExtensionsWindow for super::Workspace {
     }
 
     fn ext_ask_token(&mut self, server: &str, cx: &mut Context<Self>) {
-        let Some(handle) = self.work.window else {
+        let Some(handle) = self.work.window() else {
             return;
         };
         let this = cx.entity().downgrade();

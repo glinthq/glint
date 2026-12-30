@@ -722,10 +722,10 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
 - **glint-base** — what every part of the app stands on: the live settings (`config`), the saved
   state (`persistence`), notifications, actions and the registry of commands, the contract of a tab
   (`item::TabItem`) and of a tool, the open windows (`windows::ProjectWindow`), a folder's project,
-  the GitHub account, the link to other machines, updates. It names no view of the window and no
-  feature: what they must hear is handed to it (`config::Hooks`, `followers`). It stands on
-  glint-work-ui, glint-agent-ui, glint-git-ui, glint-tools, glint-editor and glint-ui; none of them
-  may name it.
+  the agents' accounts (`accounts`), the GitHub account, the link to other machines, updates. It
+  names no view of the window and no feature: what they must hear is handed to it (`config::Hooks`,
+  `followers`). It stands on glint-work-ui, glint-agent-ui, glint-git-ui, glint-tools, glint-editor
+  and glint-ui; none of them may name it.
 - **glint-extensions-ui** — extensions as the app shows and uses them: the Extensions tool's list
   and search, Glint's store with its installs, reviews and updates, Open VSX and the MCP Registry,
   the MCP connectors and their form, the themes, snippets and developer tools extensions bring. It
@@ -747,6 +747,11 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   splits, layout persistence, CommandPopup, keymap dispatch, live settings, terminal, info
   bar, notifications, menus. In wave 2 it uses its own placeholder items where the editor and
   tools will go and must not depend on glint-editor or glint-tools. Wave 3 swaps them in.
+  Work's own files (`workspace/work*.rs`, `workspace/youtrack_*.rs`) do not know the window: their
+  functions are traits over any `work_asks::WorkWindow`, which lists all that Work asks of its window,
+  and `workspace/work_window.rs` is the window's answer. They run in the update that called them, so
+  what they ask happens at once and in order; an entity of their own would have to update the window
+  from inside its update, and GPUI panics on that.
 - **glint-shot** — draws scenes of the whole app into PNGs, headless. The only crate that depends on
   glint-app, with its `test-support`, so no other crate and no release may depend on it. A build of
   the whole workspace turns that feature on in the app too: build the app itself with

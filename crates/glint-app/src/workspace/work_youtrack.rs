@@ -22,7 +22,7 @@ use gpui_kit::{
     Subscription, Task, Window,
 };
 
-use super::Workspace;
+use super::work_asks::*;
 use super::youtrack_form::{YouTrackForm, YouTrackFormEvent};
 use super::youtrack_picker::YouTrackPicker;
 use crate::youtrack::{self, Connection, Failure, apart};
@@ -56,14 +56,14 @@ pub(super) struct ReadIssue {
 }
 
 /// The open Take from YouTrack….
-pub(super) struct YouTrackPickerState {
-    picker: Entity<Picker<YouTrackPicker>>,
+pub struct YouTrackPickerState<W: WorkWindow> {
+    picker: Entity<Picker<YouTrackPicker<W>>>,
     return_focus: Option<FocusHandle>,
     _subscription: Subscription,
 }
 
 /// The open Connect form.
-pub(super) struct YouTrackFormState {
+pub struct YouTrackFormState {
     form: Entity<YouTrackForm>,
     /// Take from YouTrack… opens after it.
     then_take: bool,
@@ -71,7 +71,60 @@ pub(super) struct YouTrackFormState {
     _subscription: Subscription,
 }
 
-impl Workspace {
+/// What the window asks of Work about the YouTrack issues of the tasks.
+pub trait WorkYouTrack: WorkWindow {
+    // ----- connecting -----
+
+    /// Closes the Connect form, giving the keyboard back. Whether it was open.
+    fn close_youtrack_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(state) = self.work_popups_mut().youtrack_form.take() else {
+            return false;
+        };
+        if let Some(handle) = state.return_focus {
+            window.focus(&handle, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// The open Connect form.
+    fn youtrack_form(&self) -> Option<&Entity<YouTrackForm>> {
+        self.work_popups()
+            .youtrack_form
+            .as_ref()
+            .map(|state| &state.form)
+    }
+
+    // ----- taking issues -----
+
+    /// The open Take from YouTrack….
+    fn youtrack_picker(&self) -> Option<&Entity<Picker<YouTrackPicker<Self>>>> {
+        self.work_popups()
+            .youtrack_picker
+            .as_ref()
+            .map(|state| &state.picker)
+    }
+
+    /// The open picker of issues over the window.
+    fn render_youtrack_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let picker = self.youtrack_picker()?.clone();
+        let workspace = cx.entity().downgrade();
+        Some(
+            PickerOverlay::new(picker)
+                .on_dismiss(move |window, cx| {
+                    workspace
+                        .update(cx, |this, cx| this.close_youtrack_picker(window, cx))
+                        .ok();
+                })
+                .into_any_element(),
+        )
+    }
+}
+
+impl<W: WorkWindow> WorkYouTrack for W {}
+
+/// What Work's own files share of the YouTrack issues of the tasks.
+pub(super) trait WorkYouTrackParts: WorkWindow {
     fn youtrack_connection(&self, cx: &mut Context<Self>) -> Option<Connection> {
         let address = youtrack::address_of(&self.work_settings(cx).glint)?;
         Some(Connection::to(address, cx))
@@ -80,7 +133,7 @@ impl Workspace {
     /// The tasks made of issues of the server at `address`, by the issue's database id.
     fn issues_in_work(&self, address: &Address) -> HashMap<String, u32> {
         let server = address.to_string();
-        self.work
+        self.work()
             .snapshot
             .tasks
             .iter()
@@ -94,12 +147,7 @@ impl Workspace {
     // ----- connecting -----
 
     /// Work: Connect YouTrack…; `then_take`: Take from YouTrack… opens once connected.
-    pub(super) fn open_youtrack_form(
-        &mut self,
-        then_take: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_youtrack_form(&mut self, then_take: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.close_youtrack_picker(window, cx);
         self.close_youtrack_form(window, cx);
         self.close_popup(window, cx);
@@ -121,7 +169,7 @@ impl Workspace {
             },
         );
         form.update(cx, |form, cx| form.take_focus(window, cx));
-        self.popups.youtrack_form = Some(YouTrackFormState {
+        self.work_popups_mut().youtrack_form = Some(YouTrackFormState {
             form,
             then_take,
             return_focus,
@@ -146,7 +194,7 @@ impl Workspace {
             cx,
         );
         if let Err(error) = written {
-            if let Some(state) = &self.popups.youtrack_form {
+            if let Some(state) = &self.work_popups().youtrack_form {
                 let why = tr!(
                     locale,
                     "Could not write your settings: {why}",
@@ -164,7 +212,7 @@ impl Workspace {
             self.forget_youtrack_token(before, cx);
         }
         let then_take = self
-            .popups
+            .work_popups()
             .youtrack_form
             .as_ref()
             .is_some_and(|s| s.then_take);
@@ -174,10 +222,10 @@ impl Workspace {
             cx,
         );
         // What was asked with the token before says nothing now.
-        self.work.issues.asked_at = None;
-        self.work.issues.problem = None;
-        self.work.issues.not_written.clear();
-        if let Some(state) = &self.work.new_task {
+        self.work_mut().issues.asked_at = None;
+        self.work_mut().issues.problem = None;
+        self.work_mut().issues.not_written.clear();
+        if let Some(state) = &self.work().new_task {
             let address = address.clone();
             state
                 .dialog
@@ -187,27 +235,6 @@ impl Workspace {
             self.take_from_youtrack(window, cx);
         }
         self.sync_task(cx);
-    }
-
-    /// Closes the Connect form, giving the keyboard back. Whether it was open.
-    pub(super) fn close_youtrack_form(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(state) = self.popups.youtrack_form.take() else {
-            return false;
-        };
-        if let Some(handle) = state.return_focus {
-            window.focus(&handle, cx);
-        }
-        cx.notify();
-        true
-    }
-
-    /// The open Connect form.
-    pub fn youtrack_form(&self) -> Option<&Entity<YouTrackForm>> {
-        self.popups.youtrack_form.as_ref().map(|state| &state.form)
     }
 
     /// Work: Disconnect YouTrack: the address and the token go, the tasks stay.
@@ -231,10 +258,10 @@ impl Workspace {
             );
             return;
         }
-        self.work.issues.asking = None;
-        self.work.issues.problem = None;
-        self.work.issues.not_written.clear();
-        if let Some(state) = &self.work.new_task {
+        self.work_mut().issues.asking = None;
+        self.work_mut().issues.problem = None;
+        self.work_mut().issues.not_written.clear();
+        if let Some(state) = &self.work().new_task {
             state
                 .dialog
                 .update(cx, |dialog, _| dialog.set_youtrack(None));
@@ -297,7 +324,7 @@ impl Workspace {
     // ----- taking issues -----
 
     /// Work: Take from YouTrack…: the picker, or the Connect form first.
-    pub(super) fn take_from_youtrack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn take_from_youtrack(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
         if self.work_root(cx).is_none() {
             self.notify(
@@ -308,7 +335,7 @@ impl Workspace {
         }
         // An empty New Task is not worth coming back to; one with words in it waits under
         // the picker.
-        let empty = self.work.new_task.as_ref().is_some_and(|state| {
+        let empty = self.work().new_task.as_ref().is_some_and(|state| {
             let dialog = state.dialog.read(cx);
             dialog.step() == Step::Text
                 && dialog.problem(cx).trim().is_empty()
@@ -327,13 +354,13 @@ impl Workspace {
         let in_work = self.issues_in_work(connection.address());
         let delegate = YouTrackPicker::new(
             cx.entity().downgrade(),
-            self.work.id,
+            self.work().id,
             connection,
             query,
             in_work,
             locale,
         );
-        let animate = self.options.animate;
+        let animate = self.animates();
         let picker = cx.new(|cx| {
             let picker = Picker::new(delegate, window, cx);
             if animate {
@@ -348,7 +375,7 @@ impl Workspace {
                 this.close_youtrack_picker(window, cx);
             });
         picker.update(cx, |picker, cx| picker.focus(window, cx));
-        self.popups.youtrack_picker = Some(YouTrackPickerState {
+        self.work_popups_mut().youtrack_picker = Some(YouTrackPickerState {
             picker,
             return_focus,
             _subscription: subscription,
@@ -358,8 +385,8 @@ impl Workspace {
 
     /// Closes Take from YouTrack…, giving the keyboard back. Issues being taken still become
     /// tasks.
-    pub fn close_youtrack_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(state) = self.popups.youtrack_picker.take() {
+    fn close_youtrack_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = self.work_popups_mut().youtrack_picker.take() {
             if let Some(handle) = state.return_focus {
                 window.focus(&handle, cx);
             }
@@ -367,38 +394,11 @@ impl Workspace {
         }
     }
 
-    /// The open Take from YouTrack….
-    pub fn youtrack_picker(&self) -> Option<&Entity<Picker<YouTrackPicker>>> {
-        self.popups
-            .youtrack_picker
-            .as_ref()
-            .map(|state| &state.picker)
-    }
-
-    pub(super) fn render_youtrack_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let picker = self.youtrack_picker()?.clone();
-        let workspace = cx.entity().downgrade();
-        Some(
-            PickerOverlay::new(picker)
-                .on_dismiss(move |window, cx| {
-                    workspace
-                        .update(cx, |this, cx| this.close_youtrack_picker(window, cx))
-                        .ok();
-                })
-                .into_any_element(),
-        )
-    }
-
     /// Opens the task of an issue chosen in the picker. A New Task with words in it was
     /// waiting under the picker, and keeps them and the keyboard.
-    pub(super) fn open_task_of_issue(
-        &mut self,
-        number: u32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn open_task_of_issue(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.close_youtrack_picker(window, cx);
-        let waiting = self.work.new_task.is_some().then(|| window.focused(cx));
+        let waiting = self.work().new_task.is_some().then(|| window.focused(cx));
         self.open_task(number, window, cx);
         if let Some(handle) = waiting.flatten() {
             window.focus(&handle, cx);
@@ -407,7 +407,7 @@ impl Workspace {
 
     /// Opens `glint.youtrack.query` where it is set: in the project's settings when they have
     /// it, for then the person's own is not the one asked with.
-    pub fn open_youtrack_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_youtrack_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         const KEY: &str = "glint.youtrack.query";
         let own = self.root(cx).is_some_and(|root| {
             std::fs::read_to_string(glint_settings::paths::project_settings_path(&root))
@@ -421,7 +421,7 @@ impl Workspace {
         &self,
         work_id: u64,
         cx: &mut Context<Self>,
-        tell: impl FnOnce(&mut YouTrackPicker),
+        tell: impl FnOnce(&mut YouTrackPicker<Self>),
     ) -> bool {
         let Some(picker) = self
             .youtrack_picker()
@@ -438,12 +438,7 @@ impl Workspace {
 
     /// Makes a task of each of `rows` in Work host `work_id`, one after another, so their
     /// numbers follow the list.
-    pub(super) fn take_issues(
-        &mut self,
-        work_id: u64,
-        rows: Vec<IssueRow>,
-        cx: &mut Context<Self>,
-    ) {
+    fn take_issues(&mut self, work_id: u64, rows: Vec<IssueRow>, cx: &mut Context<Self>) {
         let place = self.with_work(work_id, cx, |this, cx| {
             let connection = this.youtrack_connection(cx)?;
             Some((connection, this.work_root(cx)?, this.work_config(cx)))
@@ -517,14 +512,9 @@ impl Workspace {
     // ----- a link in New Task -----
 
     /// Reads the issue a text in New Task links to, for the dialog.
-    pub(super) fn read_new_task_issue(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn read_new_task_issue(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let place = self.youtrack_connection(cx).zip(self.work_root(cx));
-        let Some(state) = self.work.new_task.as_mut() else {
+        let Some(state) = self.work_mut().new_task.as_mut() else {
             return;
         };
         let Some((connection, root)) = place else {
@@ -545,7 +535,7 @@ impl Workspace {
         state.issue = None;
         let dialog = state.dialog.clone();
         let tasks = root.join(self.work_config(cx).folder);
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let read = {
             let (connection, id) = (connection.clone(), id.clone());
             apart(move || {
@@ -561,7 +551,7 @@ impl Workspace {
                 this.with_work(work_id, cx, |this, cx| {
                     let locale = glint_ui::locale(cx);
                     let Some(state) = this
-                        .work
+                        .work_mut()
                         .new_task
                         .as_mut()
                         .filter(|state| state.dialog == dialog)
@@ -603,14 +593,14 @@ impl Workspace {
             })
             .ok();
         });
-        if let Some(state) = self.work.new_task.as_mut() {
+        if let Some(state) = self.work_mut().new_task.as_mut() {
             state.assembling = Some(task);
         }
     }
 
     /// Makes New Task's task: of its issue, whose files are downloaded first, when the form
     /// still has one.
-    pub(super) fn make_new_task(
+    fn make_new_task(
         &mut self,
         root: std::path::PathBuf,
         config: glint_tasks::Config,
@@ -621,7 +611,7 @@ impl Workspace {
         let locale = glint_ui::locale(cx);
         let linked = dialog.read(cx).issue().is_some_and(|issue| issue.copied);
         let read = self
-            .work
+            .work()
             .new_task
             .as_ref()
             .and_then(|state| state.issue.as_ref())
@@ -673,18 +663,18 @@ impl Workspace {
 
     /// Asks the server about the issues of the tasks that are not done, when it is due and
     /// Work is on the screen, and keeps the answer in the tasks' files.
-    pub(super) fn ask_about_issues(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
+    fn ask_about_issues(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
         let minutes = settings.youtrack_refresh_minutes;
         let Some(address) = youtrack::address_of(settings).filter(|_| minutes > 0) else {
-            self.work.issues.looking = None;
+            self.work_mut().issues.looking = None;
             return;
         };
-        if !self.work.read_once {
+        if !self.work().read_once {
             return;
         }
-        let work_id = self.work.id;
-        if self.work.issues.looking.is_none() {
-            self.work.issues.looking = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        if self.work().issues.looking.is_none() {
+            self.work_mut().issues.looking = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(LOOK_EVERY).await;
                     let looked = this.update(cx, |this, cx| {
@@ -702,16 +692,16 @@ impl Workspace {
         let every = Duration::from_secs(u64::from(minutes) * 60);
         let now = cx.background_executor().now();
         let due = self
-            .work
+            .work()
             .issues
             .asked_at
             .is_none_or(|at| now.saturating_duration_since(at) >= every);
-        if !due || self.work.issues.asking.is_some() || !self.work_is_seen(cx) {
+        if !due || self.work().issues.asking.is_some() || !self.work_is_seen(cx) {
             return;
         }
         let server = address.to_string();
         let linked: Vec<(u32, std::path::PathBuf, Link)> = self
-            .work
+            .work()
             .snapshot
             .tasks
             .iter()
@@ -724,7 +714,7 @@ impl Workspace {
         if linked.is_empty() {
             return;
         }
-        self.work.issues.asked_at = Some(now);
+        self.work_mut().issues.asked_at = Some(now);
         let connection = Connection::to(address, cx);
         let asked = apart(move || {
             let client = connection.client()?;
@@ -751,20 +741,20 @@ impl Workspace {
             }
             Ok((changed, not_written))
         });
-        self.work.issues.asking = Some(cx.spawn(async move |this, cx| {
+        self.work_mut().issues.asking = Some(cx.spawn(async move |this, cx| {
             let answer = asked.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.issues.asking = None;
+                    this.work_mut().issues.asking = None;
                     match answer {
                         Ok((changed, not_written)) => {
-                            this.work.issues.problem = None;
-                            this.work.issues.not_written = not_written;
+                            this.work_mut().issues.problem = None;
+                            this.work_mut().issues.not_written = not_written;
                             if changed {
                                 this.read_work(cx);
                             }
                         }
-                        Err(why) => this.work.issues.problem = Some((server, why)),
+                        Err(why) => this.work_mut().issues.problem = Some((server, why)),
                     }
                     this.sync_task(cx);
                 })
@@ -774,12 +764,12 @@ impl Workspace {
     }
 
     /// The panel's note under the YouTrack row, and what the picker says is in Work.
-    pub(super) fn sync_issues(&mut self, number: Option<u32>, cx: &mut Context<Self>) {
+    fn sync_issues(&mut self, number: Option<u32>, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
-        let issues = &self.work.issues;
+        let issues = &self.work().issues;
         // A server's failure says nothing of a task taken from another one.
         let server = number
-            .and_then(|n| self.work.snapshot.task(n)?.issue())
+            .and_then(|n| self.work().snapshot.task(n)?.issue())
             .map(|link| link.server);
         let problem = number.and_then(|n| issues.not_written.get(&n)).or_else(|| {
             let (asked, why) = issues.problem.as_ref()?;
@@ -797,19 +787,19 @@ impl Workspace {
     }
 
     /// The tasks were read: the picker marks the issues that are in Work.
-    pub(super) fn mark_issues_in_work(&mut self, cx: &mut Context<Self>) {
+    fn mark_issues_in_work(&mut self, cx: &mut Context<Self>) {
         let Some(address) = youtrack::address_of(&self.work_settings(cx).glint) else {
             return;
         };
         let tasks = self.issues_in_work(&address);
-        self.tell_youtrack_picker(self.work.id, cx, |picker| picker.set_in_work(tasks));
+        self.tell_youtrack_picker(self.work().id, cx, |picker| picker.set_in_work(tasks));
     }
 
     /// Update: the copy of the task's issue is replaced with what YouTrack has now. The
     /// title, the description, the notes and the stage stay.
-    pub(super) fn update_issue(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn update_issue(&mut self, number: u32, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
-        let entry = self.work.snapshot.task(number);
+        let entry = self.work().snapshot.task(number);
         let Some((folder, link)) = entry
             .filter(|entry| entry.writable())
             .and_then(|entry| Some((entry.folder.clone()?, entry.issue()?)))
@@ -838,11 +828,11 @@ impl Workspace {
             );
             return;
         };
-        if !self.work.issues.updating.insert(number) {
+        if !self.work_mut().issues.updating.insert(number) {
             return;
         }
         self.sync_task(cx);
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let id = link.id.clone();
         let updated = apart(move || {
             let client = connection.client()?;
@@ -867,11 +857,11 @@ impl Workspace {
             let updated = updated.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.issues.updating.remove(&number);
+                    this.work_mut().issues.updating.remove(&number);
                     match updated {
                         Ok(failed) => {
-                            this.work.issues.problem = None;
-                            this.work.issues.not_written.remove(&number);
+                            this.work_mut().issues.problem = None;
+                            this.work_mut().issues.not_written.remove(&number);
                             if failed > 0 {
                                 let locale = glint_ui::locale(cx);
                                 this.notify(
@@ -907,7 +897,7 @@ impl Workspace {
     }
 
     /// The YouTrack commands. Whether `id` is one.
-    pub(super) fn run_youtrack_command(
+    fn run_youtrack_command(
         &mut self,
         id: &str,
         window: &mut Window,
@@ -917,7 +907,7 @@ impl Workspace {
             "glint.work.connectYouTrack" => self.open_youtrack_form(false, window, cx),
             "glint.work.disconnectYouTrack" => self.disconnect_youtrack(cx),
             "glint.work.takeFromYouTrack" => self.take_from_youtrack(window, cx),
-            "glint.work.updateFromYouTrack" => match self.task_in_front(cx).or(self.work.shown) {
+            "glint.work.updateFromYouTrack" => match self.task_in_front(cx).or(self.work().shown) {
                 Some(number) => self.update_issue(number, cx),
                 None => {
                     let why = tr!(glint_ui::locale(cx), "This tab is not part of a task.");
@@ -929,6 +919,8 @@ impl Workspace {
         true
     }
 }
+
+impl<W: WorkWindow> WorkYouTrackParts for W {}
 
 /// Writes what the server says of a task's issue into the task, when it is something new.
 fn keep(

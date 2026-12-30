@@ -23,6 +23,7 @@
 // GPUI derive macros (`Action`, `IntoElement`) emit `gpui::` paths.
 extern crate gpui_kit as gpui;
 
+pub mod accounts;
 pub mod actions;
 pub mod askpass;
 pub mod command_hub;

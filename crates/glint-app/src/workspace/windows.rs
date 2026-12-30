@@ -12,6 +12,7 @@ use gpui_kit::{
     Task, WeakEntity, Window, WindowBounds, WindowOptions, px, size,
 };
 
+use super::work_asks::WorkRunner as _;
 use super::{Workspace, WorkspaceOptions};
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;

@@ -11,6 +11,7 @@ use glint_work_ui::list::chats_of;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::Workspace;
+use super::work_asks::WorkTasks as _;
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
 use glint_tabs::items::tools::AgentItem;
@@ -228,21 +229,21 @@ impl Workspace {
     pub fn follow_own_work(&mut self, cx: &mut Context<Self>) {
         // Started now, it is being read already.
         let was = self.work_reads();
-        if self.start_work(cx) && (was > 0 || !self.work.main_chat_asks.is_empty()) {
+        if self.start_work(cx) && (was > 0 || !self.main_chat_asks.is_empty()) {
             self.read_work(cx);
         }
     }
 
     /// Answers `request`, the main chat's `list_tasks`, once the tasks are read.
     pub(crate) fn list_tasks_for(&mut self, request: Request, cx: &mut Context<Self>) {
-        self.work.main_chat_asks.push(request);
+        self.main_chat_asks.push(request);
         self.follow_own_work(cx);
     }
 
     /// The tasks were read, or their chats changed: the project's main chat hears of those it
     /// made, and its questions are answered after a read (`read`).
     pub(super) fn tell_main_chat(&mut self, read: bool, cx: &mut Context<Self>) {
-        if !self.work.read_once {
+        if self.work.tasks_read().is_none() {
             return;
         }
         let Some(root) = self.root(cx) else {
@@ -250,15 +251,17 @@ impl Workspace {
         };
         let chats = self.work_chats(cx);
         let links = self.chat_links();
-        let snapshot = &self.work.snapshot;
+        let Some(snapshot) = self.work.tasks_read() else {
+            return;
+        };
         let turn = |entry: &glint_work_ui::TaskEntry| {
             Turn::of(entry, &chats_of(entry.number(), &chats, &links), snapshot)
         };
         // A read that began before the question may lack what was just made: the next one answers.
-        if read && !self.work.again && !self.work.main_chat_asks.is_empty() {
+        if read && !self.work.reads_again() && !self.main_chat_asks.is_empty() {
             let turns: Vec<Turn> = snapshot.tasks.iter().map(turn).collect();
             let listed = main_chat::tasks_text(snapshot, &turns);
-            for request in std::mem::take(&mut self.work.main_chat_asks) {
+            for request in std::mem::take(&mut self.main_chat_asks) {
                 match &listed {
                     Ok(text) => request.answer(text),
                     Err(why) => request.refuse(&why.to_string()),
@@ -266,7 +269,6 @@ impl Workspace {
             }
         }
         // A failed read says nothing of any task.
-        let snapshot = &self.work.snapshot;
         if snapshot.problem.is_some() {
             return;
         }

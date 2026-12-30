@@ -56,6 +56,7 @@ mod title_menus;
 mod trust;
 pub(crate) mod work;
 mod work_activity;
+pub mod work_asks;
 mod work_cleanup;
 mod work_fix;
 pub mod work_loop;
@@ -64,6 +65,7 @@ mod work_picker;
 mod work_runner;
 mod work_schedule;
 mod work_send;
+mod work_window;
 mod work_youtrack;
 pub mod youtrack_form;
 pub mod youtrack_picker;
@@ -72,6 +74,7 @@ pub mod windows;
 pub(crate) mod worktrees;
 
 use self::extensions_window::ExtensionsWindow as _;
+use self::work_asks::{WorkTasks as _, WorkYouTrack as _};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -299,6 +302,8 @@ pub struct Workspace {
     popups: state::Popups,
     /// The project whose main chat the window has, by its main checkout.
     main_project: Option<PathBuf>,
+    /// The main chat's `list_tasks`, answered once the tasks are read.
+    main_chat_asks: Vec<glint_agent::children::server::Request>,
     /// What the window has of its folder, and of the folders of the guest tabs.
     folder: state::Folder,
     /// Language tooling: linters, formatters, language servers, links in code.
@@ -563,6 +568,7 @@ impl Workspace {
         let mut workspace = Self {
             popups: state::Popups::default(),
             main_project: None,
+            main_chat_asks: Vec::new(),
             tooling: state::Tooling {
                 lint,
                 dev_tools: dev_tools::DevToolsState::default(),
@@ -621,11 +627,7 @@ impl Workspace {
             follow: follow::FollowState::default(),
             extensions_kept: None,
             maximized: None,
-            work: work::WorkHost {
-                id: work::next_work_id(),
-                window: Some(window.window_handle()),
-                ..work::WorkHost::default()
-            },
+            work: work::WorkHost::new(window.window_handle()),
             mcp: mcp::McpState::default(),
             profiles: profiles::ProfilesState::default(),
             next_pane,
@@ -976,6 +978,8 @@ impl Workspace {
         self.github_project_changed(cx);
         config::set_project_root(Some(&root), cx);
         self.tools_project_changed(cx);
+        // What the last folder's main chat asked is not answered with this one's tasks.
+        self.main_chat_asks.clear();
         self.work_project_changed(cx);
         // Another folder: its own linters and servers, its own trust. A host another window
         // already works with (the Agents window's) keeps its servers and findings.

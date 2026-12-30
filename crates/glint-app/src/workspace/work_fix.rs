@@ -2,14 +2,14 @@
 //! wrong there and asks Glint to run the step again.
 //!
 //! - **The failure.** Each step that fails says which step it was, on which machine, in which
-//!   folder, the command and what it said ([`Failure`]). [`Workspace::take_failed`] keeps it in
+//!   folder, the command and what it said ([`Failure`]). [`WorkFixesParts::take_failed`] keeps it in
 //!   the task's `run.failed` and, with `glint.work.fixer: auto`, opens the fixer at once;
 //!   with `ask`, Fix… on the task opens it; with `off`, the task only says why.
 //! - **The fixer** is an ordinary chat of the task (role `fixer` in its `chats`), on the
 //!   failure's machine, in its folder, with the `fixer` role's agent (the builder's when the
 //!   task names none). It always asks before it acts: it may touch keys and accounts.
 //! - **Retry.** The fixer runs `Glint task retry`, which sets `run.retry`; the next read of the
-//!   task runs the step again here ([`Workspace::retry_step`]): the task taken again, the move,
+//!   task runs the step again here ([`WorkFixesParts::retry_step`]): the task taken again, the move,
 //!   the merge or the schedule's run. A step that fails again goes to the same chat, up to
 //!   `glint.work.fixerRounds` retries; then, or when the fixer stops without a retry, the
 //!   task waits for the person: "Couldn't fix".
@@ -28,10 +28,8 @@ use glint_tools::agents::Pick;
 use glint_work_ui::{FixNote, RunNote};
 use gpui_kit::{AppContext as _, Context, Entity, EntityId, Task, WeakEntity, Window};
 
-use super::Workspace;
+use super::work_asks::*;
 use super::work_runner::ChatLog;
-use glint_base::item::ItemHandle;
-use glint_base::tools::ToolId;
 use glint_tabs::items::tools::AgentItem;
 
 /// The failures of this folder's tasks and their fixers.
@@ -135,7 +133,23 @@ fn turns_ended(view: &AgentView) -> usize {
         .count()
 }
 
-impl Workspace {
+/// What the window asks of Work about a failed step, its fixer and its retry.
+pub trait WorkFixes: WorkWindow {
+    /// Task `number`'s fixer chat, while it is open (tests and the Chats tool).
+    fn fixer_chat(&self, number: u32) -> Option<Entity<AgentView>> {
+        self.work()
+            .runner
+            .fixes
+            .by_task
+            .get(&number)
+            .and_then(Fix::live_chat)
+    }
+}
+
+impl<W: WorkWindow> WorkFixes for W {}
+
+/// What Work's own files share of a failed step, its fixer and its retry.
+pub(super) trait WorkFixesParts: WorkWindow {
     fn fixer_mode(&self, cx: &gpui_kit::App) -> Mode {
         match self.work_settings(cx).glint.work_fixer {
             WorkFixer::Auto => Mode::Auto,
@@ -150,10 +164,10 @@ impl Workspace {
 
     /// A step of task `number` failed: it stays where it is, its card says why, its Autostart goes
     /// off, and its fixer opens or is told.
-    pub(super) fn take_failed(&mut self, number: u32, failure: Failure, cx: &mut Context<Self>) {
+    fn take_failed(&mut self, number: u32, failure: Failure, cx: &mut Context<Self>) {
         let failure = self.fix_failure(number, failure, cx);
         let shown = glint_work_ui::fix_summary(&failure, glint_ui::locale(cx));
-        self.work.runner.failed.insert(number, shown);
+        self.work_mut().runner.failed.insert(number, shown);
         self.write_task_changes(number, vec![Change::StepFailed(Box::new(failure))], cx);
         self.run_queue(cx);
     }
@@ -181,16 +195,11 @@ impl Workspace {
     }
 
     /// Keeps `failure` and opens or tells its fixer; the failure as kept, with its round.
-    pub(super) fn fix_failure(
-        &mut self,
-        number: u32,
-        failure: Failure,
-        cx: &mut Context<Self>,
-    ) -> Failure {
+    fn fix_failure(&mut self, number: u32, failure: Failure, cx: &mut Context<Self>) -> Failure {
         let mut failure = self.named_failure(failure, cx);
         let mode = self.fixer_mode(cx);
         let rounds = self.fixer_rounds(cx);
-        let previous = self.work.runner.fixes.by_task.remove(&number);
+        let previous = self.work_mut().runner.fixes.by_task.remove(&number);
         // The same step failing again while its fixer's chat is open is that fixer's next
         // round, in the same chat.
         let chat = previous
@@ -217,30 +226,30 @@ impl Workspace {
                     view.update(cx, |view, cx| view.send(&text, cx));
                 }
                 None => {
-                    self.work.runner.fixes.by_task.insert(number, fix);
+                    self.work_mut().runner.fixes.by_task.insert(number, fix);
                     self.open_fixer_chat(number, cx);
                     return failure;
                 }
             }
         }
-        self.work.runner.fixes.by_task.insert(number, fix);
+        self.work_mut().runner.fixes.by_task.insert(number, fix);
         failure
     }
 
     /// Fix… on a failed task: opens its fixer. A task whose failure is only in its file (Glint
     /// started again since) gets one too.
-    pub fn fix_task(&mut self, number: u32, cx: &mut Context<Self>) {
-        if !self.work.runner.fixes.by_task.contains_key(&number) {
+    fn fix_task(&mut self, number: u32, cx: &mut Context<Self>) {
+        if !self.work().runner.fixes.by_task.contains_key(&number) {
             let Some(failure) = self.failure_in_file(number) else {
                 return;
             };
-            self.work
+            self.work_mut()
                 .runner
                 .fixes
                 .by_task
                 .insert(number, Fix::new(failure));
         }
-        let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) else {
+        let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) else {
             return;
         };
         if fix.live_chat().is_some() || fix.opening.is_some() {
@@ -250,20 +259,10 @@ impl Workspace {
         self.open_fixer_chat(number, cx);
     }
 
-    /// Task `number`'s fixer chat, while it is open (tests and the Chats tool).
-    pub fn fixer_chat(&self, number: u32) -> Option<Entity<AgentView>> {
-        self.work
-            .runner
-            .fixes
-            .by_task
-            .get(&number)
-            .and_then(Fix::live_chat)
-    }
-
     /// Brings task `number`'s fixer chat to the front.
-    pub fn open_fixer(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_fixer(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self
-            .work
+            .work()
             .runner
             .fixes
             .by_task
@@ -272,13 +271,13 @@ impl Workspace {
         else {
             return;
         };
-        self.show_chat_here(&view, None, window, cx);
+        self.show_chat_in_window(&view, window, cx);
     }
 
     /// The failure written in task `number`'s `task.json`.
     fn failure_in_file(&self, number: u32) -> Option<Failure> {
         let doc = self
-            .work
+            .work()
             .snapshot
             .task(number)?
             .task
@@ -290,15 +289,15 @@ impl Workspace {
 
     /// The step of task `number` went through: its failure and fixer are done with. The
     /// fixer's chat stays open as any chat does.
-    pub(super) fn step_worked(&mut self, number: u32) {
-        if let Some(mut fix) = self.work.runner.fixes.by_task.remove(&number) {
+    fn step_worked(&mut self, number: u32) {
+        if let Some(mut fix) = self.work_mut().runner.fixes.by_task.remove(&number) {
             fix.hold = None;
         }
     }
 
     /// Runs task `number`'s failed step again, as its fixer asked.
-    pub fn retry_step(&mut self, number: u32, cx: &mut Context<Self>) {
-        let step = match self.work.runner.fixes.by_task.get_mut(&number) {
+    fn retry_step(&mut self, number: u32, cx: &mut Context<Self>) {
+        let step = match self.work_mut().runner.fixes.by_task.get_mut(&number) {
             Some(fix) => {
                 if fix.retrying {
                     return;
@@ -313,11 +312,11 @@ impl Workspace {
                 let step = failure.step;
                 let mut fix = Fix::new(failure);
                 fix.retrying = true;
-                self.work.runner.fixes.by_task.insert(number, fix);
+                self.work_mut().runner.fixes.by_task.insert(number, fix);
                 step
             }
         };
-        self.work.runner.fixes.ran_again(number);
+        self.work_mut().runner.fixes.ran_again(number);
         match step {
             // Start Task clears the failure and the retry with Autostart.
             step if step.is_taking() => self.start_task(number, cx),
@@ -327,7 +326,7 @@ impl Workspace {
             }
             Step::Merge | Step::Push => {
                 self.write_task_changes(number, vec![Change::Retried], cx);
-                self.work.runner.failed.remove(&number);
+                self.work_mut().runner.failed.remove(&number);
                 self.merge_task(number, cx);
             }
             _ => {
@@ -339,7 +338,7 @@ impl Workspace {
 
     /// One pass over the fixes: retries the fixers asked for, notices a fixer that stopped,
     /// links its session, and says on each task where its fixer stands.
-    pub(super) fn fix_notes(
+    fn fix_notes(
         &mut self,
         retries: &[u32],
         runs: &mut HashMap<u32, RunNote>,
@@ -352,7 +351,7 @@ impl Workspace {
         let mode = self.fixer_mode(cx);
         let locale = glint_ui::locale(cx);
         let mut ended = Vec::new();
-        for (number, fix) in &mut self.work.runner.fixes.by_task {
+        for (number, fix) in &mut self.work_mut().runner.fixes.by_task {
             // `run.retry` read back without the flag: the request was taken.
             if fix.retrying && !retries.contains(number) {
                 fix.retrying = false;
@@ -417,10 +416,10 @@ impl Workspace {
             }
         }
         // A failure written before this Glint started has no fixer yet: Fix… opens one.
-        for entry in &self.work.snapshot.tasks {
+        for entry in &self.work().snapshot.tasks {
             let number = entry.number();
             if mode == Mode::Off
-                || self.work.runner.fixes.by_task.contains_key(&number)
+                || self.work().runner.fixes.by_task.contains_key(&number)
                 || entry.stage() == glint_tasks::Stage::Done
                 || entry.task.file.fields.autostart
             {
@@ -441,7 +440,7 @@ impl Workspace {
             }
         }
         for number in ended {
-            if let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) {
+            if let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) {
                 fix.hold = None;
             }
         }
@@ -449,11 +448,11 @@ impl Workspace {
 
     /// Opens task `number`'s fixer chat on the failure's machine, in its folder.
     fn open_fixer_chat(&mut self, number: u32, cx: &mut Context<Self>) {
-        let Some(fix) = self.work.runner.fixes.by_task.get(&number) else {
+        let Some(fix) = self.work().runner.fixes.by_task.get(&number) else {
             return;
         };
         let failure = fix.failure.clone();
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let settings = self.work_settings(cx);
@@ -484,10 +483,10 @@ impl Workspace {
         let lessons = glint.work_lessons.clone();
         let title = entry.task.title.clone();
         let dir = entry.folder.clone().filter(|_| entry.is_json());
-        let Some(handle) = self.work.window else {
+        let Some(handle) = self.work().window else {
             return;
         };
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         if here {
             let folder = fix::nearest_folder(std::path::Path::new(&failure.folder))
                 .map(PathBuf::from)
@@ -531,7 +530,7 @@ impl Workspace {
             .find(|m| m.id == failure.machine)
             .cloned()
         else {
-            if let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) {
+            if let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) {
                 fix.gave_up = true;
             }
             return;
@@ -552,7 +551,8 @@ impl Workspace {
                 this.update(cx, |this, cx| {
                     this.with_work(work_id, cx, |this, cx| {
                         let Ok((machine, settings)) = reached else {
-                            if let Some(fix) = this.work.runner.fixes.by_task.get_mut(&number) {
+                            if let Some(fix) = this.work_mut().runner.fixes.by_task.get_mut(&number)
+                            {
                                 fix.opening = None;
                                 fix.gave_up = true;
                             }
@@ -605,7 +605,7 @@ impl Workspace {
     }
 
     fn set_opening(&mut self, number: u32, task: Task<()>) {
-        if let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) {
+        if let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) {
             fix.opening = Some(task);
         }
     }
@@ -623,7 +623,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) else {
+        let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) else {
             return;
         };
         fix.opening = None;
@@ -654,17 +654,7 @@ impl Workspace {
             let meta = serde_json::json!({"agent":agent.as_str(),"profile":profile,"role":"fixer","machine":machine,"folder":cwd,"title":prompt.lines().next()});
             ChatLog::start(dir, meta, None, cx)
         });
-        let dock = cx
-            .global::<glint_base::tools::ToolRegistry>()
-            .get(ToolId::Agent)
-            .map_or(ToolId::Agent.default_dock(), |tool| tool.dock);
-        self.docks[dock.index()].open = true;
-        self.populate_dock(dock, window, cx);
-        let pane = self.docks[dock.index()].pane.clone();
-        let boxed = Box::new(item) as Box<dyn ItemHandle>;
-        pane.update(cx, |pane, cx| {
-            pane.add_item(boxed, false, None, false, window, cx);
-        });
+        self.dock_chat(item, window, cx);
         let started = match place {
             FixerPlace::Here(_) => {
                 view.update(cx, |view, cx| view.send(prompt, cx));
@@ -677,7 +667,7 @@ impl Workspace {
                 })
             }
         };
-        let Some(fix) = self.work.runner.fixes.by_task.get_mut(&number) else {
+        let Some(fix) = self.work_mut().runner.fixes.by_task.get_mut(&number) else {
             return;
         };
         if started {
@@ -693,8 +683,10 @@ impl Workspace {
     }
 }
 
+impl<W: WorkWindow> WorkFixesParts for W {}
+
 /// Where a fixer runs.
-enum FixerPlace {
+pub(super) enum FixerPlace {
     /// Here, in this folder.
     Here(Option<PathBuf>),
     /// On another machine: the chat's folder here, and the machine with its folder there.

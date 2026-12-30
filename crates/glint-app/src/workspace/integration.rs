@@ -15,6 +15,7 @@ use glint_project::ProjectEvent;
 use glint_tools::settings_view::SettingsPaths;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, PromptLevel, Task, Window};
 
+use super::work_asks::{WorkCleanup as _, WorkTasks as _};
 use super::{Workspace, pane};
 
 /// A side panel narrower than this is widened to [`AGENT_WIDTH`] when the agent

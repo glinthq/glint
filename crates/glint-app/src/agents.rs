@@ -10,6 +10,7 @@ use glint_agent::acp::launch::{self, ServerEntry};
 use glint_agent::acp::prepare::Folders;
 use glint_agent::icons;
 use glint_agent::registry::{self, Distribution, Registry};
+use glint_base::accounts::{default_names, paused, profiles};
 use glint_settings::settings::AgentServerSettings;
 use glint_tools::agents::{self, AgentInfo, Agents};
 use gpui_kit::{App, AppContext as _, Global};
@@ -61,67 +62,6 @@ pub fn sync_in(folders: Option<Folders>, cx: &mut App) {
     // What a chat does on a usage limit, and the profiles it never goes on with.
     glint_agent_ui::agent::switch::set_mode(glint.agent_switch_on_limit, cx);
     glint_agent_ui::agent::switch::set_paused(paused(glint), cx);
-}
-
-/// The names given to Claude Code's and Codex's default profiles in `glint.agent.profiles`.
-pub fn default_names(
-    glint: &glint_settings::settings::GlintSettings,
-) -> Vec<(glint_agent::Agent, String)> {
-    use glint_settings::settings::ProfileAgent;
-    [
-        (ProfileAgent::Claude, glint_agent::Agent::Claude),
-        (ProfileAgent::Codex, glint_agent::Agent::Codex),
-    ]
-    .into_iter()
-    .filter_map(|(of, agent)| Some((agent, glint.default_name(of)?.to_string())))
-    .collect()
-}
-
-/// The paused accounts of `glint.agent.profiles`: its profiles marked `paused`, and an agent's
-/// default profile paused by an entry of its id.
-pub fn paused(glint: &glint_settings::settings::GlintSettings) -> Vec<glint_agent::switch::Key> {
-    use glint_settings::settings::ProfileAgent;
-    let agent_of = |agent: ProfileAgent| match agent {
-        ProfileAgent::Claude => glint_agent::Agent::Claude,
-        ProfileAgent::Codex => glint_agent::Agent::Codex,
-    };
-    let defaults = [ProfileAgent::Claude, ProfileAgent::Codex]
-        .into_iter()
-        .filter(|agent| glint.default_paused(*agent))
-        .map(|agent| glint_agent::switch::Key::new(agent_of(agent), None));
-    glint
-        .agent_profiles()
-        .into_iter()
-        .filter(|setting| setting.paused)
-        .map(|setting| glint_agent::switch::Key::new(agent_of(setting.agent), Some(&setting.id)))
-        .chain(defaults)
-        .collect()
-}
-
-/// The profiles of `glint.agent.profiles` with their folders: one with none set is in Glint's data
-/// folder (`profiles/<id>`).
-pub fn profiles(glint: &glint_settings::settings::GlintSettings) -> Vec<glint_agent::Profile> {
-    let data = glint_settings::paths::data_dir().unwrap_or_default();
-    glint
-        .agent_profiles()
-        .into_iter()
-        // Without Glint's data folder (no home folder) a profile with no folder of its own
-        // has none: a relative one would be read against each project.
-        .filter(|setting| setting.folder.is_some() || data.is_absolute())
-        .map(|setting| glint_agent::Profile {
-            id: setting.id.clone(),
-            name: setting.shown_name().to_string(),
-            agent: match setting.agent {
-                glint_settings::settings::ProfileAgent::Claude => glint_agent::Agent::Claude,
-                glint_settings::settings::ProfileAgent::Codex => glint_agent::Agent::Codex,
-            },
-            folder: glint_agent::profile::folder_of(setting.folder.as_deref(), &data, &setting.id),
-            model: setting
-                .model
-                .clone()
-                .filter(|model| !model.trim().is_empty()),
-        })
-        .collect()
 }
 
 /// The entries of `glint.agent.servers` without a `command` that the

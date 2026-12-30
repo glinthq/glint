@@ -12,7 +12,7 @@ use super::{
     BranchPickerState, Closed, ExtensionsPickerState, LanguagePickerState, LocationsPickerState,
     Overlay, PopupState, SetupPage, SnippetPickerState, StatusPickerState, ThemePickerState,
     agents, clone, dev_tools, editor_menu, extension_code, format, front, git_prompt, github,
-    link_page, links, lint, locale, lsp, popup, store_reviews, work_picker, work_youtrack,
+    link_page, links, lint, locale, lsp, popup, store_reviews, work_asks,
 };
 use glint_base::notifications::Notifications;
 use glint_project_host::project_host::ProjectHost;
@@ -45,11 +45,8 @@ pub(super) struct Popups {
     pub(super) status_picker: Option<StatusPickerState>,
     /// The file a confirmed [`StatusChoice`] is for.
     pub(super) status_target: Option<gpui_kit::WeakEntity<glint_editor::Document>>,
-    /// The open picker of Link Chat… or Link to Task….
-    pub(super) work_picker: Option<work_picker::WorkPickerState>,
-    /// Take from YouTrack… and the Connect form.
-    pub(super) youtrack_picker: Option<work_youtrack::YouTrackPickerState>,
-    pub(super) youtrack_form: Option<work_youtrack::YouTrackFormState>,
+    /// Work's pickers and forms.
+    pub(super) work: work_asks::WorkPopups<super::Workspace>,
     /// The store's sign-in, or a review's dialog.
     pub(super) store_dialog: Option<store_reviews::StoreDialogState>,
     /// The pick of a dev server, with where the keyboard was.

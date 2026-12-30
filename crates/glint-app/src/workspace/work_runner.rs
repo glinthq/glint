@@ -2,7 +2,7 @@
 //! order, and the owner stays at two gates.
 //!
 //! - **The queue.** After every read of the tasks and every change of a chat, the runner asks
-//!   `glint_tasks::runner::plan` which task starts next ([`Workspace::run_queue`]). The others
+//!   `glint_tasks::runner::plan` which task starts next ([`WorkRunnerParts::run_queue`]). The others
 //!   say why they wait on their cards.
 //! - **Taking a task.** A task without a worktree gets one named after its folder
 //!   (`065-tasks-format` on `glint/065-tasks-format`), and a new chat starts there with the plan or
@@ -44,8 +44,7 @@ use glint_work_ui::gates::{PullRequestInfo, PullRequestState, ReviewFinding, Rev
 use glint_work_ui::{MergeProgress, ReviewData, RoleChats, RunNote, TaskChecks, TaskEntry};
 use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Task, WeakEntity, Window};
 
-use super::Workspace;
-use glint_base::item::ItemHandle;
+use super::work_asks::*;
 use glint_base::notifications::Notification;
 use glint_base::tools::ToolId;
 use glint_tabs::items::tools::AgentItem;
@@ -140,7 +139,7 @@ impl ChatLog {
         dir: PathBuf,
         meta: serde_json::Value,
         ready: Option<ChatReady>,
-        cx: &mut Context<Workspace>,
+        cx: &App,
     ) -> Self {
         let folder = dir.clone();
         let tail = cx.background_spawn(async move {
@@ -165,7 +164,7 @@ impl ChatLog {
     }
     fn write(
         &mut self,
-        cx: &mut Context<Workspace>,
+        cx: &App,
         edit: impl FnOnce(&Path, &str) -> glint_tasks::Result<String> + Send + 'static,
     ) {
         let Some(previous) = self.tail.take() else {
@@ -188,13 +187,13 @@ impl ChatLog {
         agent: String,
         session: String,
         profile: Option<String>,
-        cx: &mut Context<Workspace>,
+        cx: &App,
     ) {
         self.write(cx, move |dir, id| {
             glint_tasks::json::session_with_profile(dir, id, &agent, &session, profile.as_deref())
         });
     }
-    fn end(&mut self, cx: &mut Context<Workspace>) {
+    fn end(&mut self, cx: &App) {
         self.write(cx, |dir, id| {
             glint_tasks::json::end_chat(dir, id)?;
             Ok(id.into())
@@ -361,7 +360,7 @@ impl Runner {
     }
 
     /// The runner lets go of the chat of `number`, which is over.
-    pub(super) fn end_chat_of(&mut self, number: u32, cx: &mut Context<Workspace>) {
+    pub(super) fn end_chat_of(&mut self, number: u32, cx: &App) {
         if let Some(mut log) = self.chats.remove(&number).and_then(|chat| chat.document) {
             log.end(cx);
         }
@@ -383,27 +382,255 @@ impl Runner {
 }
 
 /// Which Work host takes each folder's tasks: one runner per folder, across windows.
-#[derive(Default)]
-struct RunnerClaims {
-    by_folder: HashMap<PathBuf, Claim>,
+struct RunnerClaims<W> {
+    by_folder: HashMap<PathBuf, Claim<W>>,
 }
 
-impl gpui_kit::Global for RunnerClaims {}
+impl<W> Default for RunnerClaims<W> {
+    fn default() -> Self {
+        Self {
+            by_folder: HashMap::new(),
+        }
+    }
+}
+
+impl<W: 'static> gpui_kit::Global for RunnerClaims<W> {}
 
 /// A folder's runner: its window and its host.
-struct Claim {
-    window: WeakEntity<Workspace>,
+struct Claim<W> {
+    window: WeakEntity<W>,
     host: u64,
 }
 
-impl Workspace {
+/// What the window asks of Work about agents that take tasks, and the gates.
+pub trait WorkRunner: WorkWindow {
+    /// The runner's tasks and their agents working now, and the limit: the status bar's
+    /// "2 agents working · limit 2".
+    fn agents_working(&self) -> (usize, usize) {
+        self.work().runner.working
+    }
+
+    /// Shows where failed steps' fixers stand, as given, the runner held (glint-shot's scenes of a
+    /// failed step). Call after `show_runner_state`.
+    fn show_fix_notes(
+        &mut self,
+        fixes: HashMap<u32, glint_work_ui::FixNote>,
+        cx: &mut Context<Self>,
+    ) {
+        self.work_mut().runner.paused = true;
+        self.work_mut().snapshot.fixes = fixes;
+        let settings = &self.work_settings(cx).glint;
+        self.push_work_snapshot(settings, cx);
+        self.sync_task_with(settings, cx);
+        cx.notify();
+    }
+
+    /// Why taking each task failed, by task (tests).
+    fn runner_failures(&self) -> &HashMap<u32, String> {
+        &self.work().runner.failed
+    }
+
+    /// Holds the runner: it takes, writes and notifies nothing from now on. glint-shot's
+    /// scenes draw tasks without starting agents.
+    fn pause_runner(&mut self) {
+        self.work_mut().runner.paused = true;
+    }
+
+    /// Shows the runner's notes, reviews and count as given, the runner held (glint-shot's scenes
+    /// of the runner).
+    fn show_runner_state(
+        &mut self,
+        runs: HashMap<u32, RunNote>,
+        reviews: HashMap<u32, ReviewData>,
+        working: (usize, usize),
+        cx: &mut Context<Self>,
+    ) {
+        self.work_mut().runner.paused = true;
+        self.work_mut().runner.working = working;
+        self.work_mut().snapshot.runs = runs;
+        self.work_mut().snapshot.reviews = reviews;
+        let settings = &self.work_settings(cx).glint;
+        self.push_work_snapshot(settings, cx);
+        self.sync_task_with(settings, cx);
+        cx.notify();
+    }
+
+    /// Shows what each task's loop does as given, the runner held (glint-shot's scenes of a loop).
+    fn show_loops(&mut self, loops: HashMap<u32, glint_work_ui::LoopNote>, cx: &mut Context<Self>) {
+        self.work_mut().runner.paused = true;
+        self.work_mut().snapshot.loops = loops;
+        let settings = &self.work_settings(cx).glint;
+        self.push_work_snapshot(settings, cx);
+        self.sync_task_with(settings, cx);
+        cx.notify();
+    }
+
+    /// The chats the runner started for `task`: the plan chat, then the build chat (tests).
+    fn runner_chats(&self, task: u32) -> Option<(Entity<AgentView>, bool)> {
+        let chat = self.work().runner.chats.get(&task)?;
+        Some((chat.view.upgrade()?, chat.build))
+    }
+
+    /// The reviewer chat of `task`'s current round (tests).
+    fn reviewer_chat(&self, task: u32) -> Option<Entity<AgentView>> {
+        self.work().runner.review_chats.get(&task)?.view.upgrade()
+    }
+
+    /// How many review rounds sent `task` back (tests).
+    fn rounds_sent_back(&self, task: u32) -> u32 {
+        self.rounds_of(task).sent_back
+    }
+
+    // ----- the gates -----
+
+    /// Back to Research: `text` goes into the plan chat and `ready` is cleared; the plan
+    /// agent goes on.
+    fn back_to_research(&mut self, number: u32, text: &str, cx: &mut Context<Self>) {
+        let settings = &self.work_settings(cx).glint;
+        if self.work_folder_changed(settings, cx) {
+            return;
+        }
+        if !self.send_to_task_chat(number, false, text, cx) {
+            self.work_mut().runner.notes.insert(number, text.to_owned());
+        }
+        self.write_task_changes_with(number, vec![Change::Ready(false)], settings, cx);
+    }
+
+    /// Send Back to the Agent: `text` and the open findings go into the build chat, and the
+    /// task returns to In Progress.
+    fn send_back(&mut self, number: u32, text: &str, cx: &mut Context<Self>) {
+        let settings = &self.work_settings(cx).glint;
+        if self.work_folder_changed(settings, cx) {
+            return;
+        }
+        let mut message = text.trim().to_owned();
+        let open: Vec<ReviewFinding> = self
+            .work()
+            .snapshot
+            .reviews
+            .get(&number)
+            .map(|r| r.findings.iter().filter(|f| f.open).cloned().collect())
+            .unwrap_or_default();
+        if !open.is_empty() {
+            message.push_str("\n\nThe open findings of the review:\n");
+            for finding in &open {
+                message.push_str(&format!("- {}: {}\n", finding.place, finding.title));
+            }
+        }
+        let looped = self.loop_on(number).is_some();
+        if !looped && !self.send_to_task_chat(number, true, &message, cx) {
+            self.work_mut().runner.notes.insert(number, message.clone());
+        }
+        self.work_mut().runner.reviewed.remove(&number);
+        self.work_mut().runner.merges.remove(&number);
+        // The owner's Send Back ends the reviewer's rounds: `reviewed` is cleared, and the next
+        // review starts a new round 1.
+        self.work_mut().runner.review_chats.remove(&number);
+        self.work_mut().runner.sent_back.insert(number, None);
+        self.set_rounds(number, None, cx);
+        let mut changes = vec![Change::Stage(Stage::InProgress)];
+        if self
+            .work()
+            .snapshot
+            .task(number)
+            .is_some_and(|t| t.task.file.fields.reviewed)
+        {
+            changes.push(Change::Remove("reviewed".into()));
+        }
+        if looped {
+            self.send_back_to_loop(number, &message, changes, cx);
+            return;
+        }
+        self.write_task_changes_with(number, changes, settings, cx);
+    }
+
+    /// Stop Task: the task's running turn and workflows stop (the reviewer's too) and its Autostart goes
+    /// off.
+    fn stop_task(&mut self, number: u32, cx: &mut Context<Self>) {
+        if self.stop_check_now(number, cx) {
+            return;
+        }
+        let runner = &self.work().runner;
+        let mut views: Vec<Entity<AgentView>> =
+            [runner.chats.get(&number), runner.review_chats.get(&number)]
+                .into_iter()
+                .flatten()
+                .filter_map(|chat| chat.view.upgrade())
+                .collect();
+        views.extend(self.linked_chat(number, cx));
+        self.stop_loop(number, cx);
+        for view in views {
+            view.update(cx, |view, cx| view.stop_work(cx));
+        }
+        self.write_task_changes(
+            number,
+            vec![Change::Field("autostart".into(), FieldValue::Bool(false))],
+            cx,
+        );
+    }
+
+    /// Start Task: Autostart on; the runner takes it now when a slot is free.
+    fn start_task(&mut self, number: u32, cx: &mut Context<Self>) {
+        // A failed step that runs again is a new round of its fixer.
+        self.work_mut().runner.fixes.ran_again(number);
+        self.work_mut().runner.let_go_of_failure(number);
+        self.own_loop(number, cx);
+        // The interrupt and the next Start can cross. Keep the running
+        // chat alive until its last reply, then give the slot to the new one.
+        let restarting = self
+            .work()
+            .snapshot
+            .task(number)
+            .is_some_and(|entry| !entry.task.file.fields.autostart);
+        let runner = &mut self.work_mut().runner;
+        for chats in [&mut runner.chats, &mut runner.review_chats] {
+            if let Some(chat) = chats.get_mut(&number) {
+                let busy = chat.view.upgrade().is_some_and(|view| {
+                    matches!(
+                        State::of(view.read(cx).activity()),
+                        State::Working | State::NeedsYou
+                    )
+                });
+                if busy {
+                    chat.restart_when_idle |= restarting;
+                } else if let Some(mut doc) = chats.remove(&number).and_then(|chat| chat.document) {
+                    doc.end(cx);
+                }
+            }
+        }
+        self.write_task_changes(
+            number,
+            vec![Change::Field("autostart".into(), FieldValue::Bool(true))],
+            cx,
+        );
+    }
+
+    // ----- review and merge -----
+
+    // ----- notifications -----
+
+    /// Shows the task in the panel (a click on its notification).
+    fn show_task(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_tool(ToolId::Task, window, cx);
+        // Picked against the tab in front, as a click in the list picks it: with no tab
+        // named, the next sync took any tab in front (the board, a file) for another one
+        // and the panel said the tab is not part of a task.
+        self.work_mut().picked = Some((number, self.front_item_id(cx)));
+        self.sync_task(cx);
+    }
+}
+
+impl<W: WorkWindow> WorkRunner for W {}
+
+/// What Work's own files share of agents that take tasks, and the gates.
+pub(super) trait WorkRunnerParts: WorkWindow {
     /// Whether this host's runner is the one that takes `root`'s tasks now: no other window's
     /// does.
-    pub(super) fn claims_runner(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
-        let host = self.work.id;
+    fn claims_runner(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
+        let host = self.work().id;
         let this = cx.entity_id();
         let other = cx
-            .default_global::<RunnerClaims>()
+            .default_global::<RunnerClaims<Self>>()
             .by_folder
             .get(root)
             .filter(|claim| claim.host != host && claim.window.entity_id() != this)
@@ -411,7 +638,7 @@ impl Workspace {
         if let Some((window, theirs)) = other
             && window
                 .upgrade()
-                .is_some_and(|window| window.read(cx).work.id == theirs)
+                .is_some_and(|window| window.read(cx).work().id == theirs)
         {
             return false;
         }
@@ -419,23 +646,23 @@ impl Workspace {
             window: cx.entity().downgrade(),
             host,
         };
-        cx.default_global::<RunnerClaims>()
+        cx.default_global::<RunnerClaims<Self>>()
             .by_folder
             .insert(root.to_path_buf(), claim);
         true
     }
 
     /// Asks the runner to look again, once, after what changed now has settled.
-    pub(super) fn run_queue(&mut self, cx: &mut Context<Self>) {
-        if self.work.runner.queued_pass || !self.work.started {
+    fn run_queue(&mut self, cx: &mut Context<Self>) {
+        if self.work().runner.queued_pass || !self.work().started {
             return;
         }
-        self.work.runner.queued_pass = true;
-        let work_id = self.work.id;
+        self.work_mut().runner.queued_pass = true;
+        let work_id = self.work().id;
         cx.spawn(async move |this, cx| {
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.runner.queued_pass = false;
+                    this.work_mut().runner.queued_pass = false;
                     this.runner_pass(cx);
                 })
             })
@@ -444,101 +671,8 @@ impl Workspace {
         .detach();
     }
 
-    /// The runner's tasks and their agents working now, and the limit: the status bar's
-    /// "2 agents working · limit 2".
-    pub fn agents_working(&self) -> (usize, usize) {
-        self.work.runner.working
-    }
-
-    /// Shows where failed steps' fixers stand, as given, the runner held (glint-shot's scenes of a
-    /// failed step). Call after `show_runner_state`.
-    pub fn show_fix_notes(
-        &mut self,
-        fixes: HashMap<u32, glint_work_ui::FixNote>,
-        cx: &mut Context<Self>,
-    ) {
-        self.work.runner.paused = true;
-        self.work.snapshot.fixes = fixes;
-        let settings = &self.work_settings(cx).glint;
-        self.push_work_snapshot(settings, cx);
-        self.sync_task_with(settings, cx);
-        cx.notify();
-    }
-
-    /// Why taking each task failed, by task (tests).
-    pub fn runner_failures(&self) -> &HashMap<u32, String> {
-        &self.work.runner.failed
-    }
-
-    /// Holds the runner: it takes, writes and notifies nothing from now on. glint-shot's
-    /// scenes draw tasks without starting agents.
-    pub fn pause_runner(&mut self) {
-        self.work.runner.paused = true;
-    }
-
-    /// Shows the runner's notes, reviews and count as given, the runner held (glint-shot's scenes
-    /// of the runner).
-    pub fn show_runner_state(
-        &mut self,
-        runs: HashMap<u32, RunNote>,
-        reviews: HashMap<u32, ReviewData>,
-        working: (usize, usize),
-        cx: &mut Context<Self>,
-    ) {
-        self.work.runner.paused = true;
-        self.work.runner.working = working;
-        self.work.snapshot.runs = runs;
-        self.work.snapshot.reviews = reviews;
-        let settings = &self.work_settings(cx).glint;
-        self.push_work_snapshot(settings, cx);
-        self.sync_task_with(settings, cx);
-        cx.notify();
-    }
-
-    /// Shows what each task's loop does as given, the runner held (glint-shot's scenes of a loop).
-    pub fn show_loops(
-        &mut self,
-        loops: HashMap<u32, glint_work_ui::LoopNote>,
-        cx: &mut Context<Self>,
-    ) {
-        self.work.runner.paused = true;
-        self.work.snapshot.loops = loops;
-        let settings = &self.work_settings(cx).glint;
-        self.push_work_snapshot(settings, cx);
-        self.sync_task_with(settings, cx);
-        cx.notify();
-    }
-
-    /// The chats the runner started for `task`: the plan chat, then the build chat (tests).
-    pub fn runner_chats(&self, task: u32) -> Option<(Entity<AgentView>, bool)> {
-        let chat = self.work.runner.chats.get(&task)?;
-        Some((chat.view.upgrade()?, chat.build))
-    }
-
-    /// Lets go of `task`'s runner chat, as when its role's chat is started again (tests). The
-    /// caller may keep the chat alive; the runner starts a new one.
-    pub fn forget_runner_chat(
-        &mut self,
-        task: u32,
-        cx: &mut Context<Self>,
-    ) -> Option<Entity<AgentView>> {
-        let chat = self.work.runner.chats.remove(&task)?;
-        self.run_queue(cx);
-        chat.view.upgrade()
-    }
-
-    /// The reviewer chat of `task`'s current round (tests).
-    pub fn reviewer_chat(&self, task: u32) -> Option<Entity<AgentView>> {
-        self.work.runner.review_chats.get(&task)?.view.upgrade()
-    }
-
-    /// How many review rounds sent `task` back (tests).
-    pub fn rounds_sent_back(&self, task: u32) -> u32 {
-        self.rounds_of(task).sent_back
-    }
-
     fn runner_pass(&mut self, cx: &mut Context<Self>) {
-        if self.work.runner.paused || !self.work.read_once {
+        if self.work().runner.paused || !self.work().read_once {
             return;
         }
         let Some(root) = self.work_root(cx) else {
@@ -546,12 +680,12 @@ impl Workspace {
         };
         // Another window's runner takes this folder's tasks: this one only shows them.
         if !self.claims_runner(&root, cx) {
-            if self.work.runner.gates != 0 {
-                self.work.runner.gates = 0;
-                chats_list::set_task_gates(cx.entity_id().as_u64(), self.work.runner.gates, cx);
+            if self.work().runner.gates != 0 {
+                self.work_mut().runner.gates = 0;
+                chats_list::set_task_gates(cx.entity_id().as_u64(), self.work().runner.gates, cx);
             }
-            self.work.runner.cleanup.not_ours();
-            self.work.runner.loops.clear();
+            self.work_mut().runner.cleanup.not_ours();
+            self.work_mut().runner.loops.clear();
             return;
         }
         let project_settings = self.work_settings(cx);
@@ -566,7 +700,7 @@ impl Workspace {
         self.watch_machines(settings, cx);
         let rows = self.work_chats(cx);
         let links = self.chat_links();
-        let tasks = self.work.snapshot.tasks.clone();
+        let tasks = self.work().snapshot.tasks.clone();
         self.clean_up_done(&tasks, &project_settings, cx);
         self.loops_pass(&tasks, cx);
         // Runs of a template that changed nothing close instead of their review.
@@ -590,8 +724,8 @@ impl Workspace {
         // The reviewer's rounds: a reviewer that set `stage: in-progress` sent the task back; a
         // task that left review otherwise ends its rounds.
         let reviewer_on = settings.work_reviewer;
-        let read = self.work.reads;
-        self.work
+        let read = self.work().reads;
+        self.work_mut()
             .runner
             .sent_back
             .retain(|_, shown| shown.is_none_or(|at| read < at));
@@ -599,12 +733,12 @@ impl Workspace {
         for entry in &tasks {
             let number = entry.number();
             match entry.stage() {
-                Stage::InProgress if self.work.runner.review_chats.contains_key(&number) => {
+                Stage::InProgress if self.work().runner.review_chats.contains_key(&number) => {
                     self.sent_back_by_reviewer(entry, settings, cx);
                 }
                 Stage::Review | Stage::InProgress => {}
                 _ => {
-                    self.work.runner.review_chats.remove(&number);
+                    self.work_mut().runner.review_chats.remove(&number);
                     self.set_rounds(number, None, cx);
                 }
             }
@@ -612,9 +746,9 @@ impl Workspace {
 
         // A reviewer that finished its turn: the tasks are read once more before it counts
         // as one that stopped without deciding.
-        let reads = self.work.reads;
+        let reads = self.work().reads;
         let mut read_again = false;
-        for chat in self.work.runner.review_chats.values_mut() {
+        for chat in self.work_mut().runner.review_chats.values_mut() {
             if chat.finished_at.is_none()
                 && chat
                     .view
@@ -638,7 +772,7 @@ impl Workspace {
             if entry.is_template() || held.contains(&number) {
                 continue;
             }
-            if self.work.runner.failed.contains_key(&number) {
+            if self.work().runner.failed.contains_key(&number) {
                 gates.push((number, Gate::Failed));
             } else if Self::loop_stop_words(entry, glint_ui::locale(cx)).is_some() {
                 gates.push((number, Gate::Loop));
@@ -653,27 +787,28 @@ impl Workspace {
             }
         }
         let current: HashSet<(u32, Gate)> = gates.iter().copied().collect();
-        self.work
+        self.work_mut()
             .runner
             .notified
             .retain(|gate| current.contains(gate));
         for (number, gate) in &gates {
-            if self.work.runner.notified.insert((*number, *gate)) {
+            if self.work_mut().runner.notified.insert((*number, *gate)) {
                 self.notify_gate(*number, *gate, cx);
             }
             // With the reviewer, the pull request waits for its approval.
             let approved = !reviewer_on
                 || self
-                    .work
+                    .work()
                     .snapshot
                     .task(*number)
                     .is_some_and(|t| t.task.file.fields.reviewed);
-            if *gate == Gate::Review && approved && self.work.runner.reviewed.insert(*number) {
+            if *gate == Gate::Review && approved && self.work_mut().runner.reviewed.insert(*number)
+            {
                 self.start_review(*number, settings, cx);
             }
         }
-        self.work.runner.gates = gates.len();
-        chats_list::set_task_gates(cx.entity_id().as_u64(), self.work.runner.gates, cx);
+        self.work_mut().runner.gates = gates.len();
+        chats_list::set_task_gates(cx.entity_id().as_u64(), self.work().runner.gates, cx);
 
         // A failed take turns Autostart off in its file a moment later. Until that write is read,
         // the failure alone keeps the task from being taken again (and its fixer from hearing of
@@ -681,13 +816,13 @@ impl Workspace {
         // go.
         for entry in &tasks {
             let number = entry.number();
-            if !self.work.runner.failed.contains_key(&number) {
+            if !self.work().runner.failed.contains_key(&number) {
                 continue;
             }
             if !entry.task.file.fields.autostart {
-                self.work.runner.failed_off.insert(number);
-            } else if self.work.runner.failed_off.remove(&number) {
-                self.work.runner.failed.remove(&number);
+                self.work_mut().runner.failed_off.insert(number);
+            } else if self.work_mut().runner.failed_off.remove(&number) {
+                self.work_mut().runner.failed.remove(&number);
             }
         }
         let held_by_failure = |runner: &Runner, number: u32| {
@@ -711,8 +846,8 @@ impl Workspace {
                     continue;
                 };
                 let fields = &entry.task.file.fields;
-                let own = self.work.runner.chats.get(&number);
-                let own_state = runner_state(&self.work, number, cx);
+                let own = self.work().runner.chats.get(&number);
+                let own_state = runner_state(self.work(), number, cx);
                 // The runner's chat for this stage: the plan chat in Plan, the build chat in
                 // In Progress. A plan chat left open does not keep the build from starting.
                 let own_here = own_state.is_some()
@@ -723,14 +858,14 @@ impl Workspace {
                     .any(|s| matches!(s, State::Working | State::NeedsYou));
                 let busy =
                     matches!(own_state, Some(State::Working | State::NeedsYou)) || linked_busy;
-                let taking = self.work.runner.taking.contains_key(&number);
+                let taking = self.work().runner.taking.contains_key(&number);
                 // A loop goes on by itself between its chats, and only when the person started it
                 // in this run of Glint. An old round's idle chat holds nothing.
                 let in_rounds = glint_work_ui::rounds::decides(entry);
-                let round = self.work.runner.loops.goes(number);
+                let round = self.work().runner.loops.goes(number);
                 let autostart = fields.autostart
                     && (!in_rounds
-                        || (self.loop_goes(entry, cx) && !self.work.runner.loops.ending(number)));
+                        || (self.loop_goes(entry, cx) && !self.work().runner.loops.ending(number)));
                 let holds_slot = autostart
                     && !at_gate(number)
                     && if in_rounds {
@@ -747,7 +882,7 @@ impl Workspace {
                     number,
                     stage,
                     ready: fields.ready,
-                    autostart: autostart && !held_by_failure(&self.work.runner, number),
+                    autostart: autostart && !held_by_failure(&self.work().runner, number),
                     after: fields.after.clone(),
                     owns: fields.owns.clone(),
                     merged: entry.task.merged,
@@ -793,13 +928,13 @@ impl Workspace {
                     continue;
                 }
                 let machine = self.machine_for(entry);
-                if self.work.runner.opening_review.contains_key(&number) {
+                if self.work().runner.opening_review.contains_key(&number) {
                     review_slots += 1;
                     *used.entry(machine).or_default() += 1;
                     continue;
                 }
                 match self
-                    .work
+                    .work()
                     .runner
                     .review_chats
                     .get(&number)
@@ -816,9 +951,9 @@ impl Workspace {
                     }
                     // Its worktree is being made again: never a review in the main checkout
                     // meanwhile.
-                    None if self.work.runner.taking.contains_key(&number) => {}
+                    None if self.work().runner.taking.contains_key(&number) => {}
                     // The person sent it back, which the tasks do not say yet.
-                    None if self.work.runner.sent_back.contains_key(&number) => {}
+                    None if self.work().runner.sent_back.contains_key(&number) => {}
                     None if entry.task.file.fields.autostart => to_start.push(number),
                     None => {}
                 }
@@ -842,7 +977,7 @@ impl Workspace {
             match decision {
                 Decision::Start => {
                     // The worktree a reopened task had is still going.
-                    if self.work.runner.cleanup.is_removing(number) {
+                    if self.work().runner.cleanup.is_removing(number) {
                         continue;
                     }
                     let Some(entry) = tasks.iter().find(|t| t.number() == number) else {
@@ -896,7 +1031,7 @@ impl Workspace {
             }
         }
         self.note_lost_machines(&tasks, &mut runs, settings);
-        for (number, why) in &self.work.runner.failed {
+        for (number, why) in &self.work().runner.failed {
             runs.insert(*number, RunNote::Failed(why.clone()));
         }
         let mut fixes = HashMap::new();
@@ -906,10 +1041,10 @@ impl Workspace {
         let roles = self.role_chats();
         let roles_config = Self::roles_config(settings);
         // Where each task's agent is and how busy each machine is.
-        self.work.runner.machines.used = used;
+        self.work_mut().runner.machines.used = used;
         let machine_counts = self.machine_counts(settings, cx);
-        let away = self.work.runner.machines.away.clone();
-        let moves = self.work.runner.machines.moves_failed.clone();
+        let away = self.work().runner.machines.away.clone();
+        let moves = self.work().runner.machines.moves_failed.clone();
         let stay: HashMap<u32, String> = if machine_counts.is_empty() {
             HashMap::new()
         } else {
@@ -920,37 +1055,37 @@ impl Workspace {
         };
         let worktrees = self.worktree_notes(&tasks, settings);
         let loops = self.loop_notes(&tasks, cx);
-        let changed = self.work.snapshot.agent_limit != limit
-            || self.work.snapshot.loops != loops
-            || self.work.snapshot.worktrees != worktrees
-            || self.work.snapshot.machines != machine_counts
-            || self.work.snapshot.away != away
-            || self.work.snapshot.moves != moves
-            || self.work.snapshot.stay != stay
-            || self.work.snapshot.agents_working != working.0
-            || self.work.snapshot.runs != runs
-            || self.work.snapshot.fixes != fixes
-            || self.work.snapshot.reviews != reviews
-            || self.work.snapshot.roles != roles
-            || self.work.snapshot.roles_config != roles_config;
-        if self.work.runner.working != working {
-            self.work.runner.working = working;
+        let changed = self.work().snapshot.agent_limit != limit
+            || self.work().snapshot.loops != loops
+            || self.work().snapshot.worktrees != worktrees
+            || self.work().snapshot.machines != machine_counts
+            || self.work().snapshot.away != away
+            || self.work().snapshot.moves != moves
+            || self.work().snapshot.stay != stay
+            || self.work().snapshot.agents_working != working.0
+            || self.work().snapshot.runs != runs
+            || self.work().snapshot.fixes != fixes
+            || self.work().snapshot.reviews != reviews
+            || self.work().snapshot.roles != roles
+            || self.work().snapshot.roles_config != roles_config;
+        if self.work().runner.working != working {
+            self.work_mut().runner.working = working;
             cx.notify();
         }
         if changed {
-            self.work.snapshot.agent_limit = limit;
-            self.work.snapshot.agents_working = working.0;
-            self.work.snapshot.runs = runs;
-            self.work.snapshot.fixes = fixes;
-            self.work.snapshot.reviews = reviews;
-            self.work.snapshot.roles = roles;
-            self.work.snapshot.roles_config = roles_config;
-            self.work.snapshot.machines = machine_counts;
-            self.work.snapshot.away = away;
-            self.work.snapshot.moves = moves;
-            self.work.snapshot.stay = stay;
-            self.work.snapshot.worktrees = worktrees;
-            self.work.snapshot.loops = loops;
+            self.work_mut().snapshot.agent_limit = limit;
+            self.work_mut().snapshot.agents_working = working.0;
+            self.work_mut().snapshot.runs = runs;
+            self.work_mut().snapshot.fixes = fixes;
+            self.work_mut().snapshot.reviews = reviews;
+            self.work_mut().snapshot.roles = roles;
+            self.work_mut().snapshot.roles_config = roles_config;
+            self.work_mut().snapshot.machines = machine_counts;
+            self.work_mut().snapshot.away = away;
+            self.work_mut().snapshot.moves = moves;
+            self.work_mut().snapshot.stay = stay;
+            self.work_mut().snapshot.worktrees = worktrees;
+            self.work_mut().snapshot.loops = loops;
             self.push_work_snapshot(settings, cx);
             self.sync_task_with(settings, cx);
         }
@@ -963,7 +1098,8 @@ impl Workspace {
             return;
         };
         let mut live = HashSet::new();
-        let runner = &mut self.work.runner;
+        let work = self.work_mut();
+        let runner = &mut work.runner;
 
         for view in registry.live() {
             let id = view.entity_id();
@@ -985,7 +1121,7 @@ impl Workspace {
             let Some(tree) = chat.chat_worktree() else {
                 continue;
             };
-            let Some(entry) = self.work.snapshot.tasks.iter().find(|t| {
+            let Some(entry) = work.snapshot.tasks.iter().find(|t| {
                 t.is_json()
                     && t.branch
                         .as_ref()
@@ -1020,8 +1156,7 @@ impl Workspace {
                     continue;
                 }
                 if let Some(session) = &snap.session
-                    && self
-                        .work
+                    && work
                         .links
                         .as_ref()
                         .and_then(|l| l.task_of(agent, session))
@@ -1057,8 +1192,9 @@ impl Workspace {
     /// records it as its role's latest chat; forgets the ones that were closed.
     fn link_runner_chats(&mut self, cx: &mut Context<Self>) {
         let mut to_link = Vec::new();
-        let snapshot = &self.work.snapshot;
-        let runner = &mut self.work.runner;
+        let work = self.work_mut();
+        let snapshot = &work.snapshot;
+        let runner = &mut work.runner;
         for (chats, review) in [(&mut runner.chats, false), (&mut runner.review_chats, true)] {
             chats.retain(|number, chat| {
                 let Some(view) = chat.view.upgrade() else {
@@ -1181,7 +1317,7 @@ impl Workspace {
                 true
             });
         }
-        if let Some(links) = self.work.links.as_mut() {
+        if let Some(links) = self.work_mut().links.as_mut() {
             // The role goes with the link, so a restart still knows the reviewer's chat.
             for ((agent, session), number, role) in to_link {
                 if let Err(err) = links.link_as(&agent, &session, number, Some(role)) {
@@ -1192,9 +1328,9 @@ impl Workspace {
     }
 
     /// Each task's role chats as the panel shows them, with the rounds sent back.
-    pub(super) fn role_chats(&self) -> HashMap<u32, RoleChats> {
+    fn role_chats(&self) -> HashMap<u32, RoleChats> {
         let mut out: HashMap<u32, RoleChats> = HashMap::new();
-        let Some(links) = &self.work.links else {
+        let Some(links) = &self.work().links else {
             return out;
         };
         // Oldest link first: the latest chat of each role wins.
@@ -1205,7 +1341,7 @@ impl Workspace {
                     .set(role, (link.agent.clone(), link.session.clone()));
             }
         }
-        for entry in &self.work.snapshot.tasks {
+        for entry in &self.work().snapshot.tasks {
             let sent_back = self.rounds_of(entry.number()).sent_back;
             if sent_back > 0 {
                 out.entry(entry.number()).or_default().sent_back = sent_back;
@@ -1224,9 +1360,9 @@ impl Workspace {
 
     /// The task's review rounds: the ones on their way to the file, else the ones read from it.
     fn known_rounds(&self, number: u32) -> Option<&ReviewRounds> {
-        match self.work.runner.rounds.get(&number) {
+        match self.work().runner.rounds.get(&number) {
             Some((_, rounds)) => rounds.as_ref(),
-            None => self.work.links.as_ref()?.rounds(number),
+            None => self.work().links.as_ref()?.rounds(number),
         }
     }
 
@@ -1235,10 +1371,10 @@ impl Workspace {
     /// lock for seconds. Rounds that could not be written stay the window's until it closes:
     /// the limit holds either way.
     fn set_rounds(&mut self, number: u32, rounds: Option<ReviewRounds>, cx: &mut Context<Self>) {
-        if self.work.links.is_none() || self.known_rounds(number) == rounds.as_ref() {
+        if self.work().links.is_none() || self.known_rounds(number) == rounds.as_ref() {
             return;
         }
-        let runner = &mut self.work.runner;
+        let runner = &mut self.work_mut().runner;
         runner.rounds_set += 1;
         let set = runner.rounds_set;
         runner.rounds.insert(number, (set, rounds.clone()));
@@ -1247,7 +1383,7 @@ impl Workspace {
             move |this, result, _| match result {
                 // Later rounds of the same task may be behind this write in the queue.
                 Ok(()) => {
-                    let rounds = &mut this.work.runner.rounds;
+                    let rounds = &mut this.work_mut().runner.rounds;
                     if rounds.get(&number).is_some_and(|(last, _)| *last == set) {
                         rounds.remove(&number);
                     }
@@ -1267,7 +1403,7 @@ impl Workspace {
         // Approved, or no reviewer will start (Autostart off): the owner's.
         if entry.task.file.fields.reviewed
             || (!entry.task.file.fields.autostart
-                && !self.work.runner.review_chats.contains_key(&number))
+                && !self.work().runner.review_chats.contains_key(&number))
         {
             return true;
         }
@@ -1275,12 +1411,12 @@ impl Workspace {
         if sent_back >= round_limit {
             return true;
         }
-        self.work
+        self.work()
             .runner
             .review_chats
             .get(&number)
             .is_some_and(|chat| {
-                chat.finished_at.is_some_and(|at| self.work.reads > at)
+                chat.finished_at.is_some_and(|at| self.work().reads > at)
                     && chat
                         .view
                         .upgrade()
@@ -1297,7 +1433,13 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let number = entry.number();
-        if self.work.runner.review_chats.remove(&number).is_none() {
+        if self
+            .work_mut()
+            .runner
+            .review_chats
+            .remove(&number)
+            .is_none()
+        {
             return;
         }
         let open: Vec<String> = glint_tasks::roles::findings(&entry.task.file)
@@ -1316,12 +1458,12 @@ impl Workspace {
         }
         let message = self.fill_for(entry,if entry.is_json(){r#"The reviewer sent task {number} back. Run `"$GLINT" task show`, fix each open finding, record it with `"$GLINT" task finding fixed "text"`, then run `"$GLINT" task status review` and stop."#}else{SEND_BACK_MESSAGE}, round, settings);
         if !self.send_to_task_chat(number, true, &message, cx) {
-            self.work.runner.notes.insert(number, message);
+            self.work_mut().runner.notes.insert(number, message);
         }
     }
 
     /// `template` filled in for `entry`, in round `round`.
-    pub(super) fn fill_for(
+    fn fill_for(
         &self,
         entry: &TaskEntry,
         template: &str,
@@ -1364,7 +1506,7 @@ impl Workspace {
                 _ => template,
             }
         };
-        let folder = self.work.snapshot.folder.join(&entry.task.name);
+        let folder = self.work().snapshot.folder.join(&entry.task.name);
         // A Markdown task that git does not have is not in the agent's worktree, so a path from
         // there would name nothing. A text that names the task's files ({task}/task.md in the
         // project's own prompt, or on a send-back) gets the folder they are in. The built-in
@@ -1430,7 +1572,7 @@ impl Workspace {
         // The lessons beside the tasks: in `tasks/` while a project's tasks are still there.
         let mut placed = glint_tasks::Config::new(&settings.work_folder, &[])
             .with_lessons(&settings.work_lessons);
-        if self.work.legacy {
+        if self.work().legacy {
             placed = glint_tasks::place::legacy(placed);
         }
         let lessons = placed.lessons.to_string_lossy().into_owned();
@@ -1451,15 +1593,15 @@ impl Workspace {
     /// Opens the reviewer chat of the task's next round, in its worktree, once the window can
     /// take it.
     fn open_review_chat(&mut self, number: u32, cx: &mut Context<Self>) {
-        let Some(handle) = self.work.window else {
+        let Some(handle) = self.work().window else {
             return;
         };
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
                     this.with_work(work_id, cx, |this, cx| {
-                        this.work.runner.opening_review.remove(&number);
+                        this.work_mut().runner.opening_review.remove(&number);
                         this.start_reviewer(number, window, cx);
                         this.run_queue(cx);
                     })
@@ -1468,13 +1610,13 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.opening_review.insert(number, task);
+        self.work_mut().runner.opening_review.insert(number, task);
     }
 
     /// Starts the reviewer: a new chat (never a resume or fork of another) whose first
     /// message is the review prompt and nothing else.
     fn start_reviewer(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         if entry.stage() != Stage::Review || entry.task.file.fields.reviewed {
@@ -1525,7 +1667,7 @@ impl Workspace {
                 cwd: &cwd,
                 branch: &branch,
                 // Made again for the review: its setup has not run yet.
-                new: self.work.runner.cleanup.take_unset(number),
+                new: self.work_mut().runner.cleanup.take_unset(number),
             },
         };
         let start = ChatStart {
@@ -1537,8 +1679,8 @@ impl Workspace {
         let Some((view, document)) = self.start_chat(number, at, start, window, cx) else {
             return;
         };
-        self.work.runner.reviewers.insert(view.entity_id());
-        self.work
+        self.work_mut().runner.reviewers.insert(view.entity_id());
+        self.work_mut()
             .runner
             .review_chats
             .insert(number, RunChat::new(view, false, document));
@@ -1571,7 +1713,7 @@ impl Workspace {
         settings: &Settings,
         cx: &mut Context<Self>,
     ) {
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let Some(root) = self.work_root(cx) else {
@@ -1591,7 +1733,7 @@ impl Workspace {
         };
         let there_already = matches!(entry.task.live, Place::Machine { .. });
         let (options, _) =
-            glint_tabs::items::tools::worktree_options(self.project.clone().as_ref(), settings, cx);
+            glint_tabs::items::tools::worktree_options(self.project().as_ref(), settings, cx);
         let take = glint_pickers::machines::Take {
             project: root,
             data,
@@ -1635,18 +1777,18 @@ impl Workspace {
             };
             glint_pickers::machines::take_there(&take).map(|(placed, dir)| (placed, dir, ssh, None))
         });
-        let handle = self.work.window;
-        let work_id = self.work.id;
+        let handle = self.work().window;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             let made = this
                 .update(cx, |this, cx| {
                     this.with_work(work_id, cx, |this, cx| {
-                        this.work.runner.taking.remove(&number);
+                        this.work_mut().runner.taking.remove(&number);
                         match made {
                             Ok((placed, dir, ssh, sessions)) => {
                                 if let Some(sessions) = sessions {
-                                    this.work
+                                    this.work_mut()
                                         .runner
                                         .machines
                                         .sessions
@@ -1704,13 +1846,13 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.taking.insert(number, task);
+        self.work_mut().runner.taking.insert(number, task);
     }
 
     /// Takes the task here: makes its worktree and moves the task there when it has none,
     /// then starts its chat with the prompt of its stage.
     fn take_task_here(&mut self, number: u32, settings: &Settings, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let Some(root) = self.work_root(cx) else {
@@ -1731,13 +1873,14 @@ impl Workspace {
         };
         let config = self.work_config_with(&settings.glint, cx);
         let (options, _) =
-            glint_tabs::items::tools::worktree_options(self.project.clone().as_ref(), settings, cx);
-        let unset = existing.is_some() && self.work.runner.cleanup.take_unset(number);
+            glint_tabs::items::tools::worktree_options(self.project().as_ref(), settings, cx);
+        let unset = existing.is_some() && self.work_mut().runner.cleanup.take_unset(number);
         // A task taken before, whose worktree is gone: its work is on this branch.
         let branch = entry.task.file.fields.branch.clone();
         // The tasks were read before this worktree is made. A Markdown task that git has is in it
         // too, and the prompt means that copy.
-        let in_tree = (!entry.is_json()).then(|| self.work.snapshot.folder.join(&entry.task.name));
+        let in_tree =
+            (!entry.is_json()).then(|| self.work().snapshot.folder.join(&entry.task.name));
         let name = entry.task.name;
         let locale = glint_ui::locale(cx);
         let made = cx.background_spawn(async move {
@@ -1788,8 +1931,8 @@ impl Workspace {
             })?;
             Ok::<_, glint_tasks::fix::Failure>((created.cwd, created.branch, true))
         });
-        let handle = self.work.window;
-        let work_id = self.work.id;
+        let handle = self.work().window;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             // Before `taking` lets go of this task: nothing is awaited after that.
@@ -1805,7 +1948,7 @@ impl Workspace {
             };
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.runner.taking.remove(&number);
+                    this.work_mut().runner.taking.remove(&number);
                     if let Err(failure) = &made {
                         this.take_failed(number, failure.clone(), cx);
                     }
@@ -1820,7 +1963,7 @@ impl Workspace {
                 .update(cx, |this, cx| {
                     this.with_work(work_id, cx, |this, cx| {
                         let looped = this
-                            .work
+                            .work()
                             .snapshot
                             .task(number)
                             .is_some_and(glint_work_ui::rounds::decides);
@@ -1857,7 +2000,7 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.taking.insert(number, task);
+        self.work_mut().runner.taking.insert(number, task);
     }
 
     /// Opens the task's chat in its worktree, in the chats' dock, and starts it with the prompt of
@@ -1872,7 +2015,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(mut entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(mut entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let settings = &project_settings.glint;
@@ -1892,7 +2035,7 @@ impl Workspace {
             &settings.work_plan_prompt
         };
         let mut prompt = self.fill_for(&entry, template, 1, settings);
-        if let Some(note) = self.work.runner.notes.remove(&number) {
+        if let Some(note) = self.work_mut().runner.notes.remove(&number) {
             prompt.push_str("\n\n");
             prompt.push_str(&note);
         }
@@ -1907,14 +2050,14 @@ impl Workspace {
         let Some((view, document)) = self.start_chat(number, at, start, window, cx) else {
             return;
         };
-        self.work
+        self.work_mut()
             .runner
             .chats
             .insert(number, RunChat::new(view, build, document));
     }
 
     /// Opens a chat in the chats' dock. A failure leaves the reason on the task.
-    pub(super) fn start_chat(
+    fn start_chat(
         &mut self,
         number: u32,
         at: super::work_machines::ChatAt,
@@ -1954,7 +2097,7 @@ impl Workspace {
         let agent = start.agent.agent.as_str();
         view.update(cx, |view, cx| view.set_pick(start.agent, window, cx));
         if let Some(dir) = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .filter(|e| !e.is_json())
@@ -1964,7 +2107,7 @@ impl Workspace {
         }
         let mut document = None;
         let mut ready = None;
-        if let Some(entry) = self.work.snapshot.task(number).filter(|e| e.is_json())
+        if let Some(entry) = self.work().snapshot.task(number).filter(|e| e.is_json())
             && let Some(dir) = entry.folder.clone()
         {
             let role = match entry.stage() {
@@ -1997,24 +2140,14 @@ impl Workspace {
             glint_agent_ui::agent::set_last_ultracode(ultracode, cx);
             glint_agent_ui::agent::set_kept_runs(runs.0, cx);
         }
-        let dock = cx
-            .global::<glint_base::tools::ToolRegistry>()
-            .get(ToolId::Agent)
-            .map_or(ToolId::Agent.default_dock(), |tool| tool.dock);
-        self.docks[dock.index()].open = true;
-        self.populate_dock(dock, window, cx);
-        let pane = self.docks[dock.index()].pane.clone();
-        let boxed = Box::new(item) as Box<dyn ItemHandle>;
-        pane.update(cx, |pane, cx| {
-            pane.add_item(boxed, false, None, false, window, cx);
-        });
+        self.dock_chat(item, window, cx);
         let prompt = &task_prompt(
             start.prompt,
             view.read(cx).session().agent(),
             glint_platform::Platform::native(),
         );
         // A task moved from another machine carries its chats' history.
-        let carried = self.work.runner.carried.remove(&number);
+        let carried = self.work_mut().runner.carried.remove(&number);
         if let Some(history) = carried {
             view.update(cx, |view, _| view.carry_history(history));
         }
@@ -2022,7 +2155,7 @@ impl Workspace {
         {
             let (cwd, branch, new, prompt) =
                 (cwd.to_path_buf(), branch.to_string(), *new, prompt.clone());
-            let work_id = self.work.id;
+            let work_id = self.work().id;
             let pending = view.downgrade();
             let round = start.round_of.is_some();
             cx.spawn(async move |this, cx| {
@@ -2053,7 +2186,7 @@ impl Workspace {
                             return;
                         }
                         if !this
-                            .work
+                            .work()
                             .snapshot
                             .task(number)
                             .is_some_and(|t| t.task.file.fields.autostart)
@@ -2111,7 +2244,11 @@ impl Workspace {
                     // Its turn begins at once, and a quick one can end before the runner's
                     // next pass, which would then see only an idle chat: the task files
                     // there would wait for the 30 s timer.
-                    self.work.runner.machines.working.insert(view.entity_id());
+                    self.work_mut()
+                        .runner
+                        .machines
+                        .working
+                        .insert(view.entity_id());
                     self.track_session(&view, number, &kept, taken_up);
                 }
                 (started, kept.cwd.clone(), kept.id.clone())
@@ -2130,12 +2267,7 @@ impl Workspace {
 
     /// Makes `changes` in the task's live copy in order, off the main thread, then reads
     /// again.
-    pub(super) fn write_task_changes(
-        &mut self,
-        number: u32,
-        changes: Vec<Change>,
-        cx: &mut Context<Self>,
-    ) {
+    fn write_task_changes(&mut self, number: u32, changes: Vec<Change>, cx: &mut Context<Self>) {
         self.write_task_changes_with(number, changes, &self.work_settings(cx).glint, cx);
     }
 
@@ -2160,7 +2292,7 @@ impl Workspace {
             }
             Ok::<_, glint_tasks::Error>(())
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         cx.spawn(async move |this, cx| {
             let result = write.await;
             this.update(cx, |this, cx| {
@@ -2186,9 +2318,9 @@ impl Workspace {
 
     /// What the person's Send Back changes in task `number` is written, or could not be: the
     /// next read says which.
-    pub(super) fn sent_back_written(&mut self, number: u32) {
-        let read = self.work.reads + 1 + usize::from(self.work.reading.is_some());
-        if let Some(shown) = self.work.runner.sent_back.get_mut(&number) {
+    fn sent_back_written(&mut self, number: u32) {
+        let read = self.work().reads + 1 + usize::from(self.work().reading.is_some());
+        if let Some(shown) = self.work_mut().runner.sent_back.get_mut(&number) {
             shown.get_or_insert(read);
         }
     }
@@ -2197,10 +2329,10 @@ impl Workspace {
 
     /// Approve (gate 1): In Progress, `ready` cleared; the runner takes it when a slot is
     /// free.
-    pub fn approve_plan(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn approve_plan(&mut self, number: u32, cx: &mut Context<Self>) {
         self.let_go_of_ending(number, cx);
         let ready = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .is_some_and(|t| t.task.file.fields.ready && t.stage() == Stage::Plan);
@@ -2221,67 +2353,6 @@ impl Workspace {
         );
     }
 
-    /// Back to Research: `text` goes into the plan chat and `ready` is cleared; the plan
-    /// agent goes on.
-    pub fn back_to_research(&mut self, number: u32, text: &str, cx: &mut Context<Self>) {
-        let settings = &self.work_settings(cx).glint;
-        if self.work_folder_changed(settings, cx) {
-            return;
-        }
-        if !self.send_to_task_chat(number, false, text, cx) {
-            self.work.runner.notes.insert(number, text.to_owned());
-        }
-        self.write_task_changes_with(number, vec![Change::Ready(false)], settings, cx);
-    }
-
-    /// Send Back to the Agent: `text` and the open findings go into the build chat, and the
-    /// task returns to In Progress.
-    pub fn send_back(&mut self, number: u32, text: &str, cx: &mut Context<Self>) {
-        let settings = &self.work_settings(cx).glint;
-        if self.work_folder_changed(settings, cx) {
-            return;
-        }
-        let mut message = text.trim().to_owned();
-        let open: Vec<ReviewFinding> = self
-            .work
-            .snapshot
-            .reviews
-            .get(&number)
-            .map(|r| r.findings.iter().filter(|f| f.open).cloned().collect())
-            .unwrap_or_default();
-        if !open.is_empty() {
-            message.push_str("\n\nThe open findings of the review:\n");
-            for finding in &open {
-                message.push_str(&format!("- {}: {}\n", finding.place, finding.title));
-            }
-        }
-        let looped = self.loop_on(number).is_some();
-        if !looped && !self.send_to_task_chat(number, true, &message, cx) {
-            self.work.runner.notes.insert(number, message.clone());
-        }
-        self.work.runner.reviewed.remove(&number);
-        self.work.runner.merges.remove(&number);
-        // The owner's Send Back ends the reviewer's rounds: `reviewed` is cleared, and the next
-        // review starts a new round 1.
-        self.work.runner.review_chats.remove(&number);
-        self.work.runner.sent_back.insert(number, None);
-        self.set_rounds(number, None, cx);
-        let mut changes = vec![Change::Stage(Stage::InProgress)];
-        if self
-            .work
-            .snapshot
-            .task(number)
-            .is_some_and(|t| t.task.file.fields.reviewed)
-        {
-            changes.push(Change::Remove("reviewed".into()));
-        }
-        if looped {
-            self.send_back_to_loop(number, &message, changes, cx);
-            return;
-        }
-        self.write_task_changes_with(number, changes, settings, cx);
-    }
-
     /// Sends `text` to the task's open chat (the build chat when `build`, else the plan
     /// chat; a chat linked to it when the runner started none). `false`: none is open.
     fn send_to_task_chat(
@@ -2292,7 +2363,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> bool {
         let own = self
-            .work
+            .work()
             .runner
             .chats
             .get(&number)
@@ -2303,7 +2374,11 @@ impl Workspace {
             Some(view) => {
                 if view.read(cx).remote().is_some() {
                     // As at a chat's start: its turn can end before the runner looks.
-                    self.work.runner.machines.working.insert(view.entity_id());
+                    self.work_mut()
+                        .runner
+                        .machines
+                        .working
+                        .insert(view.entity_id());
                 }
                 view.update(cx, |view, cx| {
                     view.send_text(
@@ -2330,8 +2405,8 @@ impl Workspace {
             }
             match row.item {
                 chats_list::Item::Live(view)
-                    if !self.work.runner.reviewers.contains(&view.entity_id())
-                        && !self.work.runner.fixes.has_chat(view.entity_id())
+                    if !self.work().runner.reviewers.contains(&view.entity_id())
+                        && !self.work().runner.fixes.has_chat(view.entity_id())
                         && !self.is_reviewer_row(&row) =>
                 {
                     Some(view)
@@ -2343,78 +2418,17 @@ impl Workspace {
 
     /// Whether the machine's links say `row` is a reviewer's chat.
     fn is_reviewer_row(&self, row: &chats_list::Row) -> bool {
-        let (Some(links), Some(session)) = (&self.work.links, row.session.as_deref()) else {
+        let (Some(links), Some(session)) = (&self.work().links, row.session.as_deref()) else {
             return false;
         };
         links.role_of(row.agent.as_str(), session) == Some(Role::Review)
     }
 
-    /// Stop Task: the task's running turn and workflows stop (the reviewer's too) and its Autostart goes
-    /// off.
-    pub fn stop_task(&mut self, number: u32, cx: &mut Context<Self>) {
-        if self.stop_check_now(number, cx) {
-            return;
-        }
-        let runner = &self.work.runner;
-        let mut views: Vec<Entity<AgentView>> =
-            [runner.chats.get(&number), runner.review_chats.get(&number)]
-                .into_iter()
-                .flatten()
-                .filter_map(|chat| chat.view.upgrade())
-                .collect();
-        views.extend(self.linked_chat(number, cx));
-        self.stop_loop(number, cx);
-        for view in views {
-            view.update(cx, |view, cx| view.stop_work(cx));
-        }
-        self.write_task_changes(
-            number,
-            vec![Change::Field("autostart".into(), FieldValue::Bool(false))],
-            cx,
-        );
-    }
-
-    /// Start Task: Autostart on; the runner takes it now when a slot is free.
-    pub fn start_task(&mut self, number: u32, cx: &mut Context<Self>) {
-        // A failed step that runs again is a new round of its fixer.
-        self.work.runner.fixes.ran_again(number);
-        self.work.runner.let_go_of_failure(number);
-        self.own_loop(number, cx);
-        // The interrupt and the next Start can cross. Keep the running
-        // chat alive until its last reply, then give the slot to the new one.
-        let restarting = self
-            .work
-            .snapshot
-            .task(number)
-            .is_some_and(|entry| !entry.task.file.fields.autostart);
-        let runner = &mut self.work.runner;
-        for chats in [&mut runner.chats, &mut runner.review_chats] {
-            if let Some(chat) = chats.get_mut(&number) {
-                let busy = chat.view.upgrade().is_some_and(|view| {
-                    matches!(
-                        State::of(view.read(cx).activity()),
-                        State::Working | State::NeedsYou
-                    )
-                });
-                if busy {
-                    chat.restart_when_idle |= restarting;
-                } else if let Some(mut doc) = chats.remove(&number).and_then(|chat| chat.document) {
-                    doc.end(cx);
-                }
-            }
-        }
-        self.write_task_changes(
-            number,
-            vec![Change::Field("autostart".into(), FieldValue::Bool(true))],
-            cx,
-        );
-    }
-
     /// What a move of a task by its card or a menu means: from Plan to In Progress approves
     /// (refused while the plan is not ready and a plan chat works); from Review to Done merges,
     /// when there is something to merge. `true`: handled here, nothing else is written.
-    pub(super) fn gate_move(&mut self, number: u32, to: Stage, cx: &mut Context<Self>) -> bool {
-        let Some(entry) = self.work.snapshot.task(number) else {
+    fn gate_move(&mut self, number: u32, to: Stage, cx: &mut Context<Self>) -> bool {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return false;
         };
         let from = entry.stage();
@@ -2426,7 +2440,7 @@ impl Workspace {
             }
             (Stage::Plan, Stage::InProgress) => {
                 let working = self
-                    .work
+                    .work()
                     .runner
                     .chats
                     .get(&number)
@@ -2457,7 +2471,7 @@ impl Workspace {
             // counting as one that sent it back.
             (Stage::Review, Stage::InProgress) => {
                 if let Some(view) = self
-                    .work
+                    .work_mut()
                     .runner
                     .review_chats
                     .remove(&number)
@@ -2465,7 +2479,7 @@ impl Workspace {
                 {
                     view.update(cx, |view, cx| view.stop_work(cx));
                 }
-                self.work.runner.sent_back.insert(number, None);
+                self.work_mut().runner.sent_back.insert(number, None);
                 self.let_go_of_ending(number, cx);
                 false
             }
@@ -2494,14 +2508,14 @@ impl Workspace {
     /// The task reached review: a pull request when the key and a GitHub remote allow, and
     /// Find Issues in its build chat when the key is on.
     fn start_review(&mut self, number: u32, settings: &GlintSettings, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         // With the reviewer on, its chat is the review: no Find Issues.
         if settings.work_find_issues_on_review
             && !settings.work_reviewer
             && let Some(view) = self
-                .work
+                .work()
                 .runner
                 .chats
                 .get(&number)
@@ -2552,18 +2566,18 @@ impl Workspace {
                 locale,
             )
         });
-        let work_id = self.work.id;
-        let folder = self.work.snapshot.folder.clone();
+        let work_id = self.work().id;
+        let folder = self.work().snapshot.folder.clone();
         cx.spawn(async move |this, cx| {
             let opened = opened.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    if this.work.snapshot.folder != folder {
+                    if this.work().snapshot.folder != folder {
                         return;
                     }
                     match opened {
                         Ok(Some(pull)) => {
-                            this.work.runner.pulls.insert(number, pull);
+                            this.work_mut().runner.pulls.insert(number, pull);
                         }
                         Ok(None) => {}
                         Err(why) => this.notify(
@@ -2594,7 +2608,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some((placed, _)) = self
-            .work
+            .work()
             .runner
             .machines
             .placed
@@ -2602,7 +2616,7 @@ impl Workspace {
             .cloned()
         else {
             // Its record is read first; the next pass reviews it.
-            self.work.runner.reviewed.remove(&number);
+            self.work_mut().runner.reviewed.remove(&number);
             self.sync_machines_with(settings, cx);
             return;
         };
@@ -2647,18 +2661,18 @@ impl Workspace {
                 None => Ok(None),
             }
         });
-        let work_id = self.work.id;
-        let folder = self.work.snapshot.folder.clone();
+        let work_id = self.work().id;
+        let folder = self.work().snapshot.folder.clone();
         cx.spawn(async move |this, cx| {
             let opened = opened.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    if this.work.snapshot.folder != folder {
+                    if this.work().snapshot.folder != folder {
                         return;
                     }
                     match opened {
                         Ok(Some(pull)) => {
-                            this.work.runner.pulls.insert(number, pull);
+                            this.work_mut().runner.pulls.insert(number, pull);
                         }
                         Ok(None) => {}
                         Err(why) => this.notify(
@@ -2691,7 +2705,7 @@ impl Workspace {
         let mut out = HashMap::new();
         for entry in tasks.iter().filter(|t| {
             t.stage() == Stage::Review
-                || (t.is_json() && self.work.runner.pulls.contains_key(&t.number()))
+                || (t.is_json() && self.work().runner.pulls.contains_key(&t.number()))
         }) {
             let number = entry.number();
             let findings = entry
@@ -2717,7 +2731,7 @@ impl Workspace {
             out.insert(
                 number,
                 ReviewData {
-                    pull_request: self.work.runner.pulls.get(&number).cloned().or_else(|| {
+                    pull_request: self.work().runner.pulls.get(&number).cloned().or_else(|| {
                         serde_json::from_value(
                             entry.task.file.document.as_ref()?["pull_request"].clone(),
                         )
@@ -2725,7 +2739,7 @@ impl Workspace {
                     }),
                     findings,
                     merge: self
-                        .work
+                        .work()
                         .runner
                         .merges
                         .get(&number)
@@ -2733,9 +2747,9 @@ impl Workspace {
                         .unwrap_or_default(),
                     reviewer: settings.work_reviewer.then(|| {
                         let rounds = self.rounds_of(number);
-                        let working = self.work.runner.opening_review.contains_key(&number)
+                        let working = self.work().runner.opening_review.contains_key(&number)
                             || self
-                                .work
+                                .work()
                                 .runner
                                 .review_chats
                                 .get(&number)
@@ -2763,9 +2777,9 @@ impl Workspace {
     /// Merge into main (gate 2): a taken number is renumbered, `stage: done` committed in
     /// the branch, then the pull request merged (or once its checks pass), or the branch
     /// merged locally; the worktree is removed after.
-    pub fn merge_task(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn merge_task(&mut self, number: u32, cx: &mut Context<Self>) {
         // A failed step that runs again is a new round of its fixer.
-        self.work.runner.fixes.ran_again(number);
+        self.work_mut().runner.fixes.ran_again(number);
         self.merge_task_with(number, &self.work_settings(cx), cx);
     }
 
@@ -2775,12 +2789,12 @@ impl Workspace {
         }
         // Two branches may have taken the same number; the one in review is meant.
         let Some(entry) = self
-            .work
+            .work()
             .snapshot
             .tasks
             .iter()
             .find(|t| t.number() == number && t.stage() == Stage::Review)
-            .or_else(|| self.work.snapshot.task(number))
+            .or_else(|| self.work().snapshot.task(number))
             .cloned()
         else {
             return;
@@ -2796,7 +2810,7 @@ impl Workspace {
             return;
         }
         if matches!(
-            self.work.runner.merges.get(&number),
+            self.work().runner.merges.get(&number),
             Some(MergeProgress::Merging | MergeProgress::WhenReady)
         ) {
             return;
@@ -2829,7 +2843,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|doc| doc["pull_request"]["state"] == "merged");
         let title = entry.task.title;
-        self.work
+        self.work_mut()
             .runner
             .merges
             .insert(number, MergeProgress::Merging);
@@ -2851,29 +2865,29 @@ impl Workspace {
                 locale,
             })
         });
-        let work_id = self.work.id;
-        let folder = self.work.snapshot.folder.clone();
+        let work_id = self.work().id;
+        let folder = self.work().snapshot.folder.clone();
         cx.spawn(async move |this, cx| {
             let merged = merged.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    if this.work.snapshot.folder != folder {
+                    if this.work().snapshot.folder != folder {
                         return;
                     }
                     match merged {
                         Ok(MergeEnd::Merged) => {
-                            this.work.runner.merges.remove(&number);
+                            this.work_mut().runner.merges.remove(&number);
                             this.after_merge(number, cx);
                         }
                         Ok(MergeEnd::WhenReady) => {
-                            this.work
+                            this.work_mut()
                                 .runner
                                 .merges
                                 .insert(number, MergeProgress::WhenReady);
                             this.tick_checks(cx);
                         }
                         Ok(MergeEnd::NoWorktree) => {
-                            this.work.runner.merges.remove(&number);
+                            this.work_mut().runner.merges.remove(&number);
                             this.notify_no_worktree(cx);
                         }
                         Err(MergeStop { why, failure }) => {
@@ -2881,7 +2895,7 @@ impl Workspace {
                             if let Some(failure) = failure {
                                 this.fix_failure(number, *failure, cx);
                             }
-                            this.work
+                            this.work_mut()
                                 .runner
                                 .merges
                                 .insert(number, MergeProgress::Failed(why));
@@ -2919,7 +2933,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some((placed, dir)) = self
-            .work
+            .work()
             .runner
             .machines
             .placed
@@ -2961,7 +2975,7 @@ impl Workspace {
         config.machines.clear();
         let title = entry.task.title.clone();
         let configured_ssh = settings.glint.ssh_path.clone();
-        self.work
+        self.work_mut()
             .runner
             .merges
             .insert(number, MergeProgress::Merging);
@@ -3024,37 +3038,37 @@ impl Workspace {
             }
             Ok::<_, MergeStop>((end, placed.task))
         });
-        let work_id = self.work.id;
-        let folder = self.work.snapshot.folder.clone();
+        let work_id = self.work().id;
+        let folder = self.work().snapshot.folder.clone();
         cx.spawn(async move |this, cx| {
             let merged = merged.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    if this.work.snapshot.folder != folder {
+                    if this.work().snapshot.folder != folder {
                         return;
                     }
                     match merged {
                         Ok((MergeEnd::Merged, task)) => {
-                            this.work.runner.merges.remove(&number);
-                            this.work.runner.machines.placed.remove(&task);
+                            this.work_mut().runner.merges.remove(&number);
+                            this.work_mut().runner.machines.placed.remove(&task);
                             this.after_merge(number, cx);
                         }
                         Ok((MergeEnd::WhenReady, _)) => {
-                            this.work
+                            this.work_mut()
                                 .runner
                                 .merges
                                 .insert(number, MergeProgress::WhenReady);
                             this.tick_checks(cx);
                         }
                         Ok((MergeEnd::NoWorktree, _)) => {
-                            this.work.runner.merges.remove(&number);
+                            this.work_mut().runner.merges.remove(&number);
                             this.notify_no_worktree(cx);
                         }
                         Err(stop) => {
                             if let Some(failure) = stop.failure {
                                 this.fix_failure(number, *failure, cx);
                             }
-                            this.work
+                            this.work_mut()
                                 .runner
                                 .merges
                                 .insert(number, MergeProgress::Failed(stop.why));
@@ -3069,51 +3083,14 @@ impl Workspace {
         .detach();
     }
 
-    /// A merge waiting for checks goes once they passed; failed checks end the wait.
-    fn merge_when_ready(&mut self, settings: &Settings, cx: &mut Context<Self>) {
-        let waiting: Vec<u32> = self
-            .work
-            .runner
-            .merges
-            .iter()
-            .filter(|(_, m)| **m == MergeProgress::WhenReady)
-            .map(|(n, _)| *n)
-            .collect();
-        for number in waiting {
-            let checks = self
-                .work
-                .snapshot
-                .task(number)
-                .and_then(|t| t.branch.as_ref())
-                .and_then(|b| b.checks);
-            match checks {
-                Some(TaskChecks::Done { .. } | TaskChecks::None) => {
-                    self.work.runner.merges.remove(&number);
-                    self.merge_task_with(number, settings, cx);
-                }
-                Some(TaskChecks::Failing(n)) => {
-                    self.work.runner.merges.insert(
-                        number,
-                        MergeProgress::Failed(glint_l10n::tr!(
-                            glint_ui::locale(cx),
-                            "{n} checks failed: nothing was merged.",
-                            n = n
-                        )),
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-
     /// While a merge waits for its checks, asks GitHub for them every few seconds: nothing
     /// on disk changes when they pass.
     fn tick_checks(&mut self, cx: &mut Context<Self>) {
-        if self.work.runner.ticker.is_some() {
+        if self.work().runner.ticker.is_some() {
             return;
         }
-        let work_id = self.work.id;
-        self.work.runner.ticker = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().runner.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(5))
@@ -3121,8 +3098,8 @@ impl Workspace {
                 let going = this
                     .update(cx, |this, cx| {
                         this.with_work(work_id, cx, |this, cx| {
-                            if !this.work.runner.waits_for_checks() {
-                                this.work.runner.ticker = None;
+                            if !this.work().runner.waits_for_checks() {
+                                this.work_mut().runner.ticker = None;
                                 return false;
                             }
                             this.read_work_checks(&this.work_settings(cx).glint, cx);
@@ -3144,13 +3121,13 @@ impl Workspace {
     fn after_merge(&mut self, number: u32, cx: &mut Context<Self>) {
         self.step_worked(number);
         self.let_go_of_chats(number, cx);
-        self.work.runner.cleanup.merged(number);
+        self.work_mut().runner.cleanup.merged(number);
     }
 
     /// Ends what the runner keeps for a task whose work is over: its review and its chats, so
     /// a reopened task starts a new one. Their tabs stay.
-    pub(super) fn let_go_of_chats(&mut self, number: u32, cx: &mut Context<Self>) {
-        let runner = &mut self.work.runner;
+    fn let_go_of_chats(&mut self, number: u32, cx: &mut Context<Self>) {
+        let runner = &mut self.work_mut().runner;
         runner.pulls.remove(&number);
         runner.reviewed.remove(&number);
         for chat in [
@@ -3167,17 +3144,17 @@ impl Workspace {
     // ----- notifications -----
 
     fn notify_gate(&mut self, number: u32, gate: Gate, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         let news = match gate {
-            Gate::Plan => crate::os_notifications::TaskNews::PlanReady,
-            Gate::Review => crate::os_notifications::TaskNews::Review,
-            Gate::Loop => crate::os_notifications::TaskNews::LoopStopped(
+            Gate::Plan => TaskNews::PlanReady,
+            Gate::Review => TaskNews::Review,
+            Gate::Loop => TaskNews::LoopStopped(
                 Self::loop_stop_words(entry, glint_ui::locale(cx)).unwrap_or_default(),
             ),
-            Gate::Failed => crate::os_notifications::TaskNews::Failed(
-                self.work
+            Gate::Failed => TaskNews::Failed(
+                self.work()
                     .runner
                     .failed
                     .get(&number)
@@ -3189,13 +3166,8 @@ impl Workspace {
     }
 
     /// Posts `news` of task `number`; a click on it shows the task.
-    pub(super) fn notify_task_news(
-        &mut self,
-        number: u32,
-        news: crate::os_notifications::TaskNews,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+    fn notify_task_news(&mut self, number: u32, news: TaskNews, cx: &mut Context<Self>) {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         let title = format!(
@@ -3203,26 +3175,11 @@ impl Workspace {
             glint_tasks::format_number(number),
             entry.task.title
         );
-        let workspace = std::rc::Rc::new(super::windows::WorkspaceWindow(cx.entity().downgrade()));
-        let task = crate::os_notifications::TaskRef {
-            host: self.work.id,
-            number,
-        };
-        crate::os_notifications::notify_task(workspace, self.work.window, task, &title, news, cx);
-    }
-
-    /// Shows the task in the panel (a click on its notification).
-    pub fn show_task(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_tool(ToolId::Task, window, cx);
-        // Picked against the tab in front, as a click in the list picks it: with no tab
-        // named, the next sync took any tab in front (the board, a file) for another one
-        // and the panel said the tab is not part of a task.
-        self.work.picked = Some((number, self.front_item_id(cx)));
-        self.sync_task(cx);
+        self.post_task_news(number, &title, news, cx);
     }
 
     /// Import Specs: a task for every spec that is not done and has none.
-    pub fn import_specs(&mut self, cx: &mut Context<Self>) {
+    fn import_specs(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.work_root(cx) else {
             return;
         };
@@ -3243,7 +3200,7 @@ impl Workspace {
             let existing = index.tasks().iter().map(|task| task.number).collect();
             glint_tasks::runner::import_specs(&root, &config, &existing)
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         cx.spawn(async move |this, cx| {
             let imported = import.await;
             this.update(cx, |this, cx| {
@@ -3284,7 +3241,46 @@ impl Workspace {
         })
         .detach();
     }
+
+    /// A merge waiting for checks goes once they passed; failed checks end the wait.
+    fn merge_when_ready(&mut self, settings: &Settings, cx: &mut Context<Self>) {
+        let waiting: Vec<u32> = self
+            .work()
+            .runner
+            .merges
+            .iter()
+            .filter(|(_, m)| **m == MergeProgress::WhenReady)
+            .map(|(n, _)| *n)
+            .collect();
+        for number in waiting {
+            let checks = self
+                .work()
+                .snapshot
+                .task(number)
+                .and_then(|t| t.branch.as_ref())
+                .and_then(|b| b.checks);
+            match checks {
+                Some(TaskChecks::Done { .. } | TaskChecks::None) => {
+                    self.work_mut().runner.merges.remove(&number);
+                    self.merge_task_with(number, settings, cx);
+                }
+                Some(TaskChecks::Failing(n)) => {
+                    self.work_mut().runner.merges.insert(
+                        number,
+                        MergeProgress::Failed(glint_l10n::tr!(
+                            glint_ui::locale(cx),
+                            "{n} checks failed: nothing was merged.",
+                            n = n
+                        )),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
 }
+
+impl<W: WorkWindow> WorkRunnerParts for W {}
 
 /// The task folder's path as a prompt names it: relative, with `/`.
 fn glint_tasks_path(folder: &Path) -> String {

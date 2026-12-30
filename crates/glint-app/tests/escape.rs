@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use glint_agent::mcp::oauth::MemoryStore;
+use glint_app::workspace::work_asks::*;
 use glint_app::workspace::{Overlay, Workspace};
 use glint_base::askpass::{Kind, Request};
 use glint_base::item::OpenMode;

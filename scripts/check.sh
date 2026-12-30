@@ -551,7 +551,7 @@ if ((run_ci)); then
   step ci:string-errors python3 infra/ci/test_string_errors.py
   # No new cycle between the modules inside a crate.
   step ci:module-cycles python3 infra/ci/test_module_cycles.py
-  # No crate over 60 thousand lines, and glint-app not over 120.
+  # No crate over 60 thousand lines.
   step ci:crate-sizes python3 infra/ci/test_crate_sizes.py
   step ci:clippy-policy python3 infra/ci/test_clippy_policy.py
   # The dependency policy: deny.toml on a scratch copy of the workspace (with the real cargo-deny,

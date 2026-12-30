@@ -3,7 +3,7 @@
 //! is [`glint_work_ui::rounds`]'s.
 //!
 //! - **Taking.** The queue takes a looped task as any other, and once the task has its worktree,
-//!   [`Workspace::loop_taken`] goes on instead of a chat: the worktree's setup, the check before
+//!   [`WorkLoopsParts::loop_taken`] goes on instead of a chat: the worktree's setup, the check before
 //!   the first round, then the round. The slot stays the task's until the loop ends or stops.
 //! - **A round** is a chat of its own in that worktree. When its turn has ended
 //!   ([`glint_agent_ui::agent::switch::LastTurn`]) the work must be committed, the check runs,
@@ -11,7 +11,7 @@
 //! - **One step at a time.** What a loop does now is its [`Phase`], and each step off the UI
 //!   thread is the one task of its [`Live`]: dropping that ends the step, and the check with
 //!   everything it started. Every pass of the runner looks at each loop once
-//!   ([`Workspace::loops_pass`]), so a stop, a moved task and a message of the person's are
+//!   ([`WorkLoopsParts::loops_pass`]), so a stop, a moved task and a message of the person's are
 //!   seen in one place.
 //! - **Whose loop.** A loop goes on by itself only in the run of Glint in which the person
 //!   started or continued it ([`own`]), with the check they saw then. After a restart it is
@@ -38,12 +38,11 @@ use glint_work_ui::rounds::{can_loop, decides, loop_of, why_text};
 use glint_work_ui::{LoopNote, LoopSetup, TaskEntry};
 use gpui_kit::{App, AppContext as _, Context, Entity, Task, WeakEntity, Window};
 
-use super::Workspace;
+use super::work_asks::*;
 use super::work_machines::ChatAt;
 use super::work_runner::{ChatStart, RunChat, role_agent};
 use crate::loops;
 use glint_base::notifications::Notification;
-use glint_tabs::items::tools::AgentItem;
 
 /// When a turn that failed is tried again.
 const TRIES: [Duration; 3] = [
@@ -111,7 +110,7 @@ struct Live {
 
 /// What a loop does now.
 #[derive(Clone, Debug, PartialEq)]
-enum Phase {
+pub(super) enum Phase {
     /// The worktree's setup, and what stands between two rounds.
     Preparing,
     /// The round's chat works, or waits for the person or a reset.
@@ -159,7 +158,7 @@ impl Rounds {
 }
 
 /// What the check is run with.
-struct CheckRun {
+pub(super) struct CheckRun {
     check: String,
     cwd: PathBuf,
     dir: PathBuf,
@@ -298,18 +297,19 @@ impl Setup {
 }
 
 /// What a round is opened with, read off the UI thread.
-struct Opening {
+pub(super) struct Opening {
     run: Loop,
     output: String,
     head: Option<String>,
 }
 
-impl Workspace {
+/// What Work's own files share of tasks that work in rounds until a check passes.
+pub(super) trait WorkLoopsParts: WorkWindow {
     // ----- what the person does -----
 
     /// The loop of task `number`, when it can be read and is not turned off.
-    pub(super) fn loop_on(&self, number: u32) -> Option<Loop> {
-        loop_of(self.work.snapshot.task(number)?)?
+    fn loop_on(&self, number: u32) -> Option<Loop> {
+        loop_of(self.work().snapshot.task(number)?)?
             .ok()
             .filter(Loop::is_on)
     }
@@ -318,12 +318,12 @@ impl Workspace {
     /// here. Its check stays the one they gave: another one in the file stops the loop, and is
     /// theirs only once they continue after the card has shown it, or when this run of Glint
     /// knows of none. An approval and Send Back make no loop theirs: they show no check.
-    pub(super) fn own_loop(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn own_loop(&mut self, number: u32, cx: &mut Context<Self>) {
         let Some(l) = self.loop_on(number) else {
             return;
         };
         if let Some(dir) = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .and_then(|t| t.folder.clone())
@@ -337,8 +337,8 @@ impl Workspace {
     }
 
     /// The person wants more of task `number`: what its last round has left does not hold it.
-    pub(super) fn let_go_of_ending(&mut self, number: u32, cx: &mut Context<Self>) {
-        if self.work.runner.loops.ending(number) {
+    fn let_go_of_ending(&mut self, number: u32, cx: &mut Context<Self>) {
+        if self.work().runner.loops.ending(number) {
             self.drop_loop(number, false, cx);
         }
     }
@@ -350,8 +350,8 @@ impl Workspace {
 
     /// Start Loop (Loop After Approval, Continue with another check): writes the loop, and
     /// the queue takes the task. `rounds` 0 is no limit.
-    pub fn start_loop(&mut self, number: u32, check: String, rounds: u32, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+    fn start_loop(&mut self, number: u32, check: String, rounds: u32, cx: &mut Context<Self>) {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         let Some(dir) = entry
@@ -363,8 +363,8 @@ impl Workspace {
         };
         let check = check.trim().to_owned();
         loops::own(&dir, &check, cx);
-        self.work.runner.fixes.ran_again(number);
-        self.work.runner.let_go_of_failure(number);
+        self.work_mut().runner.fixes.ran_again(number);
+        self.work_mut().runner.let_go_of_failure(number);
         self.drop_loop(number, false, cx);
         self.write_loop(
             number,
@@ -375,7 +375,7 @@ impl Workspace {
     }
 
     /// The panel's Rounds field: the most rounds of a loop that has some.
-    pub fn set_loop_rounds(&mut self, number: u32, rounds: u32, cx: &mut Context<Self>) {
+    fn set_loop_rounds(&mut self, number: u32, rounds: u32, cx: &mut Context<Self>) {
         self.write_loop(
             number,
             Vec::new(),
@@ -385,30 +385,30 @@ impl Workspace {
     }
 
     /// Turn Off: the loop ends, its rounds stay, and the task goes on as an ordinary one.
-    pub fn turn_loop_off(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn turn_loop_off(&mut self, number: u32, cx: &mut Context<Self>) {
         if self.loop_on(number).is_none() {
             self.notify_no_loop(cx);
             return;
         }
-        self.work.runner.loops.now.remove(&number);
+        self.work_mut().runner.loops.now.remove(&number);
         self.end_loop(number, usize::MAX, LoopNote::Stopped, cx);
         self.write_loop(number, Vec::new(), loop_file::turn_off, cx);
     }
 
     /// Stop Task on a loop: its check ends now, and nothing begins before the stop is read.
-    pub(super) fn stop_loop(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn stop_loop(&mut self, number: u32, cx: &mut Context<Self>) {
         self.end_loop(number, usize::MAX, LoopNote::Stopped, cx);
     }
 
     /// Stop Task while Check Now runs: ends that check. `true`: there was one, and the loop
     /// itself stood, so there is nothing else to stop.
-    pub(super) fn stop_check_now(&mut self, number: u32, cx: &mut Context<Self>) -> bool {
-        if self.work.runner.loops.now.remove(&number).is_none() {
+    fn stop_check_now(&mut self, number: u32, cx: &mut Context<Self>) -> bool {
+        if self.work_mut().runner.loops.now.remove(&number).is_none() {
             return false;
         }
         self.loops_changed(cx);
         !self
-            .work
+            .work()
             .snapshot
             .task(number)
             .is_some_and(|entry| self.loop_goes(entry, cx))
@@ -426,7 +426,7 @@ impl Workspace {
 
     /// Send Back by the person: what they wrote goes to the next round, not to a chat of a
     /// round that is over. `false`: the task has no loop.
-    pub(super) fn send_back_to_loop(
+    fn send_back_to_loop(
         &mut self,
         number: u32,
         words: &str,
@@ -452,7 +452,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(dir) = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .and_then(|t| t.folder.clone())
@@ -466,7 +466,7 @@ impl Workspace {
             }
             Ok::<_, glint_tasks::Error>(())
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         cx.spawn(async move |this, cx| {
             let written = written.await;
             this.update(cx, |this, cx| {
@@ -493,13 +493,13 @@ impl Workspace {
 
     /// Work: Run Loop Check Now. The palette shows no check, so one this run of Glint does not
     /// know of is shown first: the button is under it.
-    pub(super) fn check_loop_command(
-        &mut self,
-        number: u32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let known = match self.work.snapshot.task(number).map(|t| t.folder.as_deref()) {
+    fn check_loop_command(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let known = match self
+            .work()
+            .snapshot
+            .task(number)
+            .map(|t| t.folder.as_deref())
+        {
             Some(Some(dir)) => loops::owned(dir, cx).is_some(),
             _ => false,
         };
@@ -531,17 +531,17 @@ impl Workspace {
 
     /// Check Now: runs the check in the task's worktree while no round does. It starts
     /// nothing.
-    pub fn check_loop_now(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn check_loop_now(&mut self, number: u32, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
         let Some(l) = self.loop_on(number) else {
             self.notify_no_loop(cx);
             return;
         };
-        let runner = &self.work.runner.loops;
+        let runner = &self.work().runner.loops;
         if runner.goes(number) || runner.now.contains_key(&number) || !self.loops_trusted(cx) {
             return;
         }
-        let Some((dir, cwd)) = self.work.snapshot.task(number).and_then(|entry| {
+        let Some((dir, cwd)) = self.work().snapshot.task(number).and_then(|entry| {
             let worktree = entry.branch.as_ref()?.worktree.clone()?;
             Some((entry.folder.clone()?, worktree))
         }) else {
@@ -569,7 +569,7 @@ impl Workspace {
         let run = self.check_run(l.check.clone(), cwd, dir.clone(), cx);
         let work = loops::new_work(true, cx);
         let stopper = work.next();
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let end = loops::on_thread(move || run.run(&stopper))
                 .await
@@ -601,13 +601,13 @@ impl Workspace {
                     }
                     this.read_work(cx);
                     // Last: this task is in it.
-                    this.work.runner.loops.now.remove(&number);
+                    this.work_mut().runner.loops.now.remove(&number);
                     this.loops_changed(cx);
                 })
             })
             .ok();
         });
-        self.work.runner.loops.now.insert(
+        self.work_mut().runner.loops.now.insert(
             number,
             CheckingNow {
                 _work: work,
@@ -621,7 +621,7 @@ impl Workspace {
 
     /// Whether the loop of `entry` goes on by itself: it runs, its folder is trusted, and the
     /// person started or continued it in this run of Glint.
-    pub(super) fn loop_goes(&self, entry: &TaskEntry, cx: &App) -> bool {
+    fn loop_goes(&self, entry: &TaskEntry, cx: &App) -> bool {
         matches!(loop_of(entry), Some(Ok(l)) if l.is_running() && l.is_on())
             && entry
                 .folder
@@ -632,7 +632,7 @@ impl Workspace {
 
     /// Why the loop of `entry` waits for the person, when it stopped by itself or its record
     /// cannot be read.
-    pub(super) fn loop_stop_words(entry: &TaskEntry, locale: glint_l10n::Locale) -> Option<String> {
+    fn loop_stop_words(entry: &TaskEntry, locale: glint_l10n::Locale) -> Option<String> {
         if !decides(entry) || !entry.writable() {
             return None;
         }
@@ -654,8 +654,8 @@ impl Workspace {
     }
 
     /// What each task's loop does now, for the card and the panel.
-    pub(super) fn loop_notes(&self, tasks: &[TaskEntry], cx: &App) -> HashMap<u32, LoopNote> {
-        let loops = &self.work.runner.loops;
+    fn loop_notes(&self, tasks: &[TaskEntry], cx: &App) -> HashMap<u32, LoopNote> {
+        let loops = &self.work().runner.loops;
         let mut notes = HashMap::new();
         for entry in tasks {
             let number = entry.number();
@@ -691,7 +691,7 @@ impl Workspace {
     }
 
     /// What the panel has to know of loops here, for the task it shows.
-    pub(super) fn loop_setup(
+    fn loop_setup(
         &self,
         entry: Option<&TaskEntry>,
         settings: &GlintSettings,
@@ -715,8 +715,8 @@ impl Workspace {
 
     /// Looks at every loop of this runner once: lets go of the ones that ended, and moves the
     /// others on. Called at the start of each pass.
-    pub(super) fn loops_pass(&mut self, tasks: &[TaskEntry], cx: &mut Context<Self>) {
-        let numbers: Vec<u32> = self.work.runner.loops.live.keys().copied().collect();
+    fn loops_pass(&mut self, tasks: &[TaskEntry], cx: &mut Context<Self>) {
+        let numbers: Vec<u32> = self.work().runner.loops.live.keys().copied().collect();
         for number in numbers {
             let entry = tasks.iter().find(|t| t.number() == number);
             let l = entry
@@ -725,7 +725,7 @@ impl Workspace {
                 .and_then(Result::ok);
             let runs = entry.is_some_and(|entry| entry.task.file.fields.autostart)
                 && l.as_ref().is_some_and(Loop::is_running)
-                && !self.work.runner.failed.contains_key(&number);
+                && !self.work().runner.failed.contains_key(&number);
             if !runs {
                 let why = entry
                     .and_then(loop_of)
@@ -737,12 +737,12 @@ impl Workspace {
                 self.drop_loop(number, stop, cx);
                 continue;
             }
-            let Some(live) = self.work.runner.loops.live.get(&number) else {
+            let Some(live) = self.work().runner.loops.live.get(&number) else {
                 continue;
             };
             match live.phase {
                 // The write it waited for changed nothing: the loop is taken anew.
-                Phase::Ended(at, _) if self.work.reads >= at => {
+                Phase::Ended(at, _) if self.work().reads >= at => {
                     self.drop_loop(number, false, cx);
                 }
                 Phase::Round => self.watch_round(number, cx),
@@ -751,7 +751,7 @@ impl Workspace {
                 {
                     // The person wrote in the chat: that is part of the round.
                     self.write_wait(number, cx);
-                    if let Some(live) = self.work.runner.loops.live.get_mut(&number) {
+                    if let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) {
                         live.step = None;
                         live.work.next();
                     }
@@ -766,7 +766,7 @@ impl Workspace {
 
     /// The task has its worktree and its slot: the loop goes on there. `new`: the worktree's
     /// setup has not run.
-    pub(super) fn loop_taken(
+    fn loop_taken(
         &mut self,
         number: u32,
         cwd: PathBuf,
@@ -774,7 +774,7 @@ impl Workspace {
         new: bool,
         cx: &mut Context<Self>,
     ) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         let Some(dir) = entry.folder.clone().filter(|_| self.loop_goes(entry, cx)) else {
@@ -783,15 +783,15 @@ impl Workspace {
         let Some(check) = loops::owned(&dir, cx) else {
             return;
         };
-        let runner = &mut self.work.runner.loops;
+        let runner = &mut self.work_mut().runner.loops;
         runner.now.remove(&number);
         runner.ids += 1;
         let id = runner.ids;
         if !std::mem::replace(&mut runner.watched, true) {
-            cx.on_release(|_, cx| cx.defer(crate::awake::sync)).detach();
+            cx.on_release(|_, cx| cx.defer(Self::sync_awake)).detach();
         }
         let work = loops::new_work(true, cx);
-        self.work.runner.loops.live.insert(
+        self.work_mut().runner.loops.live.insert(
             number,
             Live {
                 id,
@@ -860,8 +860,8 @@ impl Workspace {
         work: impl FnOnce(Stopper) -> T + Send + 'static,
         then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
     ) {
-        let work_id = self.work.id;
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let work_id = self.work().id;
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         let id = live.id;
@@ -882,7 +882,7 @@ impl Workspace {
     }
 
     fn loop_is(&self, number: u32, id: u64) -> bool {
-        self.work
+        self.work()
             .runner
             .loops
             .live
@@ -891,7 +891,7 @@ impl Workspace {
     }
 
     fn set_phase(&mut self, number: u32, phase: Phase, cx: &mut Context<Self>) {
-        if let Some(live) = self.work.runner.loops.live.get_mut(&number) {
+        if let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) {
             // A round's own chat says whether it works, or waits for the person.
             live.work
                 .busy
@@ -904,13 +904,13 @@ impl Workspace {
     /// A loop does something else now: the card says so, and the computer may sleep or not.
     fn loops_changed(&mut self, cx: &mut Context<Self>) {
         self.run_queue(cx);
-        crate::awake::sync(cx);
+        Self::sync_awake(cx);
     }
 
     /// Lets go of the loop of `number`, with its check. `stop`: its chat stops working too.
     fn drop_loop(&mut self, number: u32, stop: bool, cx: &mut Context<Self>) {
         self.write_wait(number, cx);
-        let Some(live) = self.work.runner.loops.live.remove(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.remove(&number) else {
             return;
         };
         if let Some(view) = live.chat.as_ref().and_then(WeakEntity::upgrade) {
@@ -932,7 +932,7 @@ impl Workspace {
     /// The loop of `number` does nothing any more, which read `at` of the tasks will show.
     fn end_loop(&mut self, number: u32, at: usize, note: LoopNote, cx: &mut Context<Self>) {
         self.write_wait(number, cx);
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         live.step = None;
@@ -945,9 +945,9 @@ impl Workspace {
 
     /// The file says that the loop does not go on: it is read, and until then nothing begins.
     fn loop_ended(&mut self, number: u32, cx: &mut Context<Self>) {
-        let read = self.work.reads + 1 + usize::from(self.work.reading.is_some());
+        let read = self.work().reads + 1 + usize::from(self.work().reading.is_some());
         let note = match self
-            .work
+            .work()
             .runner
             .loops
             .live
@@ -980,7 +980,7 @@ impl Workspace {
     /// Runs the check: after a round, with what it `left`, or before one. What follows is
     /// written with how it ended, then done.
     fn check_loop(&mut self, number: u32, left: Option<Left>, cx: &mut Context<Self>) {
-        let Some(live) = self.work.runner.loops.live.get(&number) else {
+        let Some(live) = self.work().runner.loops.live.get(&number) else {
             return;
         };
         let (dir, check, cwd) = (live.dir.clone(), live.check.clone(), live.cwd.clone());
@@ -1039,7 +1039,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let folder = self
-            .work
+            .work()
             .runner
             .loops
             .live
@@ -1066,7 +1066,7 @@ impl Workspace {
             self.drop_loop(number, false, cx);
             return;
         }
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         live.chat = None;
@@ -1096,13 +1096,13 @@ impl Workspace {
     }
 
     fn open_round_in_window(&mut self, number: u32, opening: Opening, cx: &mut Context<Self>) {
-        let Some(handle) = self.work.window else {
+        let Some(handle) = self.work().window else {
             return;
         };
-        let Some(id) = self.work.runner.loops.live.get(&number).map(|l| l.id) else {
+        let Some(id) = self.work().runner.loops.live.get(&number).map(|l| l.id) else {
             return;
         };
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         // The window is entered from outside of this update.
         cx.spawn(async move |this, cx| {
             cx.update_window(handle, |_, window, cx| {
@@ -1127,12 +1127,12 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let settings = self.work_settings(cx);
         let prompt = self.round_prompt(&entry, &opening, &settings.glint);
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         live.head = opening.head;
@@ -1153,7 +1153,7 @@ impl Workspace {
             return;
         };
         let agent = view.read(cx).session().agent();
-        self.work.runner.loops.last.insert(
+        self.work_mut().runner.loops.last.insert(
             number,
             LastRound {
                 view: view.downgrade(),
@@ -1165,7 +1165,7 @@ impl Workspace {
             },
         );
         loops::begins(view.entity_id(), cx);
-        self.work
+        self.work_mut()
             .runner
             .chats
             .insert(number, RunChat::new(view, true, document));
@@ -1218,14 +1218,14 @@ impl Workspace {
 
     /// The chat the runner started for the round records it and goes (`began`), or the loop
     /// does not go on. `false`: the agent is not to be started.
-    pub(super) fn round_began(
+    fn round_began(
         &mut self,
         number: u32,
         view: &Entity<AgentView>,
         began: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        let live = self.work.runner.loops.live.get_mut(&number);
+        let live = self.work_mut().runner.loops.live.get_mut(&number);
         match live {
             Some(live) if began && live.phase == Phase::Preparing => {
                 live.chat = Some(view.downgrade());
@@ -1234,8 +1234,8 @@ impl Workspace {
             _ => {
                 // Its empty chat is nobody's.
                 self.let_go_of_round(view, cx);
-                self.work.runner.loops.last.remove(&number);
-                self.work.runner.end_chat_of(number, cx);
+                self.work_mut().runner.loops.last.remove(&number);
+                self.work_mut().runner.end_chat_of(number, cx);
                 self.close_chat_tab(view, cx);
                 self.loop_ended(number, cx);
                 false
@@ -1244,8 +1244,8 @@ impl Workspace {
     }
 
     /// The round's agent was given its first message.
-    pub(super) fn round_goes(&mut self, number: u32, cx: &mut Context<Self>) {
-        if self.work.runner.loops.goes(number) {
+    fn round_goes(&mut self, number: u32, cx: &mut Context<Self>) {
+        if self.work().runner.loops.goes(number) {
             self.set_phase(number, Phase::Round, cx);
         }
     }
@@ -1253,8 +1253,8 @@ impl Workspace {
     /// The tab of the round before closes, unless it is in front or holds something of the
     /// person's. Its chat stays among the task's.
     fn close_last_round(&mut self, number: u32, _: &mut Window, cx: &mut Context<Self>) {
-        self.work.runner.end_chat_of(number, cx);
-        let Some(last) = self.work.runner.loops.last.remove(&number) else {
+        self.work_mut().runner.end_chat_of(number, cx);
+        let Some(last) = self.work_mut().runner.loops.last.remove(&number) else {
             return;
         };
         let Some(view) = last.view.upgrade() else {
@@ -1278,36 +1278,11 @@ impl Workspace {
         }
     }
 
-    /// Closes the tab of `view`, unless it is in front of its pane.
-    fn close_chat_tab(&mut self, view: &Entity<AgentView>, cx: &mut Context<Self>) {
-        let Some(item) = self
-            .items_of::<AgentItem>(cx)
-            .into_iter()
-            .find(|item| item.read(cx).tool() == view)
-        else {
-            return;
-        };
-        let id = item.entity_id();
-        for (_, pane) in self.all_panes() {
-            let there = pane.read(cx);
-            if there.index_of(id).is_none() {
-                continue;
-            }
-            let in_front = there.active_item().is_some_and(|item| item.item_id() == id);
-            if !in_front {
-                pane.update(cx, |pane, cx| pane.take_item(id, cx));
-                self.schedule_save(cx);
-                cx.notify();
-            }
-            break;
-        }
-    }
-
     // ----- a round -----
 
     /// Whether the round's chat works, or will go on by itself.
     fn round_works(&self, number: u32, cx: &App) -> bool {
-        self.work
+        self.work()
             .runner
             .loops
             .live
@@ -1318,7 +1293,7 @@ impl Workspace {
 
     /// Looks whether the round's turn has ended, and how.
     fn watch_round(&mut self, number: u32, cx: &mut Context<Self>) {
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         let Some(view) = live.chat.as_ref().and_then(WeakEntity::upgrade) else {
@@ -1371,7 +1346,7 @@ impl Workspace {
     /// The round's wait, for a reset or for another try, ends before its time: what of it has
     /// passed was no work either.
     fn write_wait(&mut self, number: u32, cx: &mut Context<Self>) {
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         let since = live.limit.take().map(|(_, since)| since);
@@ -1391,8 +1366,8 @@ impl Workspace {
 
     /// The turn failed: it goes on after a minute, then five, then fifteen.
     fn try_round_again(&mut self, number: u32, words: String, cx: &mut Context<Self>) {
-        let work_id = self.work.id;
-        let Some(live) = self.work.runner.loops.live.get_mut(&number) else {
+        let work_id = self.work().id;
+        let Some(live) = self.work_mut().runner.loops.live.get_mut(&number) else {
             return;
         };
         let Some(wait) = TRIES.get(live.failures).copied() else {
@@ -1410,12 +1385,12 @@ impl Workspace {
                     if !this.loop_is(number, id) {
                         return;
                     }
-                    if let Some(live) = this.work.runner.loops.live.get_mut(&number) {
+                    if let Some(live) = this.work_mut().runner.loops.live.get_mut(&number) {
                         live.retry = None;
                     }
                     Self::write_waited(dir, wait, cx);
                     let view = this
-                        .work
+                        .work()
                         .runner
                         .loops
                         .live
@@ -1434,7 +1409,7 @@ impl Workspace {
 
     /// Stops the loop for a reason of its own, which the record keeps.
     fn stop_loop_for(&mut self, number: u32, why: Why, cx: &mut Context<Self>) {
-        let Some(live) = self.work.runner.loops.live.get(&number) else {
+        let Some(live) = self.work().runner.loops.live.get(&number) else {
             return;
         };
         let dir = live.dir.clone();
@@ -1453,7 +1428,7 @@ impl Workspace {
     /// The round's turn has ended: what it left is committed first, by its own chat, asked
     /// once; then the check runs.
     fn look_at_round(&mut self, number: u32, cx: &mut Context<Self>) {
-        let Some(live) = self.work.runner.loops.live.get(&number) else {
+        let Some(live) = self.work().runner.loops.live.get(&number) else {
             return;
         };
         let (dir, cwd, head) = (live.dir.clone(), live.cwd.clone(), live.head.clone());
@@ -1472,14 +1447,14 @@ impl Workspace {
                     this.loop_ended(number, cx);
                     return;
                 };
-                let Some(live) = this.work.runner.loops.live.get_mut(&number) else {
+                let Some(live) = this.work_mut().runner.loops.live.get_mut(&number) else {
                     return;
                 };
                 let view = live.chat.as_ref().and_then(WeakEntity::upgrade);
                 match view.filter(|_| left.dirty && !live.asked) {
                     Some(view) => {
                         live.asked = true;
-                        if let Some(last) = this.work.runner.loops.last.get_mut(&number) {
+                        if let Some(last) = this.work_mut().runner.loops.last.get_mut(&number) {
                             last.sent.push(COMMIT_ASK.to_owned());
                         }
                         view.update(cx, |view, cx| view.send_text(COMMIT_ASK, cx));
@@ -1498,7 +1473,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self
-            .work
+            .work()
             .runner
             .loops
             .live
@@ -1508,18 +1483,14 @@ impl Workspace {
             return;
         };
         let read = cx.background_spawn(async move { read_loop(&dir) });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         cx.spawn(async move |this, cx| {
             let Some(l) = read.await else {
                 return;
             };
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.notify_task_news(
-                        number,
-                        crate::os_notifications::TaskNews::LoopPassed(l.used()),
-                        cx,
-                    );
+                    this.notify_task_news(number, TaskNews::LoopPassed(l.used()), cx);
                 })
             })
             .ok();
@@ -1528,7 +1499,7 @@ impl Workspace {
     }
 
     /// The line the reviewer gets on a task that was worked on in a loop.
-    pub(super) fn loop_review_line(entry: &TaskEntry) -> Option<String> {
+    fn loop_review_line(entry: &TaskEntry) -> Option<String> {
         let l = loop_of(entry)?.ok()?;
         (l.is_on() && !l.log.is_empty()).then(|| {
             format!(
@@ -1540,17 +1511,12 @@ impl Workspace {
 
     /// `glint.work.startLoop`: opens the panel at the Check field, or continues a loop that
     /// stands.
-    pub(super) fn start_loop_command(
-        &mut self,
-        number: u32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_loop_command(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
-        let stands = self.work.snapshot.task(number).is_some_and(|entry| {
+        let stands = self.work().snapshot.task(number).is_some_and(|entry| {
             entry.stage() == Stage::InProgress
                 && entry.writable()
-                && !self.work.runner.loops.goes(number)
+                && !self.work().runner.loops.goes(number)
                 && !self.loop_goes(entry, cx)
         });
         if stands && self.loop_on(number).is_some() {
@@ -1559,7 +1525,7 @@ impl Workspace {
         }
         let opened = self.open_loop_part(window, cx);
         let past = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .is_some_and(|entry| matches!(entry.stage(), Stage::Review | Stage::Done));
@@ -1582,3 +1548,5 @@ impl Workspace {
         }
     }
 }
+
+impl<W: WorkWindow> WorkLoopsParts for W {}

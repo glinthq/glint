@@ -20,6 +20,9 @@ use gpui_kit::{
 
 use super::markdown_preview::Placement;
 use super::split::{Axis, Direction, Member};
+use super::work_asks::{
+    WorkPickers as _, WorkRunner as _, WorkSending as _, WorkTasks as _, WorkYouTrack as _,
+};
 use crate::layout::{self, GAP, SPLIT_MIN};
 
 use super::integration::EditCommand;

@@ -27,6 +27,7 @@ use gpui_kit::{
 };
 
 use crate::attention::News;
+use crate::task_news::TaskNews;
 use glint_base::windows::{ProjectWindow, on_screen};
 
 /// The identity notifications are posted under (Windows' AppUserModelID; the name Linux
@@ -209,23 +210,6 @@ fn notify(chat: &Entity<AgentView>, news: News, cx: &mut App) {
 /// The notification's tag: the chat it is about.
 fn tag_of(chat: &Entity<AgentView>) -> SharedString {
     format!("glint-chat-{}", chat.entity_id().as_u64()).into()
-}
-
-/// What a task waits for, as its notification says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TaskNews {
-    /// Its plan waits for approval.
-    PlanReady,
-    /// Its work waits for review.
-    Review,
-    /// Taking it failed: why.
-    Failed(String),
-    /// A template's gate failed and paused its schedule: why.
-    ScheduleFailed(String),
-    /// Its loop stopped by itself: why.
-    LoopStopped(String),
-    /// Its loop's check passed, after this many rounds; the reviewer looks next.
-    LoopPassed(u32),
 }
 
 /// The window that runs a notification's task, and the task.
