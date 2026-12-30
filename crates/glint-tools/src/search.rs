@@ -890,79 +890,57 @@ impl SearchTool {
                 )),
             );
         let can_replace = !self.results.is_empty() && !self.running;
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap(px(6.))
-            .px(px(10.))
-            .pt(px(2.))
-            .pb(px(6.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(
-                        glint_ui::IconButton::new(
-                            "search-toggle-replace",
-                            if self.show_replace {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            },
-                        )
-                        .size(glint_ui::IconButtonSize::Small)
-                        .tooltip("Toggle Replace")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.show_replace = !this.show_replace;
-                            cx.notify();
-                        })),
+        let top = glint_ui::ToolHeader::top("search-header")
+            .search(&self.query_input)
+            .action(toggles);
+        // Replace and the file filters, under the line. Nothing open takes no room.
+        let more = (self.show_replace || self.show_filters).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(6.))
+                .px(px(10.))
+                .pt(px(8.))
+                .when(self.show_replace, |this| {
+                    this.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(div().flex_1().min_w_0().child(
+                                Input::new(&self.replace_input).prefix(icon(
+                                    IconName::Replace,
+                                    px(14.),
+                                    t.text.faint,
+                                )),
+                            ))
+                            .child(
+                                row_action(
+                                    "search-replace-all",
+                                    IconName::ReplaceAll,
+                                    "Replace All",
+                                    cx.listener(|this, _, _, cx| this.request_replace_all(cx)),
+                                )
+                                .disabled(!can_replace),
+                            ),
                     )
-                    .child(
-                        div().flex_1().min_w_0().child(
-                            Input::new(&self.query_input)
-                                .prefix(icon(IconName::Search, px(14.), t.text.faint))
-                                .suffix(toggles),
-                        ),
-                    ),
-            )
-            .when(self.show_replace, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .pl(px(24.))
-                        .child(div().flex_1().min_w_0().child(
-                            Input::new(&self.replace_input).prefix(icon(
-                                IconName::Replace,
-                                px(14.),
-                                t.text.faint,
-                            )),
-                        ))
-                        .child(
-                            row_action(
-                                "search-replace-all",
-                                IconName::ReplaceAll,
-                                "Replace All",
-                                cx.listener(|this, _, _, cx| this.request_replace_all(cx)),
-                            )
-                            .disabled(!can_replace),
-                        ),
-                )
-            })
-            .when(self.show_filters, |this| {
-                this.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .pl(px(24.))
-                        .child(Input::new(&self.include_input))
-                        .child(Input::new(&self.exclude_input)),
-                )
-            })
+                })
+                .when(self.show_filters, |this| {
+                    this.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(Input::new(&self.include_input))
+                            .child(Input::new(&self.exclude_input)),
+                    )
+                })
+        });
+        div()
+            .flex_none()
+            .child(top)
+            .children(more)
             .into_any_element()
     }
 
@@ -990,6 +968,18 @@ impl SearchTool {
             })
             .child(
                 row_action(
+                    "search-toggle-replace",
+                    IconName::Replace,
+                    "Toggle Replace",
+                    cx.listener(|this, _, _, cx| {
+                        this.show_replace = !this.show_replace;
+                        cx.notify();
+                    }),
+                )
+                .toggled(self.show_replace),
+            )
+            .child(
+                row_action(
                     "search-filters",
                     IconName::Ellipsis,
                     "Toggle Search Details",
@@ -1006,16 +996,6 @@ impl SearchTool {
                     IconName::ChevronsDownUp,
                     "Collapse All",
                     cx.listener(|this, _, _, cx| this.set_all_collapsed(true, cx)),
-                ))
-                .child(row_action(
-                    "search-clear",
-                    IconName::X,
-                    "Clear Search Results",
-                    cx.listener(|this, _, window, cx| {
-                        this.query_input
-                            .update(cx, |state, cx| state.set_value("", window, cx));
-                        this.search_now(cx);
-                    }),
                 ))
             })
             .into_any_element()

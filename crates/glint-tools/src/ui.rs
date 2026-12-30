@@ -109,7 +109,7 @@ impl SectionHeader {
         self
     }
 
-    /// How many rows the section has, after the label.
+    /// How many rows the section has, at the right end.
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
         self
@@ -181,6 +181,9 @@ pub fn section_heading(
         })
 }
 
+/// What a heading's name keeps beside its actions: two characters, as they are cut.
+const NAME_LEFT: gpui_kit::Pixels = px(16.);
+
 const SECTION_GROUP: &str = "glint-tools-section";
 
 impl RenderOnce for SectionHeader {
@@ -199,67 +202,40 @@ impl RenderOnce for SectionHeader {
             .font_weight(FontWeight::MEDIUM)
             .text_color(t.text.faint)
             .whitespace_nowrap()
-            // Actions always in sight keep their room and the label gives way
-            // to them, with "…". Actions shown under the pointer take only
-            // what the label and count leave: never a character of the label
-            // (a shrink of a fraction of a pixel would cut it).
-            // The label, then its count. The count is whole or not drawn: when
-            // it does not fit beside the label it wraps onto a second line,
-            // which the row's height hides.
+            // The label, the actions, and the count at the right end, under the counts of the
+            // other sections. The name gives way to what is always in sight; actions shown under
+            // the pointer take only what the name and the count leave: never a character of the
+            // name (a shrink of a fraction of a pixel would cut it).
             .child({
                 let label = self.label.clone();
-                let counted = self.label.clone();
                 div()
+                    .id("section-label")
+                    .debug_selector(move || format!("section-label-{label}"))
                     .flex()
-                    .flex_wrap()
                     .items_center()
-                    .gap_x(px(6.))
                     .h(GROUP_ROW)
-                    .overflow_hidden()
-                    .min_w_0()
                     .map(|title| {
                         if in_sight {
-                            title.flex_1()
+                            title.flex_1().min_w(NAME_LEFT)
                         } else {
-                            title.flex_initial()
+                            title.flex_initial().min_w_0()
                         }
                     })
-                    .child(
-                        // The name gives way last: its count first, then it.
-                        div()
-                            .id("section-label")
-                            .debug_selector(move || format!("section-label-{label}"))
-                            .flex()
-                            .items_center()
-                            .h(GROUP_ROW)
-                            .flex_none()
-                            .max_w_full()
-                            .child(div().min_w_0().truncate().child(self.label.clone()))
-                            .when_some(self.label_tooltip.clone(), |label, tooltip| {
-                                label.tip(move |_, _| glint_ui::tooltip(tooltip.clone()))
-                            }),
-                    )
-                    .when_some(self.count, |this, count| {
-                        this.child(
-                            div()
-                                .debug_selector(move || format!("section-count-{counted}"))
-                                .flex()
-                                .items_center()
-                                .h(GROUP_ROW)
-                                .flex_none()
-                                .text_color(t.text.muted)
-                                .child(count.to_string()),
-                        )
+                    .child(div().min_w_0().truncate().child(self.label.clone()))
+                    .when_some(self.label_tooltip.clone(), |label, tooltip| {
+                        label.tip(move |_, _| glint_ui::tooltip(tooltip.clone()))
                     })
             })
-            .when(!self.actions.is_empty(), |this| {
-                let label = self.label.clone();
-                this.child(
+            .map(|this| {
+                let has_actions = !self.actions.is_empty();
+                let actions = has_actions.then(|| {
+                    let label = self.label.clone();
                     div()
                         .debug_selector(move || format!("section-actions-{label}"))
                         .flex()
                         .items_center()
                         .justify_end()
+                        .h(GROUP_ROW)
                         .gap(px(2.))
                         .map(|actions| {
                             if in_sight {
@@ -273,8 +249,37 @@ impl RenderOnce for SectionHeader {
                                     .group_hover(SECTION_GROUP, |s| s.visible())
                             }
                         })
-                        .children(self.actions),
-                )
+                        .children(self.actions)
+                });
+                let count = self.count.map(|count| {
+                    let label = self.label.clone();
+                    div()
+                        .debug_selector(move || format!("section-count-{label}"))
+                        .flex()
+                        .items_center()
+                        .h(GROUP_ROW)
+                        .flex_none()
+                        .text_color(t.text.muted)
+                        .child(count.to_string())
+                });
+                if has_actions && in_sight {
+                    // The count is whole or not drawn: when the name would be left without room it
+                    // wraps onto a second line, which the row's height hides.
+                    this.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap_x(px(6.))
+                            .h(GROUP_ROW)
+                            .min_w_0()
+                            .overflow_hidden()
+                            .children(actions)
+                            .children(count),
+                    )
+                } else {
+                    this.children(actions).children(count)
+                }
             })
     }
 }

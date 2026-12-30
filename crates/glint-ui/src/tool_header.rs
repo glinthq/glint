@@ -7,8 +7,12 @@
 //! Left to right: what the tool shows (an icon, a title, a branch, two sides),
 //! then words and text buttons (a status, Sync), then the icon actions.
 //!
+//! The first row of a tool in a panel is [`ToolHeader::top`]: over a line from side to side, with
+//! no title, as the tab over it says the name. Where the tool has a search, the field stands on
+//! that line ([`ToolHeader::search`]), with no box of its own.
+//!
 //! ```ignore
-//! ToolHeader::new("git-header")
+//! ToolHeader::top("git-header")
 //!     .child(icon(IconName::GitBranch, px(14.), t.text.muted))
 //!     .title("main")
 //!     .trailing(Button::new("git-sync").xsmall().outline().label("Sync"))
@@ -17,20 +21,27 @@
 //! ```
 
 use glint_kit::input::Input;
+use glint_kit::input_group::InputGroupInput;
 use glint_kit::tokens::{rem, rounded_md};
+use glint_l10n::tr;
 use gpui_kit::base::input::InputState;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Div, ElementId, Entity, Focusable as _, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
+use crate::assets::IconName;
+use crate::icon::icon;
+use crate::icon_button::{IconButton, IconButtonSize};
 use crate::style::sizes;
 
 /// One of the left part's items.
 enum Leading {
     Element(AnyElement),
     Title(SharedString),
+    Search(Entity<InputState>),
 }
 
 /// A tool's header row: what it shows, words, then its icon actions.
@@ -44,9 +55,20 @@ pub struct ToolHeader {
     trailing: SmallVec<[AnyElement; 2]>,
     actions: SmallVec<[AnyElement; 6]>,
     divider: bool,
+    top: bool,
 }
 
 impl ToolHeader {
+    /// The first row of a tool in a panel: a little higher than a header inside a page, over a line
+    /// from side to side.
+    pub fn top(id: impl Into<ElementId>) -> Self {
+        Self {
+            divider: true,
+            top: true,
+            ..Self::new(id)
+        }
+    }
+
     /// An empty header.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -55,6 +77,7 @@ impl ToolHeader {
             trailing: SmallVec::new(),
             actions: SmallVec::new(),
             divider: false,
+            top: false,
         }
     }
 
@@ -69,6 +92,13 @@ impl ToolHeader {
     /// when the row is narrow.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.leading.push(Leading::Title(title.into()));
+        self
+    }
+
+    /// The tool's search: a loupe and the field with no box, on the row's own line, in the room the
+    /// buttons leave. With text in it, a × empties it.
+    pub fn search(mut self, state: &Entity<InputState>) -> Self {
+        self.leading.push(Leading::Search(state.clone()));
         self
     }
 
@@ -92,8 +122,8 @@ impl ToolHeader {
     }
 }
 
-/// A tool's filter row (Structure's, Problems'): a field and its icon actions,
-/// under the tabs, the same everywhere.
+/// A page's row of fields that narrow what is under it (the task board's), with its icon
+/// actions. A tool in a panel has its search in [`ToolHeader::top`].
 pub fn filter_row() -> Div {
     div()
         .flex()
@@ -125,6 +155,37 @@ pub fn action_group() -> Div {
         .gap(sizes::ACTION_GAP)
 }
 
+/// What a search on a line shows: the loupe, the text, and a × that empties it.
+fn search_line(state: Entity<InputState>, cx: &App) -> AnyElement {
+    let t = glint_theme::theme(cx);
+    let typed = !state.read(cx).value().is_empty();
+    let field = InputGroupInput::new(&state)
+        .px_0()
+        .text_size(t.font.ui_size)
+        .text_color(t.text.primary);
+    let clear = typed.then(|| {
+        IconButton::new("tool-search-clear", IconName::X)
+            .size(IconButtonSize::Small)
+            .icon_selector("tool-search-clear")
+            .tooltip(tr!(crate::locale(cx), "Clear Search"))
+            .on_click(move |_, window, cx| {
+                state.update(cx, |state, cx| state.clean(window, cx));
+                window.focus(&state.focus_handle(cx), cx);
+            })
+    });
+    div()
+        .debug_selector(|| "tool-search".into())
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(icon(IconName::Search, px(14.), t.text.faint))
+        .child(div().flex_1().min_w_0().child(field))
+        .children(clear)
+        .into_any_element()
+}
+
 impl RenderOnce for ToolHeader {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = glint_theme::theme(cx);
@@ -137,15 +198,25 @@ impl RenderOnce for ToolHeader {
                 .font_weight(FontWeight::MEDIUM)
                 .child(title)
                 .into_any_element(),
+            Leading::Search(state) => search_line(state, cx),
         });
+        let (height, left) = if self.top {
+            (
+                t.metrics.island_header_height + sizes::TOOL_TOP_EXTRA,
+                sizes::TOOL_TOP_PADDING_LEFT,
+            )
+        } else {
+            (t.metrics.island_header_height, sizes::HEADER_PADDING_LEFT)
+        };
         div()
             .id(self.id)
             .flex()
             .flex_none()
             .items_center()
             .gap(sizes::HEADER_GAP)
-            .h(t.metrics.island_header_height)
-            .pl(sizes::HEADER_PADDING_LEFT)
+            .when(self.top, |row| row.debug_selector(|| "tool-top".into()))
+            .h(height)
+            .pl(left)
             .pr(sizes::HEADER_PADDING_RIGHT)
             .when(self.divider, |row| {
                 row.border_b_1().border_color(t.border.divider)

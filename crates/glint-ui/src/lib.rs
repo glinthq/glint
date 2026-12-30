@@ -9,6 +9,7 @@
 //! | [`Island`], [`IslandTab`] | Rounded panels with a tab-pill header, "+", focused state |
 //! | [`IconButton`], [`IconMenuButton`], [`IconButtonSize`], [`PanelSide`] | icon buttons in named sizes only (Toolbar, Small, TitleBar, Large) with toggled / accent / indicator states; one that opens a menu or a popover; panel toggles |
 //! | [`ToolHeader`], [`action_group`], [`filter_row`], [`row_field`] | a tool's header row (one height, padding, title type and icon gap in every tool), a group of icon actions, a filter row, the field a row is renamed in |
+//! | [`ToolRow`] | a row of a tool's list: one line or two, its mark in one place, its words on one vertical |
 //! | [`TitleBar`], [`WorkspaceTitle`] | 38px title bar with traffic-light space and slots |
 //! | [`FitRow`], [`RowAction`], [`fit`] | a summary and its buttons on one line that narrows by one rule: shorter text, icons, then a "…" menu |
 //! | [`InfoBar`], [`InfoItem`], [`Breadcrumbs`] | 28px bottom bar with the way to the file on the left |
@@ -101,6 +102,7 @@ pub mod style;
 pub mod testing;
 mod title_bar;
 mod tool_header;
+mod tool_row;
 mod tooltip;
 mod tree_row;
 
@@ -146,6 +148,7 @@ pub use title_bar::{
     LinuxControls, TitleBar, TrafficLights, WindowChrome, WindowControl, WorkspaceTitle,
 };
 pub use tool_header::{ToolHeader, action_group, filter_row, row_field};
+pub use tool_row::ToolRow;
 pub use tooltip::{Says, TOOLTIP_MAX_WIDTH, tooltip, tooltip_element};
 pub use tree_row::{GitStatus, TreeRow};
 

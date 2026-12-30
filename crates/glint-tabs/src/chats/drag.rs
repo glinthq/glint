@@ -14,9 +14,10 @@ use std::collections::HashMap;
 use glint_agent::Agent;
 use glint_agent::history::SessionSummary;
 use glint_agent_ui::agent::chats_list::{self, Item, Row, Section};
-use glint_agent_ui::agent::pins;
+use glint_agent_ui::agent::pins::{self, Part};
 use glint_l10n::{en, tr, translate};
 use glint_tools::ui::SectionHeader;
+use glint_ui::ToolRow;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, InteractiveElement, IntoElement,
     ParentElement, Pixels, Point, Render, SharedString, Stateful, StatefulInteractiveElement,
@@ -283,12 +284,12 @@ impl ChatsList {
     }
 
     /// `part` of the list takes a chat dragged over it to `slot`.
-    fn takes_to(
+    fn takes_to<E: InteractiveElement>(
         &self,
-        part: Stateful<Div>,
+        part: E,
         slot: impl Fn(Point<Pixels>, gpui_kit::Bounds<Pixels>) -> Slot + 'static,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> E {
         part.on_drag_move(
             cx.listener(move |this, event: &DragMoveEvent<DraggedChat>, _, cx| {
                 let at = event.event.position;
@@ -322,11 +323,11 @@ impl ChatsList {
     /// part at `place`, else among the others.
     pub(super) fn drags(
         &self,
-        drawn: Stateful<Div>,
+        drawn: ToolRow,
         row: &Row,
         place: Option<RowPlace>,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> ToolRow {
         let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
         let searching = !self.query.read(cx).value().trim().is_empty();
@@ -383,31 +384,42 @@ impl ChatsList {
 
     // ----- the headings -----
 
-    /// Pinned, which folds its rows; `folded`: how many it hides; `top`: where a chat let go
-    /// on it goes.
+    /// The heading of `section`: its name, how many rows it has, and a chevron that folds it.
+    fn heading(
+        &self,
+        id: &'static str,
+        section: &Section,
+        cx: &mut Context<Self>,
+    ) -> SectionHeader {
+        let locale = glint_ui::locale(cx);
+        let heading = section.heading.unwrap_or_default();
+        let part = match heading {
+            chats_list::PINNED_HEADING => Part::Pinned,
+            chats_list::FOUND_HEADING => Part::Found,
+            _ => Part::Recents,
+        };
+        let folded = section.folded.is_some();
+        SectionHeader::new(id, translate(locale, heading).to_string())
+            .count(section.count())
+            .collapsed(folded)
+            .on_toggle(cx.listener(move |this, _, _, cx| {
+                this.cursor = None;
+                pins::set_folded(part, !folded, cx);
+            }))
+    }
+
+    /// Pinned; `top`: where a chat let go on it goes.
     pub(super) fn render_pinned_heading(
         &self,
-        folded: Option<usize>,
+        section: &Section,
         top: Option<Slot>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let locale = glint_ui::locale(cx);
-        let label = translate(locale, chats_list::PINNED_HEADING).to_string();
-        let header = SectionHeader::new("agents-pinned", label)
-            .collapsed(folded.is_some())
-            .on_toggle(cx.listener(move |this, _, _, cx| {
-                this.cursor = None;
-                pins::set_folded(folded.is_none(), cx);
-            }));
-        let header = match folded {
-            Some(rows) => header.count(rows),
-            None => header,
-        };
         let part = div()
             .id("agents-pinned-part")
             .debug_selector(|| "agents-list-pinned".into())
             .flex_none()
-            .child(header);
+            .child(self.heading("agents-pinned", section, cx));
         let top = top.unwrap_or(Slot::End);
         self.takes_to(part, move |_, _| top.clone(), cx)
             .into_any_element()
@@ -417,21 +429,32 @@ impl ChatsList {
     /// unpinned.
     pub(super) fn render_recents_heading(
         &self,
+        section: &Section,
         unpins: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
-        let locale = glint_ui::locale(cx);
-        let label = translate(locale, chats_list::RECENTS_HEADING).to_string();
         let part = div()
             .id("agents-recents-part")
             .debug_selector(|| "agents-list-recents".into())
             .flex_none()
-            .mt(px(6.))
             .rounded(t.radius.sm)
             .when(unpins, |part| part.bg(t.surface.selected))
-            .child(SectionHeader::new("agents-recents", label));
+            .child(self.heading("agents-recents", section, cx));
         self.takes_to(part, |_, _| Slot::Unpinned, cx)
+            .into_any_element()
+    }
+
+    /// Found in conversations, over the chats found by what they say.
+    pub(super) fn render_found_heading(
+        &self,
+        section: &Section,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .debug_selector(|| "agents-list-found".into())
+            .flex_none()
+            .child(self.heading("agents-found", section, cx))
             .into_any_element()
     }
 

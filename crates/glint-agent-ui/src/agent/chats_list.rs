@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Global, Subscription, WeakEntity};
 
 use super::chat_search::Found;
-use super::pins::Pins;
+use super::pins::{Part, Pins};
 use super::{Activity, AgentView};
 
 /// Every live chat of the app, each with what the list shows of it.
@@ -724,10 +724,26 @@ pub struct Section {
     /// The heading ([`PINNED_HEADING`], [`RECENTS_HEADING`], [`FOUND_HEADING`]); none for a
     /// list with nothing pinned, and for the main chat above the pinned ones.
     pub heading: Option<&'static str>,
-    /// The Pinned part is folded: how many rows it hides.
+    /// It is folded: how many rows it hides.
     pub folded: Option<usize>,
-    /// Its rows, in order.
+    /// Its rows, in order; none while it is folded.
     pub rows: Vec<Row>,
+}
+
+impl Section {
+    /// How many rows it has, folded or not.
+    pub fn count(&self) -> usize {
+        self.folded.unwrap_or(self.rows.len())
+    }
+
+    /// Itself with its rows hidden, when it `folds`.
+    pub fn folded_if(mut self, folds: bool) -> Self {
+        if folds && self.folded.is_none() {
+            self.folded = Some(self.rows.len());
+            self.rows.clear();
+        }
+        self
+    }
 }
 
 /// Moves each run after the first of its group to just under the first, in the order of the runs,
@@ -847,26 +863,26 @@ pub fn order(live: Vec<Row>, past: Vec<Row>, query: &str, pins: &Pins) -> Vec<Se
             row.run = row.run.take().filter(|(_, index)| *index == 0);
         }
         // The part the block being read goes to: its first row says.
-        enum Part {
+        enum Block {
             Main,
             Pinned,
             Rest,
         }
-        let mut part = Part::Rest;
+        let mut part = Block::Rest;
         for row in in_place(rows) {
             if !row.under_first {
                 part = match pin(&row) {
-                    _ if row.pinned => Part::Main,
+                    _ if row.pinned => Block::Main,
                     Some(at) => {
                         pinned.push((at, Vec::new()));
-                        Part::Pinned
+                        Block::Pinned
                     }
-                    None => Part::Rest,
+                    None => Block::Rest,
                 };
             }
             match (&part, pinned.last_mut()) {
-                (Part::Pinned, Some((_, block))) => block.push(row),
-                (Part::Main, _) => main.push(row),
+                (Block::Pinned, Some((_, block))) => block.push(row),
+                (Block::Main, _) => main.push(row),
                 _ => rest.push(row),
             }
         }
@@ -886,18 +902,14 @@ pub fn order(live: Vec<Row>, past: Vec<Row>, query: &str, pins: &Pins) -> Vec<Se
         pinned.sort_by_key(|(at, _)| *at);
         let rows: Vec<Row> = pinned.into_iter().flat_map(|(_, block)| block).collect();
         sections.push(section(None, main));
-        sections.push(if pins.folded() {
-            Section {
-                heading: Some(PINNED_HEADING),
-                folded: Some(rows.len()),
-                rows: Vec::new(),
-            }
-        } else {
-            section(Some(PINNED_HEADING), rows)
-        });
-        sections.push(section(Some(RECENTS_HEADING), rest));
+        for (heading, rows, part) in [
+            (PINNED_HEADING, rows, Part::Pinned),
+            (RECENTS_HEADING, rest, Part::Recents),
+        ] {
+            sections.push(section(Some(heading), rows).folded_if(pins.folded(part)));
+        }
     }
-    sections.retain(|section| !section.rows.is_empty() || section.folded.is_some());
+    sections.retain(|section| section.count() > 0);
     sections
 }
 
@@ -1107,7 +1119,7 @@ mod tests {
             ]
         );
         assert_eq!(listed(&shown(&pins, "child")), [": child, grandchild"]);
-        pins.fold();
+        pins.fold(Part::Pinned);
         let folded = shown(&pins, "");
         assert_eq!(
             listed(&folded),

@@ -41,25 +41,7 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
             vec![
                 files(open_files),
                 step(|ws, window, cx| {
-                    let colors = [
-                        ("editor.background", "#181818"),
-                        ("editor.foreground", "#e4e4e4"),
-                        ("sideBar.background", "#1f1f1f"),
-                        ("editorWidget.background", "#303030"),
-                        ("quickInput.background", "#303030"),
-                        ("input.background", "#404040"),
-                        ("list.activeSelectionBackground", "#505050"),
-                    ];
-                    let imported = glint_theme::vscode::VsCodeTheme::from_text(
-                        "Lighter popups",
-                        Some(false),
-                        colors,
-                        [],
-                        [],
-                    );
-                    let mut theme = glint_theme::vscode::theme(&imported);
-                    theme.motion.animations = false;
-                    glint_theme::set_theme(theme, cx);
+                    imported_theme(cx);
                     ws.toggle_popup(PopupMode::All, "", window, cx)
                 }),
             ],
@@ -339,4 +321,22 @@ fn demo_snippets(cx: &mut App) {
         );
     }
     glint_editor::set_snippets(snippets, cx);
+}
+
+/// A VS Code theme whose popups are lighter than its editor, in place of Glint's own.
+pub(super) fn imported_theme(cx: &mut gpui_kit::App) {
+    let colors = [
+        ("editor.background", "#181818"),
+        ("editor.foreground", "#e4e4e4"),
+        ("sideBar.background", "#1f1f1f"),
+        ("editorWidget.background", "#303030"),
+        ("quickInput.background", "#303030"),
+        ("input.background", "#404040"),
+        ("list.activeSelectionBackground", "#505050"),
+    ];
+    let imported =
+        glint_theme::vscode::VsCodeTheme::from_text("Lighter popups", Some(false), colors, [], []);
+    let mut theme = glint_theme::vscode::theme(&imported);
+    theme.motion.animations = false;
+    glint_theme::set_theme(theme, cx);
 }
