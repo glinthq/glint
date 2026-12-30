@@ -55,7 +55,7 @@ export function Shell(props: {
         labels={{ nav: s.nav_label, features: s.nav_features, extensions, notes: s.nav_notes, install: s.nav_install, language: s.lang_label }} />
       {children}
       <Footer lang={lang} install={s.nav_install} changelog={s.nav_changelog} numbers={s.nav_numbers} guides={guides.length ? guides : undefined}
-        fine={`${s.footer_trademarks} ${s.footer_font} ${s.copyright}`} />
+        fine={`${s.footer_license} ${s.footer_trademarks} ${s.footer_font} ${s.copyright}`} />
     </div>
   );
 }

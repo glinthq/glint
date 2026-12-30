@@ -13,7 +13,7 @@ import unittest
 import urllib.parse
 from statistics import median
 
-from harness import CATALOG, CATALOG_LANGS, CATALOG_PAGES, GUIDE_PAGES, HANG_GUARD, LANGS, PAGES, SITE, UA, Page, SiteTest, prefix, strings
+from harness import CATALOG, CATALOG_LANGS, CATALOG_PAGES, GUIDE_PAGES, HANG_GUARD, LANGS, PAGES, REPOSITORY, SITE, UA, Page, SiteTest, prefix, strings
 
 # One page of each kind.
 KINDS = [*PAGES, "/compare/cursor/", CATALOG, "/extensions/figma/", "/ru/extensions/ruff/"]
@@ -58,7 +58,7 @@ class Look(SiteTest):
         opened = "seen('.nav details[open]').map(el => el.className)"
         with self.chrome() as browser:
             # The narrowest and the widest screen that have the menu of sections.
-            for path, width, scripts in (("/ru/", 320, False), ("/ar/", 740, True)):
+            for path, width, scripts in (("/ru/", 320, False), ("/ar/", 880, True)):
                 with self.subTest(path=path):
                     tab = self.open(browser, path + "#install-linux", scripts, width=width, height=600)
                     self.assertTrue(tab.eval("one('.sections summary svg').getBoundingClientRect().width > 0"))
@@ -68,7 +68,7 @@ class Look(SiteTest):
                     self.assertTrue(tab.eval("document.activeElement.matches('.sections a:first-child')"))
                     self.assertEqual(tab.eval("seen('.sections a').map(a => a.getAttribute('href'))"),
                                      ["#features", *([path + "extensions/"] if path in ("/", "/ru/") else []),
-                                  path + "changelog/", path + "install/"])
+                                  path + "changelog/", path + "install/", REPOSITORY])
                     self.assertTrue(tab.eval(on_screen + "('.sections a')"))
                     tab.click(".lang summary")
                     self.assertEqual(tab.eval(opened), ["lang"], "one list at a time")
@@ -260,9 +260,10 @@ class Look(SiteTest):
         """No row of an example is cut, no page scrolls sideways, and the completion list stays under its line."""
         rows, board = ".row, .status, .w-title", ".tabs, .card, .chipt, .perm, .role"
         with self.chrome() as browser:
+            # 881 is the narrowest screen whose menu shows its links, and the Russian menu is the widest.
             for width, path, parts in ((320, "/ru/", f"{rows}, {board}"), (360, "/ru/", rows),
                                        (390, "/ru/", f"{rows}, {board}"), (561, "/ru/", rows), (640, "/ru/", rows),
-                                       (820, "/ru/", f"{rows}, {board}"), (1440, "/", board)):
+                                       (820, "/ru/", f"{rows}, {board}"), (881, "/ru/", rows), (1440, "/", board)):
                 with self.subTest(width=width):
                     tab = self.open(browser, path, width=width, user_agent=UA["windows"])
                     for task in TASKS:
@@ -274,15 +275,17 @@ class Look(SiteTest):
                             .map(el => el.innerText)"""), [], f"{task}: a pill over the edge of its card")
                     self.assertEqual(tab.eval("""seen('.lk *').filter(el =>
                         el.getBoundingClientRect().right > innerWidth).map(el => el.className)"""), [])
-                    gap, menu, languages, choices, numbers = tab.eval("""(() => {
+                    gap, menu, languages, choices, numbers, sections = tab.eval("""(() => {
                         const box = selector => one(selector).getBoundingClientRect();
                         return [box('.language .alt-completion').top - box('.language .caret').bottom,
                             box('.navpill').width, box('.lang').height, box('.seg:has(#pop-search)').right,
-                            seen('.git .added .ln').map(el => el.offsetHeight)];
+                            seen('.git .added .ln').map(el => el.offsetHeight),
+                            seen('.navpill .l').map(el => el.offsetHeight)];
                     })()""")
                     self.assertGreaterEqual(gap, 0)
                     self.assertLessEqual(max(menu, choices), width)
-                    self.assertLess(max(languages, *numbers), 30, "one line each")
+                    self.assertEqual(bool(sections), width > 880, "the menu shows its links")
+                    self.assertLess(max(languages, *numbers, *sections), 30, "one line each")
             for width in (320, 1920):
                 for path in [*PAGES[1:], *GUIDE_PAGES, *CATALOG_PAGES, *(LONG if width == 320 else [])]:
                     tab = self.open(browser, path, width=width)

@@ -9,6 +9,8 @@ export type System = "mac" | "windows" | "linux" | "other";
 export type Where = "landing" | "install" | "other";
 
 export const DL = "https://dl.tryglint.dev";
+/** Glint's code: the menu, the footer, the copies for agents and the structured data link it. */
+export const REPOSITORY = "https://github.com/glinthq/glint";
 
 /**
  * The system named by `Sec-CH-UA-Platform` when the request has it (Chrome and Edge send it

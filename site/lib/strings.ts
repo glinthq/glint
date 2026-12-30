@@ -102,15 +102,16 @@ function fill(name: Placeholder, ctx: Context): { text: string; known: boolean }
   return { text: neutral, known: false };
 }
 
+/** The nodes as React's, for `createElement` to take one by one: so they need no keys. */
 function toReact(nodes: Node[], ctx: Context): ReactNode[] {
-  const parts = nodes.map((node, i) => {
+  const parts = nodes.map((node) => {
     switch (node.kind) {
       case "text":
         return keysFor(node.text, ctx.system);
       case "placeholder":
         return fill(node.name, ctx).text;
       case "link":
-        return createElement("a", { key: i, href: node.href }, ...toReact(node.children, ctx));
+        return createElement("a", { href: node.href }, ...toReact(node.children, ctx));
       case "tag": {
         // A file name the release did not give: the neutral words, not set as code.
         const only = node.children.length === 1 ? node.children[0] : null;
@@ -118,7 +119,7 @@ function toReact(nodes: Node[], ctx: Context): ReactNode[] {
           return fill(only.name, ctx).text;
         }
         // Keys and code read left to right, inside Arabic too: ⌘L, ~/.local/bin.
-        const props = node.tag === "b" ? { key: i } : { key: i, dir: "ltr" };
+        const props = node.tag === "b" ? null : { dir: "ltr" };
         return createElement(node.tag, props, ...toReact(node.children, ctx));
       }
     }

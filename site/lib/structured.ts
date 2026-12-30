@@ -1,7 +1,7 @@
 // What a home page tells a search engine about Glint, as schema.org data.
 import { ORIGIN, SITE_NAME, strings } from "./content.ts";
 import { LANG_INFO } from "./langs.ts";
-import { pagePath, type Lang } from "./os.ts";
+import { pagePath, REPOSITORY, type Lang } from "./os.ts";
 import { versionOf, type Release } from "./release.ts";
 
 const CONTEXT = { "@context": "https://schema.org" };
@@ -14,8 +14,7 @@ const WEBSITE = {
   url: `${ORIGIN}/`,
 };
 
-/** The JSON for the page's `application/ld+json` script. It names no price and no licence:
- * neither has been announced. */
+/** The JSON for the page's `application/ld+json` script. */
 export function structuredData(lang: Lang, release: Release | null): string {
   const s = strings(lang);
   const version = versionOf(release);
@@ -30,6 +29,11 @@ export function structuredData(lang: Lang, release: Release | null): string {
     ...(version ? { softwareVersion: version } : {}),
     releaseNotes: ORIGIN + pagePath(lang, "/changelog/"),
     installUrl: ORIGIN + pagePath(lang, "/install/"),
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
+    // How schema.org says that something is free.
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    // Other products are called Glint as well. The repository says which one this is.
+    sameAs: [REPOSITORY],
   };
   // Google takes one name for the whole domain, from the domain's own home page alone.
   const data = lang === "en" ? { ...CONTEXT, "@graph": [WEBSITE, software] } : { ...CONTEXT, ...software };
