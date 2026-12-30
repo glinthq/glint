@@ -87,11 +87,14 @@ class Workflows(unittest.TestCase):
             "pull_request": {"types": ["opened", "edited", "reopened", "synchronize"]}})
         for run, checks in [(PUSH, "commitlint.sh --landed"), (PR, "commitlint.sh --title"),
                             (FORK_PR, "commitlint.sh --title")]:
-            self.assertEqual(workflows.jobs_that_run(commits, run), {"commitlint"})
+            self.assertEqual(workflows.jobs_that_run(commits, run), {"commitlint", "personal"})
             ran = steps_that_run(commits["jobs"]["commitlint"], run)
             order = [index(ran, step) for step in ("npm test --prefix infra/ci/commitlint", checks)]
             self.assertEqual(order, sorted(order))
         workflows.check_the_commit_messages(self, commits)
+
+    def test_every_pull_request_is_searched_for_what_names_a_person(self):
+        workflows.check_that_nobody_is_named(self, self.workflows["commits.yml"])
 
     def test_a_fork_deploys_nothing(self):
         """A fork that turns Actions on has runs of its own on its own main, and none of the secrets."""

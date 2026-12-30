@@ -77,7 +77,8 @@ it applies to people and coding agents alike. In short:
 - Commits, comments and documents are in English. Comments say why, in full sentences. Docs are
   plain English.
 - Test data, scenes and screenshots hold made-up names: no real person, account, home folder or
-  other project of yours.
+  other project of yours. Anyone can read what you push, and it stays readable. A check looks for
+  addresses at mail services, home folders and files that hold accounts, in the pull request's text too.
 - Keep a pull request to one change. Say which criteria it covers, and how you checked it.
 - Do not run a blanket `cargo update`: dependency versions are pinned on purpose. `vendor/`
   holds patched GPUI (see `vendor/README.md`).

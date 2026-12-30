@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -176,6 +177,21 @@ def check_the_commit_messages(test, workflow):
         machine.bin.rename(machine.folder / "scripts")
         test.assertEqual(machine.run(step, **{name: given[1], "GITHUB_SHA": "after"}).returncode, 0)
         test.assertEqual(machine.lines("given"), given)
+
+
+def check_that_nobody_is_named(test, workflow):
+    """commits.yml: the title and the text of a pull request reach the search for what gives a person away,
+    beside the files, and the log, which is public too, does not repeat what was found."""
+    [step] = [step for step in workflow["jobs"]["personal"]["steps"] if "run" in step]
+    (name, source), = step["env"].items()
+    for text, passes in [("fix: a path in /home/me", True), ("/Users/" "adalovelace/glint", False)]:
+        for run in ({**PR, "github.event.pull_request.title": text, "github.event.pull_request.body": ""},
+                    {**PR, "github.event.pull_request.title": "fix: x", "github.event.pull_request.body": text}):
+            machine = Machine(test)
+            machine.program("python3", f'exec "{sys.executable}" "$@"')
+            ran = machine.run(step, cwd=ROOT, **{name: value(source, run)})
+            test.assertEqual(ran.returncode == 0, passes, ran.stderr)
+            test.assertNotIn(text, ran.stdout + ran.stderr)
 
 
 def check_the_start_of_a_release(test, prepare):
