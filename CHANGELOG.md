@@ -3,6 +3,19 @@
 What changed in each version of Glint, newest first. Glint shows this file in its Release
 Notes tab; how a section is written is in docs/RELEASING.md.
 
+## 0.11.2 — 2026-12-30
+
+- **Panels:** Work, Chats, Extensions, Structure, Search, Problems, Git and GitHub Actions share one
+  look. Each begins with one row, the search or the branch with its buttons after it, and every
+  group folds by a click, counts its rows and stays as you left it.
+- **Panels:** Rows in Work, Chats and Extensions are one or two lines high, with their words on one
+  vertical. An extension's author and version are in its tooltip and on its page.
+- **Work:** The search is always there, and a task opens by a click on its mark.
+- **Chats:** The panel has a New Chat button at the top.
+- **Linters:** Findings of Biome 2.4 and newer are shown. Glint used to show none of them.
+- **Extensions:** `@registry` now searches a full copy of the open MCP Registry, about 110,000
+  servers.
+
 ## 0.11.1 — 2026-12-30
 
 - **Chats:** The list no longer jumps while agents work. The main chat comes first, then Pinned,
