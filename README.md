@@ -194,7 +194,7 @@ maker, as it does in the terminal. What Glint itself asks the network for:
 
 | What | When | Where |
 | --- | --- | --- |
-| A new version | once an hour while Glint runs; `update.mode` says otherwise (`start`, `manual`, `none`) | `dl.tryglint.dev`, [the worker in this repository](infra/update-worker/README.md). It counts the version and the country of a check, and the versions and the system of an update, without the address they came from |
+| A new version | once an hour while Glint runs; `update.mode` says otherwise (`start`, `manual`, `none`) | `dl.tryglint.dev`, [the worker in this repository](infra/update-worker/README.md), or the same file on `github.com` while GitHub refuses that worker. It counts the version and the country of a check, and the versions and the system of an update, without the address they came from |
 | Extensions and connectors | when the Extensions view opens; once a day while an extension from the store is installed (`extensions.autoCheckUpdates`) | `extensions.tryglint.dev`; `open-vsx.org` for the themes and snippets of VS Code extensions |
 | An extension's programs: a language server, a formatter | when you install it, or the first time its server starts | `registry.npmjs.org` or a release on `github.com`: the version and the checksum the extension names |
 | The list of ACP agents | when you add one or start one of them | `cdn.agentclientprotocol.com` (`glint.agent.registry`) |

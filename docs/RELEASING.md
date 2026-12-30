@@ -19,6 +19,8 @@ web server work the same — nothing runs on the server):
 | `Glint-<version>-windows-x86_64.tar.gz` | the same on Windows (the `Glint` folder) |
 | `Glint-<version>.dmg` | what a person downloads the first time on a Mac |
 | `Glint-<version>-windows-x86_64-setup.exe` | what a person downloads the first time on Windows |
+| `Glint-<version>-<system>-symbols.tar.gz` | what a crash report or a profile of that version is read with |
+| `SHA256SUMS`, `CHANGELOG.md` | what the website says about the release: the files' checksums, and its release notes |
 
 ```json
 {
@@ -96,19 +98,18 @@ Anywhere that serves static files over https. Two setups are wired up:
   `dl.tryglint.dev` can change at any time without breaking a build.
 - **GitHub Releases** directly (below).
 
-The worker keeps its `GITHUB_TOKEN` although the repository is public: GitHub's API would
-answer without it, but only 60 times an hour per address, against 5,000 with it. A move of
-the feed to GitHub Releases is a separate decision: a build that reads the new URL has to be
-out, and installed, before the old one may go.
+The worker needs no token: it reads a release's files at their public addresses, and never asks
+GitHub's API, which answers only 60 times an hour per address without one. A move of the feed to
+GitHub Releases is a separate decision: a build that reads the new URL has to be out, and
+installed, before the old one may go.
 
 The first download is on the website, tryglint.dev. Its server reads the release from the
 same worker while it runs: `/release.json` names each system's file, its size and its
-SHA-256 (GitHub's digest of the upload), and `/changelog.md` is `CHANGELOG.md` at the
-release's tag, which the site shows as its release notes. The site's button labels itself
+SHA-256 (from the release's `SHA256SUMS`), and `/changelog.md` is the release's
+`CHANGELOG.md`, which the site shows as its release notes. The site's button labels itself
 for the visitor's system and points at `https://dl.tryglint.dev/download/<system>`
-(`mac`, `windows`), which the worker answers from the newest published release that has
-that system's file. Linux is installed with `install.sh` from the site, which fetches
-`/download/linux`.
+(`mac`, `windows`), which the worker answers from the newest published release. Linux is
+installed with `install.sh` from the site, which fetches `/download/linux`.
 
 ### GitHub Releases
 
@@ -162,10 +163,11 @@ tag (docs/OPEN-SOURCE.md, "Who may release and merge").
    - macOS, universal and signed ad hoc, with its disk image.
 
    Then a short job builds `glint-release` from the tag, signs the archives with the release key,
-   writes the feed, checks it against the files (`glint-release verify`) and leaves everything in a
-   **draft** release `v<version>`. A tag that is not the workspace's version stops it at once. A
-   build that fails before the draft exists is fixed in a new commit, and the unpublished tag moves
-   to it (`git tag -f -a v0.2.0 -m "Glint 0.2.0"`, then `git push --force origin refs/tags/v0.2.0`).
+   writes the feed, checks it against the files (`glint-release verify`), adds `SHA256SUMS` and
+   `CHANGELOG.md`, and leaves everything in a **draft** release `v<version>`. A tag that is not the
+   workspace's version stops it at once. A build that fails before the draft exists is fixed in a new
+   commit, and the unpublished tag moves to it (`git tag -f -a v0.2.0 -m "Glint 0.2.0"`, then
+   `git push --force origin refs/tags/v0.2.0`).
    The forced push starts the workflow as a push of a new tag does, so look first with
    `gh run list --repo glinthq/glint --workflow release.yml`, and start it with
    `gh workflow run release.yml --repo glinthq/glint --ref v0.2.0` only when no run began: a second
@@ -264,11 +266,13 @@ On a Mac:
    platforms into `dist/latest.json` and checks the result (`glint-release verify`).
 3. Publish. On GitHub (`glinthq/glint`, behind `dl.tryglint.dev`), as a draft first, so the feed becomes *Latest* only with its files
    beside it (the script prints these commands with the names filled in; the tag's
-   commit must be pushed):
+   commit must be pushed). The website reads the checksums and the release notes from the release:
 
    ```bash
+   (cd dist && shasum -a 256 Glint-0.2.0-macos-aarch64.tar.gz Glint-0.2.0-macos-aarch64.dmg) > dist/SHA256SUMS
    gh release create v0.2.0 --repo glinthq/glint --draft --title "Glint 0.2.0" --notes "" \
-       dist/Glint-0.2.0-macos-aarch64.tar.gz dist/Glint-0.2.0-macos-aarch64.dmg dist/latest.json
+       dist/Glint-0.2.0-macos-aarch64.tar.gz dist/Glint-0.2.0-macos-aarch64.dmg dist/latest.json \
+       dist/SHA256SUMS CHANGELOG.md
    gh release edit v0.2.0 --repo glinthq/glint --draft=false --latest
    ```
 

@@ -7,6 +7,7 @@ release is signed only as a whole, scripts can be run, and the files of an open 
 The signing step runs with a debug glint-release, built here when it is missing.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -153,7 +154,8 @@ class SignRelease(unittest.TestCase):
         run, dist = self.sign()
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         files = {name for names in RELEASE_FILES.values() for name in names}
-        self.assertEqual({path.name for path in dist.iterdir()}, files | {"latest.json"})
+        self.assertEqual({path.name for path in dist.iterdir()},
+                         files | {"latest.json", "SHA256SUMS", "CHANGELOG.md"})
         feed = json.loads((dist / "latest.json").read_text())
         self.assertEqual(feed["version"], VERSION)
         self.assertEqual({platform: entry["url"] for platform, entry in feed["platforms"].items()}, {
@@ -164,6 +166,11 @@ class SignRelease(unittest.TestCase):
         })
         public = self.release("public-key", self.key).strip()
         self.release("verify", "--public-key", public, "--manifest", dist / "latest.json", "--dir", dist)
+        # What dl.tryglint.dev tells tryglint.dev about the release: sums of its files alone, and its notes.
+        sums = [line.split("  ") for line in (dist / "SHA256SUMS").read_text().splitlines()]
+        self.assertEqual({name: sha256 for sha256, name in sums},
+                         {name: hashlib.sha256((dist / name).read_bytes()).hexdigest() for name in files})
+        self.assertEqual((dist / "CHANGELOG.md").read_bytes(), (ROOT / "CHANGELOG.md").read_bytes())
 
     def test_what_stops_the_signing(self):
         archive = Path("release-linux", RELEASE_FILES["release-linux"][0])

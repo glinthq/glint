@@ -20,6 +20,5 @@ PATH_SHA256 = "9c12f04cb74f90fc23cff1a8b870a349bf261c1c6b041de0ce6c4d647a907775"
 STATS_SITE_ID = "86033d85-7bde-4fbf-8524-e21af5f3cf49"
 STATS_APP_ID = "a88c3c19-3e35-4bbf-85dd-a35744ba79a7"
 
-# GITHUB_TOKEN is a secret: npx wrangler secret put GITHUB_TOKEN
 # STATS_KEY is a secret, the one tryglint.dev's server has: npx wrangler secret put STATS_KEY
 # Without it nothing is counted.

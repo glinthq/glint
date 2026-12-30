@@ -11,6 +11,8 @@
 # missing. Each archive is signed for its platforms, one at a time, into <dist>/latest.json, and the
 # feed is then checked against the files.
 #
+# Two files for the website come last: SHA256SUMS of those eight, and this checkout's CHANGELOG.md.
+#
 # infra/ci/test_repository.py runs it with a debug glint-release and a test key.
 set -Eeuo pipefail
 
@@ -62,3 +64,8 @@ for entry in "${SIGNED[@]}"; do
     --archive "$dist/$archive" --manifest "$dist/latest.json"
 done
 "$tool" verify --public-key "$public" --manifest "$dist/latest.json" --dir "$dist"
+
+# infra/update-worker reads nothing but a release's files, and the feed has no sum of what a person
+# downloads the first time. shasum is on a Mac and on GitHub's Ubuntu alike.
+(cd "$dist" && shasum -a 256 Glint-*) >"$dist/SHA256SUMS"
+cp "$(dirname "${BASH_SOURCE[0]}")/../../CHANGELOG.md" "$dist/CHANGELOG.md"
