@@ -5,3 +5,7 @@
 # What the fuzz targets are fed is bytes: a line ending changed in one is another input.
 fuzz/seeds/** -text
 fuzz/regressions/** -text
+
+# Glint reads comments in these. GitHub takes .json for JSON that has none, and shows them in red.
+glint-extension.json linguist-language=JSON-with-Comments
+.glint/settings.json linguist-language=JSON-with-Comments

@@ -1,0 +1,2 @@
+# Glint reads comments in a manifest. GitHub takes .json for JSON that has none, and shows them in red.
+glint-extension.json linguist-language=JSON-with-Comments
