@@ -3495,8 +3495,19 @@ impl ExtensionsPicker {
         let buttons = self.row_buttons(ix, look, cx);
         // A state with no room between the name and the button leads the second line, where it is
         // whole and the description is cut: so does a sentence that says why it cannot run.
+        // A button with words takes that room from a short state too.
+        let worded = self.actions_at(ix).iter().any(|action| {
+            matches!(
+                action.kind,
+                ActionKind::Install
+                    | ActionKind::Update
+                    | ActionKind::Stop
+                    | ActionKind::InstallGuide
+            )
+        });
         let room = match (look.narrow, look.tight) {
             (true, _) => 0,
+            (false, true) if worded => 0,
             (false, true) => 14,
             (false, false) => 28,
         };
@@ -3528,13 +3539,14 @@ impl ExtensionsPicker {
                 .debug_selector(move || format!("extensions-row-{ix}-asks-more"))
                 .text_color(t.status.warning)
                 .child(tr!(locale, "asks for more"));
-            leading.push(asks);
+            leading.push(asks.flex_none());
         }
         let beside = if leads {
             if asks_for_more {
-                leading.push(div().child("·"));
+                leading.push(div().flex_none().child("·"));
             }
-            leading.extend(state);
+            // The last of them gives way, with an "…", when the line is short for them all.
+            leading.extend(state.map(|state| state.flex_shrink(1.).min_w_0()));
             None
         } else {
             state
@@ -3559,7 +3571,7 @@ impl ExtensionsPicker {
             .children(
                 leading
                     .into_iter()
-                    .map(|state| state.flex_none().max_w_full().truncate()),
+                    .map(|state| state.max_w_full().truncate()),
             )
             .child(tipped(
                 div()

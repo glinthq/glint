@@ -5905,7 +5905,7 @@ mod extensions_view {
                 assert!(name.size.width >= px(60.), "{width}: {name:?}");
                 let state = bounds(format!("extensions-row-{ix}-state"), cx);
                 assert!(state.size.width >= px(50.), "{width}: {state:?}");
-                assert!(state.left() + px(50.) <= right, "{width}: {state:?}");
+                assert!(state.right() <= right, "{width}: {state:?}");
             }
             let asks = bounds(format!("extensions-row-{off}-asks-more"), cx);
             assert!(asks.right() <= right, "{width}: {asks:?}");
