@@ -1739,6 +1739,7 @@ impl GitTool {
             .flex_none()
             .gap(px(8.))
             .px(px(12.))
+            .pt(px(10.))
             .pb(px(6.))
             .child(self.render_message_field(cx))
             .child(
