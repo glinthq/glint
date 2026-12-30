@@ -11,11 +11,11 @@ use glint_work_ui::list::chats_of;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::Workspace;
-use super::work_asks::WorkTasks as _;
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
 use glint_tabs::items::tools::AgentItem;
 use glint_tabs::main_chat;
+use glint_work::host::work_asks::WorkTasks as _;
 
 /// The main chat's commands: ⇧⌘P lists them only in a window with a folder, while projects
 /// have main chats.

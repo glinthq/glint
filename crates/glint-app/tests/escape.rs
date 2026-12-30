@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use glint_agent::mcp::oauth::MemoryStore;
-use glint_app::workspace::work_asks::*;
 use glint_app::workspace::{Overlay, Workspace};
 use glint_base::askpass::{Kind, Request};
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
+use glint_work::host::work_asks::*;
 use gpui_kit::{
     App, Context, Entity, Focusable as _, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext,
     Window, point, px,
@@ -50,7 +50,7 @@ fn esc_closes_every_layer_over_the_editor(cx: &mut TestAppContext) {
     let (workspace, cx) = setup(&project, cx);
     let youtrack = r#"{ "glint.youtrack.url": "http://127.0.0.1:9" }"#;
     common::settings(youtrack, cx);
-    cx.update(|_, cx| glint_app::youtrack::use_store(Arc::new(MemoryStore::default()), cx));
+    cx.update(|_, cx| glint_work::youtrack::use_store(Arc::new(MemoryStore::default()), cx));
     let file = common::active_editor(&workspace, cx).entity_id();
     let corner = point(px(20.), px(20.));
 

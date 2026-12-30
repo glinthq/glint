@@ -1,6 +1,6 @@
 //! What the whole app knows of the tasks that work in rounds, whichever window runs them: whose
 //! loops they are, which chats are their rounds, and what they have going outside the UI thread.
-//! The rounds themselves are the workspace's (`workspace/work_loop.rs`).
+//! The rounds themselves are in `host/work_loop.rs`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -83,7 +83,7 @@ pub(crate) fn new_work(busy: bool, cx: &mut App) -> Rc<Work> {
 
 /// Whether a loop does something no chat shows: a check, a setup, the step between two rounds. The
 /// computer stays awake for it.
-pub(crate) fn busy(cx: &App) -> bool {
+pub fn busy(cx: &App) -> bool {
     cx.try_global::<Loops>().is_some_and(|loops| {
         loops
             .work
@@ -95,7 +95,7 @@ pub(crate) fn busy(cx: &App) -> bool {
 
 /// Whether the end of a turn of `chat` is no news: it is a round of a loop, which says itself
 /// when it is done.
-pub(crate) fn quiet(chat: EntityId, cx: &mut App) -> bool {
+pub fn quiet(chat: EntityId, cx: &mut App) -> bool {
     if !cx.has_global::<Loops>() {
         return false;
     }

@@ -20,10 +20,10 @@ use glint_agent::children::letters;
 use glint_agent::{Agent, Decision, EntryKind};
 use glint_agent_ui::agent::{AgentView, chats_list};
 use glint_app::workspace::Workspace;
-use glint_app::workspace::work_asks::*;
 use glint_platform::num::saturate;
 use glint_platform::process::Spawn as _;
 use glint_tasks::Stage;
+use glint_work::host::work_asks::*;
 use gpui_kit::{AnyWindowHandle, AsyncApp, Entity};
 
 /// How long one message may take, the chat it starts included.

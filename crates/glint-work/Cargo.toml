@@ -1,0 +1,49 @@
+[package]
+name = "glint-work"
+description = "Work in a window of Glint: agents that take tasks, gates, loops, schedules, other machines, YouTrack."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# GPUI's test platform, for tests, examples and glint-shot only: the shipped app builds without it.
+test-support = ["gpui-kit/test-support", "glint-agent-ui/test-support", "glint-base/test-support", "glint-editor/test-support", "glint-git-ui/test-support", "glint-kit/test-support", "glint-pickers/test-support", "glint-project-host/test-support", "glint-tabs/test-support", "glint-theme/test-support", "glint-tools/test-support", "glint-ui/test-support", "glint-work-ui/test-support"]
+
+[dependencies]
+gpui-kit.workspace = true
+glint-agent.workspace = true
+glint-agent-ui.workspace = true
+glint-base.workspace = true
+glint-editor.workspace = true
+glint-git-ui.workspace = true
+glint-github.workspace = true
+glint-kit.workspace = true
+glint-l10n.workspace = true
+glint-link.workspace = true
+glint-lint.workspace = true
+glint-pickers.workspace = true
+glint-platform.workspace = true
+glint-project.workspace = true
+glint-project-host.workspace = true
+glint-settings.workspace = true
+glint-tabs.workspace = true
+glint-tasks.workspace = true
+glint-theme.workspace = true
+glint-tools.workspace = true
+glint-ui.workspace = true
+glint-work-ui.workspace = true
+glint-youtrack.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The channels GPUI builds anyway: a result of a thread, awaited in a window.
+futures-channel = "0.3"
+
+[dev-dependencies]
+# What the crate's own tests use: `#[gpui_kit::test]`.
+gpui-kit = { workspace = true, features = ["test-support"] }

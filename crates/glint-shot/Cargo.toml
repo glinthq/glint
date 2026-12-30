@@ -17,6 +17,7 @@ glint-base.workspace = true
 glint-extensions-ui.workspace = true
 glint-pickers.workspace = true
 glint-tabs.workspace = true
+glint-work.workspace = true
 glint-agent.workspace = true
 glint-agent-ui.workspace = true
 glint-editor.workspace = true

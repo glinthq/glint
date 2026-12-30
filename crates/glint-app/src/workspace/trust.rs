@@ -19,11 +19,11 @@ use std::path::Path;
 use gpui_kit::{Context, Entity};
 
 use super::Workspace;
-use super::work_asks::WorkTasks as _;
 use glint_base::notifications::Notification;
 use glint_base::persistence;
 use glint_project_host::project_host::ProjectHost;
 pub(crate) use glint_project_host::project_host::TRUST_COMMAND;
+use glint_work::host::work_asks::WorkTasks as _;
 
 impl Workspace {
     /// Offers to trust the open folder when its repository runs in restricted mode

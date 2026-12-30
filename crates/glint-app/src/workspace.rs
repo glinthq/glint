@@ -54,27 +54,11 @@ pub mod store_commands;
 pub mod store_reviews;
 mod title_menus;
 mod trust;
-pub(crate) mod work;
-mod work_activity;
-pub mod work_asks;
-mod work_cleanup;
-mod work_fix;
-pub mod work_loop;
-mod work_machines;
-mod work_picker;
-mod work_runner;
-mod work_schedule;
-mod work_send;
-mod work_window;
-mod work_youtrack;
-pub mod youtrack_form;
-pub mod youtrack_picker;
-pub use work_schedule::set_start_clock as set_schedule_start_clock;
 pub mod windows;
+mod work_window;
 pub(crate) mod worktrees;
 
 use self::extensions_window::ExtensionsWindow as _;
-use self::work_asks::{WorkTasks as _, WorkYouTrack as _};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -111,6 +95,8 @@ use glint_tabs::items::extensions::{ExtensionsItem, ExtensionsList, Layout as Ex
 use glint_tabs::items::tools::{
     AgentItem, CommitItem, DiffItem, OnboardingItem, SettingsItem, WelcomeItem,
 };
+use glint_work::host::WorkHost;
+use glint_work::host::work_asks::{WorkTasks as _, WorkYouTrack as _};
 use pane::{DropTarget, Pane, PaneEvent, PaneKind};
 use split::{Axis, Direction, Member, PaneId};
 
@@ -281,7 +267,7 @@ pub struct Workspace {
     extensions_kept: Option<Entity<ExtensionsList>>,
     maximized: Option<IslandRef>,
     /// The window's own folder's tasks, for the Work tool and the task panel.
-    work: work::WorkHost,
+    work: WorkHost,
     /// The MCP Servers window and dialogs.
     mcp: mcp::McpState,
     profiles: profiles::ProfilesState,
@@ -627,7 +613,7 @@ impl Workspace {
             follow: follow::FollowState::default(),
             extensions_kept: None,
             maximized: None,
-            work: work::WorkHost::new(window.window_handle()),
+            work: WorkHost::new(window.window_handle()),
             mcp: mcp::McpState::default(),
             profiles: profiles::ProfilesState::default(),
             next_pane,

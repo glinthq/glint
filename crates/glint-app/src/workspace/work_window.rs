@@ -10,8 +10,6 @@ use gpui_kit::{AnyEntity, App, Context, Entity, EntityId, Window};
 
 use super::Workspace;
 use super::windows::WorkspaceWindow;
-use super::work::WorkHost;
-use super::work_asks::{TaskNews, WorkPopups, WorkWindow};
 use crate::os_notifications::{TaskRef, notify_task};
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
@@ -20,6 +18,8 @@ use glint_base::tools::{ToolContext, ToolId, ToolRegistry};
 use glint_project_host::project_host::ProjectHost;
 use glint_tabs::items::tools::AgentItem;
 use glint_tabs::items::work::BoardItem;
+use glint_work::host::WorkHost;
+use glint_work::host::work_asks::{TaskNews, WorkPopups, WorkWindow};
 
 impl WorkWindow for Workspace {
     fn work(&self) -> &WorkHost {
