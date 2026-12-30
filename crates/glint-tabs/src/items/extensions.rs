@@ -12,14 +12,14 @@ use std::rc::Rc;
 
 use glint_extensions::Extension;
 use glint_kit::dropdown_menu::DropdownMenu as _;
-use glint_kit::input_group::InputGroupInput;
 use glint_kit::menu::PopupMenuItem;
 use glint_l10n::tr;
 use glint_platform::num::saturate;
 use glint_platform::num::step_round;
+use glint_tools::ui::SectionHeader;
 use glint_ui::picker::nav;
-use glint_ui::style::{selected_hover, sizes};
-use glint_ui::{IconButton, IconMenuButton, IconName, Kbd, ToolHeader, icon};
+use glint_ui::style::sizes;
+use glint_ui::{IconMenuButton, IconName, Kbd, ToolHeader, ToolRow};
 use gpui_kit::base::input::{
     Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp,
     MoveUp, OutdentInline,
@@ -55,9 +55,6 @@ gpui_kit::actions!(
 /// The key context of the view: ⌥↵ is bound in it (`glint_app::keymap_bridge`).
 pub const KEY_CONTEXT: &str = "ExtensionsList";
 
-/// A row of an extension: three lines.
-const ROW: Pixels = px(60.);
-
 /// The window's width and height, as the other popups'.
 const WINDOW_WIDTH: Pixels = px(720.);
 const WINDOW_HEIGHT: Pixels = px(720.);
@@ -69,6 +66,8 @@ const DETAIL_MAX_HEIGHT: Pixels = px(400.);
 
 /// A panel narrower than this draws its rows' buttons with short words.
 const NARROW: Pixels = px(280.);
+/// One narrower than this says that an update asks for more on the row's second line.
+const TIGHT: Pixels = px(380.);
 
 /// How many rows Page Up and Page Down move.
 const PAGE: usize = 8;
@@ -601,7 +600,7 @@ impl ExtensionsList {
         }
     }
 
-    /// The Filter Extensions menu and Clear Search.
+    /// The Filter Extensions menu.
     fn render_actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let locale = glint_ui::locale(cx);
         let view = cx.entity();
@@ -639,61 +638,21 @@ impl ExtensionsList {
                         menu
                     })
             });
-        let mut actions = vec![
+        vec![
             div()
                 .debug_selector(|| "extensions-filter".into())
                 .child(filter)
                 .into_any_element(),
-        ];
-        if !self.input.read(cx).value().is_empty() {
-            let clear = IconButton::new("extensions-clear", IconName::X)
-                .tooltip(tr!(locale, "Clear Search"))
-                .on_click({
-                    let view = cx.entity();
-                    move |_, window, cx| {
-                        view.update(cx, |this, cx| {
-                            this.set_text("", window, cx);
-                            this.focus_search(window, cx);
-                        })
-                    }
-                });
-            actions.push(
-                div()
-                    .debug_selector(|| "extensions-clear".into())
-                    .child(clear)
-                    .into_any_element(),
-            );
-        }
-        actions
+        ]
     }
 
+    /// The search with its actions, the same in the panel and in the window.
     fn render_search(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = glint_theme::theme(cx).clone();
-        // A panel's actions are in its header; the window's beside the field.
-        let actions = match self.layout {
-            Layout::Window => self.render_actions(cx),
-            Layout::Panel => Vec::new(),
-        };
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .h(sizes::PICKER_INPUT)
-            .pl(px(14.))
-            .pr(px(8.))
-            .border_b_1()
-            .border_color(t.border.subtle)
-            .child(icon(IconName::Search, px(15.), t.text.muted))
-            .child(
-                div().flex_1().min_w_0().child(
-                    InputGroupInput::new(&self.input)
-                        .px_0()
-                        .text_size(t.font.ui_size)
-                        .text_color(t.text.primary),
-                ),
-            )
-            .children(actions)
+        let mut header = ToolHeader::top("extensions-header").search(&self.input);
+        for action in self.render_actions(cx) {
+            header = header.action(action);
+        }
+        header
     }
 
     /// The filters under the field while one is typed.
@@ -749,58 +708,48 @@ impl ExtensionsList {
         if ix >= self.content.match_count() {
             return div().into_any_element();
         }
-        let t = glint_theme::theme(cx).clone();
         let selectable = self.content.is_selectable(ix);
-        let heading = self.content.heading_group(ix).is_some();
+        let heading = self.content.heading_at(ix);
+        let is_heading = heading.is_some();
         let selected = selectable && ix == self.content.selected_index();
-        let selected_hover_bg = selected_hover(&t, t.surface.selected);
+        let width = self.width.get();
+        let under = |least| self.layout == Layout::Panel && width > px(0.) && width < least;
         let look = RowLook {
-            narrow: self.layout == Layout::Panel && {
-                let width = self.width.get();
-                width > px(0.) && width < NARROW
-            },
+            narrow: under(NARROW),
+            tight: under(TIGHT),
             enter_acts: self.layout == Layout::Window,
         };
-        let content = self.content.row_element(ix, look, cx);
-        let fill = div()
-            .id(("extensions-row-fill", ix))
-            .w_full()
-            .flex()
-            .items_center()
-            .px(px(8.))
-            .rounded(t.radius.md)
-            .text_size(t.font.ui_size)
-            .overflow_hidden()
-            .map(|this| {
-                if selectable {
-                    this.h(ROW)
-                } else if heading {
-                    this.h(sizes::PICKER_ROW)
-                } else {
-                    // A note is a sentence: it wraps.
-                    this.min_h(sizes::PICKER_ROW).py(px(3.))
-                }
-            })
-            .map(|this| {
-                if selected {
-                    this.bg(t.surface.selected)
-                        .text_color(t.text.primary)
-                        .hover(move |s| s.bg(selected_hover_bg))
-                } else if selectable {
-                    this.text_color(t.text.secondary)
-                        .hover(|s| s.bg(t.surface.hover))
-                } else {
-                    this
-                }
-            })
-            .child(content);
+        let content = if let Some((title, count, folded)) = heading {
+            let header = SectionHeader::new(("extensions-heading", ix), title).collapsed(folded);
+            match count {
+                Some(count) => header.count(count),
+                None => header,
+            }
+            .into_any_element()
+        } else if let Some(row) = self
+            .content
+            .tool_row(ix, ("extensions-row-fill", ix), look, cx)
+        {
+            row.selected(selected).into_any_element()
+        } else {
+            // A note is a sentence: it wraps.
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .min_h(ToolRow::ONE_LINE)
+                .px(px(8.))
+                .py(px(3.))
+                .child(self.content.note_element(ix, cx))
+                .into_any_element()
+        };
         div()
             .id(("extensions-row", ix))
             .w_full()
             .px(px(6.))
             .debug_selector(move || format!("extensions-row-{ix}"))
-            .child(fill)
-            .when(selectable || heading, |this| this.cursor_pointer())
+            .child(content)
+            .when(selectable || is_heading, |this| this.cursor_pointer())
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 this.click(ix, event, window, cx);
             }))
@@ -900,14 +849,6 @@ impl Render for ExtensionsList {
             });
         }
         let t = glint_theme::theme(cx).clone();
-        let locale = glint_ui::locale(cx);
-        let header = (self.layout == Layout::Panel).then(|| {
-            let mut header = ToolHeader::new("extensions-header").title(tr!(locale, "Extensions"));
-            for action in self.render_actions(cx) {
-                header = header.action(action);
-            }
-            header
-        });
         let rows = list(
             self.list.clone(),
             cx.processor(|this, ix: usize, _, cx| this.render_row(ix, cx)),
@@ -1000,7 +941,6 @@ impl Render for ExtensionsList {
             .on_action(cx.listener(|this, _: &ToggleExtension, window, cx| {
                 this.act_on_selected(DetailKey::Alt, window, cx);
             }))
-            .children(header)
             .child(self.render_search(cx))
             .child(
                 div()
@@ -1008,7 +948,9 @@ impl Render for ExtensionsList {
                     .flex_1()
                     .min_h_0()
                     // The window's list keeps three rows over its details.
-                    .when(self.layout == Layout::Window, |this| this.min_h(ROW * 3.))
+                    .when(self.layout == Layout::Window, |this| {
+                        this.min_h(ToolRow::TWO_LINES * 3.)
+                    })
                     .debug_selector(|| "extensions-list-rows".into())
                     .child(rows)
                     .children(suggestions),

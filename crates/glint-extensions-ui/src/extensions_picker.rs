@@ -39,16 +39,19 @@ use glint_extensions::{Extension, Source};
 use glint_kit::button::Button;
 use glint_kit::dropdown_menu::DropdownMenu as _;
 use glint_kit::menu::PopupMenuItem;
+use glint_kit::tooltip::TooltipTrigger as _;
 use glint_l10n::{Locale, tr};
 use glint_project::fuzzy_match_paths;
 use glint_ui::Says as _;
 use glint_ui::picker::KeyHint;
-use glint_ui::{Chip, HighlightedLabel, IconButtonSize, IconMenuButton, IconName, Tone, icon};
+use glint_ui::{
+    Chip, HighlightedLabel, IconButtonSize, IconMenuButton, IconName, Tone, ToolRow, icon,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, Window, div, px,
+    AnyElement, App, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
 
 use crate::dev_tools;
@@ -3251,29 +3254,20 @@ impl ExtensionsPicker {
         format!("{:?}", self.key_of(self.selected))
     }
 
-    /// The content of row `ix` (the view draws the chrome around it). An extension's is three
-    /// lines: its name; a line of description; who it is from, with its state and, at the right,
-    /// the buttons that act. `look` says what the buttons say there.
-    pub fn row_element<V: ContentHost>(
-        &self,
-        ix: usize,
-        look: RowLook,
-        cx: &mut Context<V>,
-    ) -> AnyElement {
-        let Some(row) = self.rows.get(ix) else {
-            return div().into_any_element();
-        };
+    /// What row `ix` says, for one that can be chosen.
+    fn row_lines(&self, ix: usize, cx: &App) -> Option<RowLines> {
+        let row = self.rows.get(ix)?;
         let locale = glint_ui::locale(cx);
-        let t = glint_theme::theme(cx).clone();
+        let t = glint_theme::theme(cx);
         let status = |text: String, color| Some((text, color));
-        let line = match row {
+        Some(match row {
             Row::Heading { .. }
             | Row::Note(_)
             | Row::StoreLine
             | Row::CheckNode
             | Row::RegistryFailed(_)
             | Row::RegistryMore => {
-                return self.render_note(ix, cx);
+                return None;
             }
             Row::Registry { ix: server } => {
                 let server = &self.registry.servers[*server];
@@ -3285,17 +3279,13 @@ impl ExtensionsPicker {
                 } else {
                     Some((server.how_it_runs(), t.text.muted))
                 };
-                let from = if runnable {
-                    format!("{} · {}", server.name, server.how_it_runs())
-                } else {
-                    server.name.clone()
-                };
                 RowLines {
                     name: server.display_name().to_owned(),
                     ranges: Vec::new(),
                     dim: false,
+                    chosen_by: server.name.clone(),
                     description: server.description.clone(),
-                    from,
+                    more: [server.how_it_runs(), server.version.clone()].to_vec(),
                     state,
                     marked: false,
                 }
@@ -3339,13 +3329,13 @@ impl ExtensionsPicker {
                     Some(server) => crate::connector_words::how_server_works(server, locale),
                     None => row.gives.clone(),
                 });
-                from.retain(|part| !part.is_empty());
                 RowLines {
                     name: row.name.clone(),
                     ranges: ranges.clone(),
                     dim: off,
+                    chosen_by: String::new(),
                     description: row.description.clone(),
-                    from: from.join(" · "),
+                    more: from,
                     state: said,
                     marked: false,
                 }
@@ -3359,8 +3349,13 @@ impl ExtensionsPicker {
                     name: listing.display_name.clone(),
                     ranges: Vec::new(),
                     dim: false,
+                    chosen_by: format!(
+                        "{} · ↓ {}",
+                        listing.namespace,
+                        downloads(listing.downloads)
+                    ),
                     description: listing.description.clone(),
-                    from: format!("{} · ↓ {}", listing.namespace, downloads(listing.downloads)),
+                    more: vec![listing.version.clone()],
                     state: Some((
                         tr!(locale, "Installed", in "extension state").into(),
                         t.text.muted,
@@ -3374,7 +3369,7 @@ impl ExtensionsPicker {
                 listing: None,
             } => {
                 let extension = &self.installed[*installed];
-                let from = [
+                let more = vec![
                     extension.publisher.clone(),
                     heading(extension.source),
                     extension.version.clone(),
@@ -3384,8 +3379,9 @@ impl ExtensionsPicker {
                     name: extension.name.clone(),
                     ranges: ranges.clone(),
                     dim: false,
+                    chosen_by: String::new(),
                     description: extension.description.clone(),
-                    from: from.join(" · "),
+                    more,
                     state: None,
                     marked: false,
                 }
@@ -3398,21 +3394,20 @@ impl ExtensionsPicker {
                     name: listing.display_name.clone(),
                     ranges: Vec::new(),
                     dim: false,
-                    description: listing.description.clone(),
-                    from: if stands_in {
+                    chosen_by: if stands_in {
                         listing.namespace.clone()
                     } else {
                         format!("{} · ↓ {}", listing.namespace, downloads(listing.downloads))
                     },
+                    description: listing.description.clone(),
+                    more: vec![listing.version.clone()],
                     state: (stands_in || installing)
                         .then(|| (self.listing_note(listing, locale), t.text.faint)),
                     marked: false,
                 }
             }
             Row::Store { ix: store } => {
-                let Some(row) = self.store_rows.get(*store) else {
-                    return div().into_any_element();
-                };
+                let row = self.store_rows.get(*store)?;
                 let color = match row.state {
                     RowState::NeedsGlint(_) | RowState::NeedsNode { .. } => t.status.warning,
                     _ => t.text.faint,
@@ -3421,24 +3416,27 @@ impl ExtensionsPicker {
                     name: row.name.clone(),
                     ranges: Vec::new(),
                     dim: false,
+                    // Whole, before the description: a narrow view cuts the end, and half a number
+                    // misleads.
+                    chosen_by: shop::row_counts(row.stats).unwrap_or_default(),
                     description: row.description.clone(),
-                    from: [
-                        // First: a narrow view cuts the end, and half a number misleads.
-                        shop::row_counts(row.stats),
-                        Some(row.by.clone()),
-                        row.connector
-                            .as_ref()
-                            .map(|server| crate::connector_words::how_server_works(server, locale)),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-                    // A connector's download is its manifest alone, so its size says nothing (at
-                    // the right, Install).
-                    state: match (&row.connector, &row.state) {
-                        (Some(_), RowState::Install { .. } | RowState::Listed { .. }) => None,
-                        _ => status(row.state.note(), color),
+                    more: vec![
+                        row.by.clone(),
+                        row.version.clone().unwrap_or_default(),
+                        match (&row.connector, &row.state) {
+                            // A connector's download is its manifest alone, so its size says
+                            // nothing.
+                            (Some(server), _) => {
+                                crate::connector_words::how_server_works(server, locale)
+                            }
+                            (None, RowState::Install { .. }) => row.state.note(),
+                            (None, _) => String::new(),
+                        },
+                    ],
+                    state: match &row.state {
+                        // Install says it: at the row's end.
+                        RowState::Install { .. } => None,
+                        state => status(state.note(), color),
                     },
                     marked: false,
                 }
@@ -3447,12 +3445,35 @@ impl ExtensionsPicker {
                 name: "Install from VSIX…".into(),
                 ranges: Vec::new(),
                 dim: false,
+                chosen_by: String::new(),
                 description: "a .vsix file on this computer".into(),
-                from: String::new(),
+                more: Vec::new(),
                 state: None,
                 marked: false,
             },
-        };
+        })
+    }
+
+    /// The second line of row `ix`, without its state, and what the words' tooltip says.
+    pub fn row_about(&self, ix: usize, cx: &App) -> Option<(String, String)> {
+        self.row_lines(ix, cx).map(|line| line.about())
+    }
+
+    /// Row `ix` as one of a tool's rows, for one that can be chosen: its name, with its state and
+    /// the buttons that act; under it what one chooses by, then what it is. Who made it, its
+    /// version and what it gives are in the words' tooltip and on its page. `look` says what the
+    /// buttons say there. `None` for a heading and a note ([`Self::note_element`]).
+    pub fn tool_row<V: ContentHost>(
+        &self,
+        ix: usize,
+        id: impl Into<ElementId>,
+        look: RowLook,
+        cx: &mut Context<V>,
+    ) -> Option<ToolRow> {
+        let line = self.row_lines(ix, cx)?;
+        let row = self.rows.get(ix)?;
+        let locale = glint_ui::locale(cx);
+        let t = glint_theme::theme(cx).clone();
         let selector = match row {
             Row::Listing { ix }
             | Row::Installed {
@@ -3462,15 +3483,8 @@ impl ExtensionsPicker {
             _ => None,
         };
         let mark = match row {
-            Row::InstallVsix => div()
-                .size(px(28.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(IconName::Download, px(16.), t.text.muted))
-                .into_any_element(),
-            _ => mark(&line.name),
+            Row::InstallVsix => icon(IconName::Download, px(14.), t.text.muted).into_any_element(),
+            _ => mark(&line.name, &t),
         };
         let name = HighlightedLabel::new(line.name.clone(), line.ranges.clone());
         let name = if line.dim {
@@ -3478,11 +3492,27 @@ impl ExtensionsPicker {
         } else {
             name
         };
-        let small = t.font.ui_size_sm;
         let buttons = self.row_buttons(ix, look, cx);
-        // A narrow row's button has no room beside it for what the update asks:
-        // it takes the description's line, which an update can spare.
-        let asks_instead = look.narrow
+        // A state with no room between the name and the button leads the second line, where it is
+        // whole and the description is cut: so does a sentence that says why it cannot run.
+        // A button with words takes that room from a short state too.
+        let worded = self.actions_at(ix).iter().any(|action| {
+            matches!(
+                action.kind,
+                ActionKind::Install
+                    | ActionKind::Update
+                    | ActionKind::Stop
+                    | ActionKind::InstallGuide
+            )
+        });
+        let room = match (look.narrow, look.tight) {
+            (true, _) => 0,
+            (false, true) if worded => 0,
+            (false, true) => 14,
+            (false, false) => 28,
+        };
+        let long = |state: &str| state.chars().count() > room;
+        let asks_for_more = look.tight
             && matches!(
                 self.store_at(ix).map(|store| &store.state),
                 Some(RowState::Installed {
@@ -3490,92 +3520,91 @@ impl ExtensionsPicker {
                     ..
                 })
             );
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .debug_selector(move || format!("extensions-row-name-{ix}"))
-                    .child(name),
-            )
-            .child(
-                div()
-                    .h(px(16.))
-                    .text_size(small)
-                    .text_color(t.text.muted)
-                    .truncate()
-                    .map(|this| {
-                        if asks_instead {
-                            this.child(
-                                div()
-                                    .debug_selector(move || {
-                                        format!("extensions-row-{ix}-asks-more")
-                                    })
-                                    .text_color(t.status.warning)
-                                    .child(tr!(locale, "asks for more")),
-                            )
-                        } else {
-                            this.child(
-                                line.description
-                                    .lines()
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_string(),
-                            )
-                        }
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .h(px(22.))
-                    .min_w_0()
-                    .text_size(small)
-                    // What the extension is gives way to its state, and both to
-                    // its buttons.
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(t.text.faint)
-                            .child(line.from),
-                    )
-                    .when_some(line.state, |this, (state, color)| {
-                        this.child(
-                            div()
-                                .when(line.marked, |this| {
-                                    this.debug_selector(move || {
-                                        format!("extensions-row-{ix}-installed")
-                                    })
-                                })
-                                .flex_shrink(1.)
-                                .min_w_0()
-                                .truncate()
-                                .text_color(color)
-                                .child(state),
-                        )
-                    })
-                    .child(buttons),
-            );
-        div()
-            .flex()
-            .w_full()
-            .items_center()
-            .gap(px(8.))
-            .when_some(selector, |this, selector| {
-                // Tests find which rows are drawn by their extension.
-                this.debug_selector(move || selector)
+        let marked = line.marked;
+        let (about, more) = line.about();
+        let leads = line.state.as_ref().is_some_and(|(state, _)| long(state));
+        let state = line.state.map(|(state, color)| {
+            div()
+                .debug_selector(move || {
+                    let what = if marked { "installed" } else { "state" };
+                    format!("extensions-row-{ix}-{what}")
+                })
+                .text_size(t.font.ui_size_sm)
+                .text_color(color)
+                .child(state)
+        });
+        let mut leading = Vec::new();
+        if asks_for_more {
+            let asks = div()
+                .debug_selector(move || format!("extensions-row-{ix}-asks-more"))
+                .text_color(t.status.warning)
+                .child(tr!(locale, "asks for more"));
+            leading.push(asks.flex_none());
+        }
+        let beside = if leads {
+            if asks_for_more {
+                leading.push(div().flex_none().child("·"));
+            }
+            // The last of them gives way, with an "…", when the line is short for them all.
+            leading.extend(state.map(|state| state.flex_shrink(1.).min_w_0()));
+            None
+        } else {
+            state
+        };
+        // Told apart from the words after them as the parts of those are.
+        let about = if leading.is_empty() || about.is_empty() {
+            about
+        } else {
+            format!("· {about}")
+        };
+        let tip: SharedString = more.into();
+        let tipped = |part: Stateful<Div>| {
+            let tip = tip.clone();
+            part.when(!tip.is_empty(), |part| {
+                part.tip(move |_, _| glint_ui::tooltip(tip.clone()))
             })
-            .child(mark)
-            .child(text)
-            .into_any_element()
+        };
+        let second = div()
+            .flex()
+            .min_w_0()
+            .gap(px(6.))
+            .children(
+                leading
+                    .into_iter()
+                    .map(|state| state.max_w_full().truncate()),
+            )
+            .child(tipped(
+                div()
+                    .id(("extensions-row-about", ix))
+                    .debug_selector(move || format!("extensions-row-about-{ix}"))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(about),
+            ));
+        let name = tipped(
+            div()
+                .id(("extensions-row-name", ix))
+                .debug_selector(move || format!("extensions-row-name-{ix}"))
+                .flex_1()
+                // The name gives way last.
+                .min_w(px(60.))
+                .truncate()
+                .child(name),
+        );
+        let row = ToolRow::new(id)
+            .when_some(selector, |row, selector| {
+                // Tests find which rows are drawn by their extension.
+                row.debug_selector(move || selector)
+            })
+            .mark(mark)
+            .title(name)
+            .when_some(beside, |row, state| {
+                row.end(state.flex_shrink(1.).min_w_0().truncate())
+            })
+            .end(buttons)
+            .second(second);
+        Some(row)
     }
 
     /// The buttons of row `ix`: the one that acts, and a gear with the rest of
@@ -3698,7 +3727,7 @@ impl ExtensionsPicker {
             .flex_none()
             .items_center()
             .gap(px(4.))
-            .when(asks_more && !look.narrow, |this| {
+            .when(asks_more && !look.tight, |this| {
                 this.child(
                     div()
                         .debug_selector(move || format!("extensions-row-{ix}-asks-more"))
@@ -3711,8 +3740,20 @@ impl ExtensionsPicker {
             .into_any_element()
     }
 
-    /// A heading, a note, or a line of a group's state.
-    fn render_note<V: ContentHost>(&self, ix: usize, cx: &mut Context<V>) -> AnyElement {
+    /// The heading of a group at row `ix`: its name, how many it has, and whether it is folded.
+    pub fn heading_at(&self, ix: usize) -> Option<(SharedString, Option<usize>, bool)> {
+        match self.rows.get(ix)? {
+            Row::Heading {
+                group,
+                title,
+                count,
+            } => Some((title.clone(), *count, self.collapsed.contains(group))),
+            _ => None,
+        }
+    }
+
+    /// A note, or a line of a group's state, at row `ix`.
+    pub fn note_element<V: ContentHost>(&self, ix: usize, cx: &mut Context<V>) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
         let line = div()
             .w_full()
@@ -3722,30 +3763,6 @@ impl ExtensionsPicker {
             .text_size(t.font.ui_size_sm)
             .text_color(t.text.faint);
         match self.rows.get(ix) {
-            Some(Row::Heading {
-                group,
-                title,
-                count,
-            }) => {
-                let chevron = if self.collapsed.contains(group) {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                };
-                line.text_color(t.text.muted)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(icon(chevron, px(12.), t.text.muted))
-                    .child(div().flex_1().min_w_0().truncate().child(title.clone()))
-                    .when_some(*count, |this, count| {
-                        this.child(
-                            div()
-                                .flex_none()
-                                .text_color(t.text.faint)
-                                .child(count.to_string()),
-                        )
-                    })
-                    .into_any_element()
-            }
             // A note wraps: it is a sentence.
             // The line that Glint does not review these servers is a warning.
             Some(Row::Note(text)) if text.as_ref() == REGISTRY_LINE => line
@@ -3832,6 +3849,8 @@ impl ExtensionsPicker {
 pub struct RowLook {
     /// A narrow panel: short labels.
     pub narrow: bool,
+    /// No room for "asks for more" beside the name and the long words of the button.
+    pub tight: bool,
     /// ↵ does what the row's button says (the window; in a panel it opens the
     /// extension).
     pub enter_acts: bool,
@@ -3868,18 +3887,45 @@ fn button_tooltip(
     }
 }
 
-/// The three lines of an extension's row.
+/// What an extension's row says.
 struct RowLines {
     name: String,
     /// The matched parts of the name.
     ranges: Vec<Range<usize>>,
     /// Turned off, or not loading.
     dim: bool,
+    /// What one chooses it by, before the description: its stars and installs, its publisher.
+    chosen_by: String,
     description: String,
-    from: String,
+    /// What the row has no room for, in the words' tooltip: who made it, its version, what it
+    /// gives.
+    more: Vec<String>,
     state: Option<(String, gpui_kit::Hsla)>,
     /// The state is the mark of an installed row among Open VSX's.
     marked: bool,
+}
+
+impl RowLines {
+    /// The second line, and what the words' tooltip says. With nothing to say of the extension,
+    /// the line has what the tooltip has.
+    fn about(&self) -> (String, String) {
+        let join = |parts: &[&str]| {
+            let said = parts.iter().filter(|part| !part.is_empty());
+            said.copied().collect::<Vec<_>>().join(" · ")
+        };
+        let more: Vec<&str> = self.more.iter().map(String::as_str).collect();
+        let more = join(&more);
+        let description = self.description.lines().next().unwrap_or_default();
+        let about = join(&[&self.chosen_by, description]);
+        (
+            if about.is_empty() {
+                more.clone()
+            } else {
+                about
+            },
+            more,
+        )
+    }
 }
 
 /// What a registry server's Details say it runs: "Runs npx -y … as an MCP server for your
@@ -3893,9 +3939,22 @@ pub fn registry_runs(plan: &glint_agent::mcp::registry::Plan) -> String {
     }
 }
 
-/// The mark of a row: its initials, in place of an icon (Glint reads no icons yet).
-fn mark(name: &str) -> AnyElement {
-    glint_ui::avatar(name).into_any_element()
+/// The mark of a row: its initials, in place of an icon (Glint reads no icons yet), in the tile
+/// that an agent's logo has in the other tools.
+fn mark(name: &str, t: &glint_theme::Theme) -> AnyElement {
+    div()
+        .flex()
+        .flex_none()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .rounded(t.radius.md)
+        .bg(t.surface.selected)
+        .text_size(px(8.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.text.secondary)
+        .child(glint_ui::initials(name))
+        .into_any_element()
 }
 
 #[cfg(test)]

@@ -98,6 +98,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match request {
+            ChatsRequest::New => {
+                self.new_chat_in_front(window, cx);
+            }
             ChatsRequest::Show { chat, find } => {
                 self.show_chat_here(&chat, find.as_deref(), window, cx)
             }

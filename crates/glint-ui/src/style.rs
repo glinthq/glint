@@ -36,6 +36,11 @@ pub mod sizes {
     pub const HEADER_GAP: Pixels = px(6.);
     /// A tool header's padding on the left, where its title starts.
     pub const HEADER_PADDING_LEFT: Pixels = px(12.);
+    /// The padding on the left of a tool's first row: its loupe or its icon stands over the marks
+    /// of the rows under it.
+    pub const TOOL_TOP_PADDING_LEFT: Pixels = px(14.);
+    /// How much higher a tool's first row is than an island's header: 38 px in Nova.
+    pub const TOOL_TOP_EXTRA: Pixels = px(2.);
     /// A tool header's padding on the right, beside its last icon: the island
     /// header's, so the icons line up with the tabs' "+" above them.
     pub const HEADER_PADDING_RIGHT: Pixels = ISLAND_HEADER_PADDING;

@@ -306,9 +306,9 @@ panel until asked for: View: Show Extensions (`workbench.view.extensions`, VS Co
 Ctrl+Shift+X off the Mac), a command below, or the Tools list. The key brings it to the front with
 the keyboard in its field; pressed again it hides nothing, as ⇧⌘E.
 
-- **Top to bottom:** the header with **Filter Extensions** (a menu of the filters, with
-  Categories) and **Clear Search** while there is text; the field ("Search Extensions"); the
-  groups. No section switch and no hint line; a button's tooltip names its key.
+- **Top to bottom:** the tools' top row: the field ("Search Extensions"), **Clear Search** while there
+  is text and **Filter Extensions** (a menu of the filters, with Categories); the groups. No section
+  switch and no hint line; a button's tooltip names its key.
 - **Groups**, each with its count, collapsed by a click on its heading (remembered with the
   window): **Installed** (Glint's extensions, then the ones installed by Glint from Open VSX
   or a `.vsix`, then other editors'), **Glint Store** (what is not installed), and **Popular
@@ -317,10 +317,14 @@ the keyboard in its field; pressed again it hides nothing, as ⇧⌘E.
   marked **Installed** in its place, with its gear and no Install (the owner, 2026-12-05). A group says its own state in its place ("Loading the extension store…", the offline
   line with Try Again, "Searching…", "Open VSX did not answer: <why>", "No extensions
   match").
-- **A row** is three lines: its initials (the kit's `Avatar`) and the name; a line of description; who
-  it is from with its state. At the right the button that acts (Install, "Update to 1.1.0",
-  Stop, Install Guide, Show Glint's Extension) and a gear with the rest (Choose Theme,
-  Uninstall, Disable or Enable…). Narrow, the name gives way last and the button stays.
+- **A row** is two lines (`ToolRow`): its initials, the name, its state if it has one ("Disabled",
+  "asks for more") and at the right the button that acts (Install, "Update to 1.1.0", Stop, Install
+  Guide, Show Glint's Extension) and a gear with the rest (Choose Theme, Uninstall, Disable or
+  Enable…); under them what one chooses by (stars and installs, a publisher), then the description.
+  Who made it, its version and what it gives are in the words' tooltip and on its page. A state with no
+  room beside the name leads the second line: a sentence at any width, "asks for more" and
+  "Disabled in this project" under 380 px, each under 280. The name keeps 60 px and the button stays
+  whole.
 - **`@` filters:** `@installed`, `@enabled`, `@disabled` (only Glint's extensions can be turned
   off), `@updates` / `@outdated` (only store extensions are checked), `@popular`, `@store` (Glint's
   store), `@mcp` (connectors: extensions that give MCP servers, in Installed and Glint Store),
@@ -541,7 +545,7 @@ repository `glinthq/extensions` (`infra/extensions-registry/README.md`).
 **Installs, ratings and reviews** (the owner: "as people know them from VS Code's Marketplace";
 connectors have them too, the MCP Registry's servers and Open VSX's extensions do not):
 
-- **A store row** begins its last line with "★ 4.6 · ↓ 12.3k", before who it is from: a narrow
+- **A store row** begins its second line with "★ 4.6 · ↓ 12.3k", before the description: a narrow
   view cuts the end, and half a number misleads. The arrow is the one of Open VSX's downloads. The stars show only from
   three ratings on; no installs, or a store that gave no counts, say nothing. A page's head says
   "★ 4.6 · 128 ratings · 12.3k installs". Counts are cut, never rounded up, and at most two
@@ -968,10 +972,22 @@ the tools is built from shared pieces that carry no sizes of their own:
   the density), 12px on the left where the title starts, 6px on the right (the last icon
   lines up with the island's "+"), 6px between its parts; on the left an optional 14px
   icon and the title (`ui_size`, medium, primary, cut with …), then words and text buttons
-  (a status, Sync), then the icon actions. Files, Git, Changes, the agent chat and a
-  diff's toolbar use it (the Files tree's root row is its title, as tall as the others).
-- **A filter row** (a field and its icon actions under the tabs: Structure, Problems) is
-  `glint_ui::filter_row()`.
+  (a status, Sync), then the icon actions. Changes, the agent chat and a diff's toolbar use it
+  (the Files tree's root row is its title, as tall as the others).
+- **The top of a tool in a panel** is `ToolHeader::top`, the same in Work, Chats, Extensions,
+  Structure, Search, Problems, Git and GitHub Actions (the owner, 2026-12-30, "variant 1"): one row
+  2px higher than a header (38px in Nova), over a line from side to side, 14px on the left. It has no
+  title, as the tab says the name. The tool's search stands on that line with its icon actions after
+  it, a loupe and a field with no box (the owner: "I like the underline search"; an exception to
+  shadcn's field, as ⌘P's is). With text in it a × empties it, and so does
+  Esc, except in Search, where Esc stops a running search and keeps the query as before. The board's own row
+  of fields is `glint_ui::filter_row()`.
+- **A row of a tool's list** (Work, Chats, Extensions) is `glint_ui::ToolRow`: one line of 28px or two
+  of 46px, never three; a mark in a square of 18px, 8px before the words, so the words of every row
+  stand on one vertical; a state, an age or a button at the end of the first line. Trees and code
+  (Files, Search, Structure, Problems) keep their rows of 24px.
+- **A group's heading** in a tool is `glint_tools::ui::SectionHeader`: a chevron, the name, and at the
+  right end how many it has. A click folds it, and that is remembered.
 - **Tooltips** are `glint_ui::tooltip()` (or `tooltip_element()` for content of their
   own): the kit's tooltip, light on a dark theme and dark on a light one as shadcn's, with an arrow
   to what it is about (`.tip(…)`, `glint_kit::tooltip::TooltipTrigger`), at most 320px wide
@@ -1469,8 +1485,8 @@ the tool.
   a flag in Glint's state and `gh` is asked again at each start. "GitHub: Sign Out"
   forgets either. A 401 later signs out with "GitHub refused the saved sign-in. Sign in
   again." and Sign In….
-- **The tool.** The header is the tools' `ToolHeader`: "GitHub Actions", then
-  `owner/repo` muted; Refresh and Open on GitHub (the repository's `/actions` page). A
+- **The tool.** The top row is the tools' `ToolHeader::top`: `owner/repo` ("GitHub Actions"
+  while there is no repository), Refresh and Open on GitHub (the repository's `/actions` page). A
   2px accent line under it while GitHub is asked. Rows are tree rows (24px, 16px a level,
   ↑ ↓ ← → ↵ as Files): **Current branch · main** (or **Current commit · a1b2c3d** with a
   detached HEAD) lists the latest 20 runs; **Workflows** lists every workflow, each opening
@@ -2649,8 +2665,8 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
 - **Search by what chats say**: Chats' list finds a chat by its title (every word) or by a place
   where its conversation says the query as typed, as the find bar finds it; a one-character query
   finds by titles only. Chats found only by their text follow the rest, newest first, under "Found
-  in conversations"; such a row has one more line, faint, the words around the first place with the
-  query in the text's color, cut with "…" (64px rows): the words before the query take at most a
+  in conversations"; the second line of such a row has, after its project, faint, the words around the first place with the
+  query in the text's color, cut with "…": the words before the query take at most a
   third of the line and give way first, cut at their start, so the query shows in the narrowest
   list; the words after it are cut at their end. Opening one opens the chat with its find bar on the
   query and the first match current, "1 of N". While a newer query is searched, the rows found for
@@ -2799,7 +2815,7 @@ with a count, on a darkened amber, of the chats that need the person in any proj
 zero), its tooltip "Chats" with the key.
 
 **The list.** A search field over the list (titles, and what chats say: chats found by their text
-under "Found in conversations", 64px rows). The open chats of every window and the known projects'
+under "Found in conversations"). The open chats of every window and the known projects'
 past chats are one list, with no days in it (the owner, 2026-12-29: as in Claude). The known
 projects are the open windows' folders, the recent folders and the open chats' folders; a recent
 folder that no longer exists is left out. A row is 46px: the agent's mark, the title, at the right
@@ -2813,8 +2829,8 @@ comes to the front (a new tab when this window has none), a past chat continues 
 keeps the row's name. A fork is a row under its chat until the person writes in it.
 
 **Pinned** (the owner, 2026-12-29: pins and dragging as in Claude Code's sidebar). Chats the person
-pinned stand above the others under **Pinned**, a heading that folds them and then counts them; the
-others follow under **Recents**. With nothing pinned the list has neither heading. A chat is pinned
+pinned stand above the others under **Pinned**; the others follow under **Recents**. Each heading counts its
+chats and folds them. With nothing pinned the list has neither heading. A chat is pinned
 with **Pin** in its row's menu, which puts it at the end, or by dragging its row to the place it is to
 have: an accent line shows the place, and while nothing is pinned yet a strip "Drop here to pin" shows on
 top during the drag. Pinned chats stand in the person's order: dragging moves them, and nothing else does,
@@ -3050,14 +3066,15 @@ the panel offers the five board stages, and a stage picked there does what dragg
 Done on a task in review merges its branch first. Only the person and the agent move a task. An
 external merge adds "Branch merged" and leaves the card in its column.
 
-- **Work** (left island, after Files and Git; Files stays in front): the project's tasks. The
-  project's name, a filter, "+". Every task that is not done, newest first by number, with no
+- **Work** (left island, after Files and Git; Files stays in front): the project's tasks. On
+  top the search, Open Board and "+". Every task that is not done, newest first by number, with no
   headings: a task stays in its place whatever its state, and its row ends in its turn chip (amber
   for you, red when failed), which is the only thing that changes (the owner, 2026-12-17). A task's
   chats stay in the order they were linked. Nothing to do: "Nothing waits for you" and one calm
   line. With `glint.work.looseChats` on, the project's chats of no task come next, folded, under
-  "Chats without a task". Last, "Open the board". A chevron opens a task to its documents
-  (`research.md`, the spec, other files; never the internal task document) and its chats.
+  "Chats without a task". Last, "Open the board". Under the pointer, and on
+  the row the keyboard is on, a chevron takes the place of a task's mark: it opens the task to its
+  documents (`research.md`, the spec, other files; never the internal task document) and its chats.
 - **Task** (right island, in front of Structure): the task of the tab in front of the focused
   island. Above its tabs a header: the title in two lines at most with the ⋯ menu; one muted line
   with the number, the stage chip coloured by whose turn it is ("Review · your turn" amber), the

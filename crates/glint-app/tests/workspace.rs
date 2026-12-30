@@ -5873,11 +5873,78 @@ mod extensions_view {
             for said in [name, asks] {
                 assert!(said.size.width >= px(60.), "{width}: {said:?}");
             }
+            let row = bounds(format!("extensions-row-{ix}"), cx);
+            assert_eq!(row.size.height, px(46.), "{width}: two lines");
             assert!(asks.right() <= right, "{width}: {asks:?}");
             assert!(button.right() <= right, "{width}: {button:?}");
             buttons.push(button.size.width);
         }
         assert!(buttons[3] < buttons[0], "shorter words: {buttons:?}");
+
+        // Off as well, and one that does not load, whose reason is a sentence: each says so in the
+        // room its name leaves.
+        let user = Some(glint_app::workspace::extension_commands::Scope::User);
+        cx.update(|_, cx| {
+            workspace.update(cx, |ws, cx| ws.set_extension_disabled("borealis", user, cx))
+        });
+        let sources = fixture.root.parent().expect("parent");
+        std::fs::write(sources.join("nord/glint-extension.json"), "{ not json").expect("broken");
+        cx.update(|_, cx| extensions::reload_glint_extensions(cx));
+        set_text(&view, "@installed ", cx);
+        until(cx, "it does not load", |cx| {
+            let rows =
+                cx.update(|_, cx| glint_extensions_ui::extensions_picker::glint_rows(None, cx));
+            rows.iter().any(|row| row.broken.is_some())
+        });
+        let [off, broken] = ["Borealis", "nord"].map(|name| row(&view, name, cx));
+        for width in [340., 300., 279., 240.] {
+            set_width(width, cx);
+            let right = list_area(cx).right();
+            for ix in [off, broken] {
+                let name = bounds(format!("extensions-row-name-{ix}"), cx);
+                assert!(name.size.width >= px(60.), "{width}: {name:?}");
+                let state = bounds(format!("extensions-row-{ix}-state"), cx);
+                assert!(state.size.width >= px(50.), "{width}: {state:?}");
+                assert!(state.right() <= right, "{width}: {state:?}");
+            }
+            let asks = bounds(format!("extensions-row-{off}-asks-more"), cx);
+            assert!(asks.right() <= right, "{width}: {asks:?}");
+        }
+    }
+
+    /// A store row has two lines: its name with its button, then its stars and installs, whole, before
+    /// the description. Who made it and its version are in the tooltip.
+    #[gpui_kit::test]
+    fn an_extension_row_has_two_lines(cx: &mut TestAppContext) {
+        use gpui_kit::px;
+        let project = demo();
+        let (workspace, cx, fixture) = view_setup(cx, &project, "two-lines");
+        fixture.store.set_installs("borealis", 1_200);
+        for (login, stars) in [("ann", 5), ("ben", 5), ("cat", 4)] {
+            fixture.store.add_review("borealis", login, stars, "Fine.");
+        }
+        let view = opened(&workspace, cx);
+        let ix = row(&view, "Borealis", cx);
+        let said = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).content().row_about(ix, cx))
+                .expect("an extension's row")
+        };
+        until(cx, "its stars", |cx| said(cx).0.contains('★'));
+        let (line, tooltip) = said(cx);
+        assert_eq!(line, "★ 4.7 · ↓ 1.2k · From the store.");
+        assert!(tooltip.starts_with("me · 1.0.0"), "{tooltip}");
+        frame(cx);
+        let place = bounds(format!("extensions-row-{ix}"), cx);
+        assert_eq!(place.size.height, px(46.));
+        let [name, about, button] = [
+            format!("extensions-row-name-{ix}"),
+            format!("extensions-row-about-{ix}"),
+            format!("extensions-row-{ix}-install"),
+        ]
+        .map(|part| bounds(part, cx));
+        assert_eq!(name.left(), about.left());
+        assert!(about.top() >= name.bottom() && about.bottom() <= place.bottom());
+        assert!(button.left() >= name.right() && button.bottom() <= about.top() + px(8.));
     }
 
     /// The gear's menu acts on its row's extension though the rows moved while

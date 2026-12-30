@@ -236,6 +236,58 @@ fn the_lists_keys_act_on_its_rows(cx: &mut TestAppContext) {
     }
 }
 
+/// The search is in the tool's top with no button pressed first: what is typed there narrows the
+/// tasks, and Esc empties it.
+#[gpui_kit::test]
+fn the_search_is_always_there(cx: &mut TestAppContext) {
+    let project = Project::folder();
+    project.task("001-parser", "stage: plan", "# Parser");
+    project.task("002-caret", "stage: plan", "# Caret");
+    let (window, list) = tool(cx, project.read(), Vec::new(), ChatLinks::default());
+    let tasks = |cx: &mut TestAppContext| {
+        let rows = rows(&list, cx).into_iter();
+        rows.filter(|row| row.starts_with("task")).count()
+    };
+    assert_eq!(tasks(cx), 2);
+    click(cx, window, "tool-search");
+    VisualTestContext::from_window(window, cx).simulate_input("pars");
+    settle(cx, window);
+    let found = rows(&list, cx);
+    assert!(
+        found.iter().any(|row| row.starts_with("task 001 Parser")),
+        "{found:?}"
+    );
+    assert_eq!(tasks(cx), 1);
+    press(cx, window, "escape");
+    assert_eq!(tasks(cx), 2);
+}
+
+/// A task opens to what it has by a click on its mark, where its chevron comes under the pointer,
+/// and by →. The click opens nothing else.
+#[gpui_kit::test]
+fn a_task_opens_by_its_mark(cx: &mut TestAppContext) {
+    let project = Project::folder();
+    project.task("001-one", "stage: plan", "# One");
+    project.write("tasks/001-one/research.md", "# Found");
+    let (window, list) = tool(cx, project.read(), Vec::new(), ChatLinks::default());
+    let row = rows(&list, cx)
+        .iter()
+        .position(|row| row.starts_with("task"));
+    let mark = format!("work-row-{}-mark", row.expect("the task")).leak();
+    let events = record::<_, WorkEvent>(cx, &list);
+    let opened = |cx: &mut TestAppContext| rows(&list, cx).contains(&"doc research.md".to_owned());
+    for open in [true, false] {
+        click(cx, window, mark);
+        assert_eq!(opened(cx), open);
+    }
+    let shown = |event: &WorkEvent| matches!(event, WorkEvent::ShowTask(..));
+    assert!(!events.borrow().iter().any(shown), "{:?}", events.borrow());
+    focus(cx, window, &list);
+    press(cx, window, "down");
+    press(cx, window, "right");
+    assert!(opened(cx));
+}
+
 /// The chats of no task stand in a group that is folded until it is clicked, and is remembered;
 /// `glint.work.looseChats` off takes it away. What is done is on the board.
 #[gpui_kit::test]

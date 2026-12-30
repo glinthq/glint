@@ -540,6 +540,8 @@ pub struct StoreRow {
     pub name: String,
     /// "by Glint", or its publisher.
     pub by: String,
+    /// Its newest version.
+    pub version: Option<String>,
     /// Glint's own (the registry's `glint/` folder).
     pub by_glint: bool,
     /// One line about it.
@@ -614,6 +616,7 @@ pub fn store_rows(of: RowsOf<'_>) -> Vec<StoreRow> {
                 } else {
                     entry.publisher.name.clone()
                 },
+                version: entry.newest().map(|version| version.version.to_string()),
                 by_glint: entry.by_glint,
                 description: entry.field("description").to_string(),
                 connector: entry

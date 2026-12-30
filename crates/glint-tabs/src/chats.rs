@@ -28,6 +28,7 @@ use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::FolderChats;
 use glint_agent_ui::agent::chat_search::{Scope, TextSearch, Transcripts};
 use glint_agent_ui::agent::chats_list::{self, Item, Row, Section};
+use glint_agent_ui::agent::pins::Part;
 use glint_l10n::tr;
 use glint_platform::num::step_round;
 use gpui_kit::base::input::{InputEvent, InputState};
@@ -155,6 +156,13 @@ impl ChatsList {
                 this.close_row_menu(cx);
                 return true;
             }
+            // In the search, it empties it first.
+            if this.is_search_focused(window, cx) && !this.query.read(cx).value().is_empty() {
+                this.query
+                    .update(cx, |query, cx| query.set_value("", window, cx));
+                this.searched_for(cx);
+                return true;
+            }
             let renaming = this
                 .renaming_field()
                 .is_some_and(|field| field.read(cx).focus_handle(cx).contains_focused(window, cx));
@@ -169,12 +177,9 @@ impl ChatsList {
         let text = cx.new(TextSearch::new);
         let registry = chats_list::chats(cx);
         let subscriptions = vec![
-            cx.subscribe_in(&query, window, |this, query, event: &InputEvent, _, cx| {
+            cx.subscribe_in(&query, window, |this, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
-                    let typed = query.read(cx).value().to_string();
-                    this.text.update(cx, |text, cx| text.set_query(&typed, cx));
-                    this.cursor = None;
-                    cx.notify();
+                    this.searched_for(cx);
                 }
             }),
             // The chats found by their text come as they are read.
@@ -300,6 +305,14 @@ impl ChatsList {
         self.focus.is_focused(window)
     }
 
+    /// The search says something else now: the search by text goes with it.
+    fn searched_for(&mut self, cx: &mut Context<Self>) {
+        let typed = self.query.read(cx).value().to_string();
+        self.text.update(cx, |text, cx| text.set_query(&typed, cx));
+        self.cursor = None;
+        cx.notify();
+    }
+
     /// Whether the search field has the keyboard.
     pub fn is_search_focused(&self, window: &Window, cx: &App) -> bool {
         self.query.read(cx).focus_handle(cx).is_focused(window)
@@ -401,6 +414,14 @@ impl ChatsList {
         let text = self.text.read(cx);
         self.found_more = text.is_active()
             && chats_list::add_found(&mut sections, &live_rows, text.found(), PAST_LIMIT);
+        if registry.read(cx).pins().folded(Part::Found)
+            && let Some(at) = sections
+                .iter()
+                .position(|section| section.heading == Some(chats_list::FOUND_HEADING))
+        {
+            let found = sections.remove(at).folded_if(true);
+            sections.insert(at, found);
+        }
         sections
     }
 
