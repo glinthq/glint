@@ -1241,15 +1241,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<EditorItem> {
-        // A guest folder's file is its host's document, as its own window's is: opened there, then
-        // taken here. Held until this window has it.
-        let _guest_document = self.open_in_guest_host(path, cx);
-        self.join_holder(path, window, cx);
-        let repo = self.repository_for(path, cx);
-        let gutter = glint_project_host::documents::gutter_enabled(cx);
-        let (document, git, opened) = self.folder.documents.open(path, repo, gutter, cx);
-        self.subscribe_document(&document, window, cx);
-        let shown_before = !opened;
+        let (document, git, shown_before) = self.take_document(path, window, cx);
         let root = self.root(cx);
         let options = glint_tabs::items::editor::options_in(&document, root.as_deref(), cx);
         let worktree = self.worktree_of(path, cx);
@@ -1264,6 +1256,29 @@ impl Workspace {
             self.links_new_view(&item, cx);
         }
         item
+    }
+
+    /// The document of `path`, heard by this window, its change bars, and whether it was open
+    /// already.
+    pub(super) fn take_document(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (
+        Entity<Document>,
+        Option<Entity<glint_tabs::items::editor::GitGutter>>,
+        bool,
+    ) {
+        // A guest folder's file is its host's document, as its own window's is: opened there, then
+        // taken here. Held until this window has it.
+        let _guest_document = self.open_in_guest_host(path, cx);
+        self.join_holder(path, window, cx);
+        let repo = self.repository_for(path, cx);
+        let gutter = glint_project_host::documents::gutter_enabled(cx);
+        let (document, git, opened) = self.folder.documents.open(path, repo, gutter, cx);
+        self.subscribe_document(&document, window, cx);
+        (document, git, !opened)
     }
 
     /// A second view of `original`'s document (split), with the same selections.
@@ -1423,9 +1438,7 @@ impl Workspace {
 
     /// Whether a tab of this window shows `document`: a file's or a working-tree diff's.
     fn shows_document(&self, document: &Entity<Document>, cx: &App) -> bool {
-        self.items_of::<EditorItem>(cx)
-            .iter()
-            .any(|item| item.read(cx).document(cx) == *document)
+        self.file_tab_of(document, cx).is_some()
             || self
                 .items_of::<DiffItem>(cx)
                 .iter()
@@ -1507,7 +1520,7 @@ impl Workspace {
     fn revert_document(&mut self, path: Option<&Path>, cx: &mut Context<Self>) {
         let document = match path {
             Some(path) => self.document(path),
-            None => self.active_editor(cx).map(|e| e.read(cx).document(cx)),
+            None => self.document_in_front(cx),
         };
         if let Some(document) = document {
             document.update(cx, |doc, cx| doc.reload(cx));
@@ -1517,7 +1530,7 @@ impl Workspace {
     fn keep_document(&mut self, path: Option<&Path>, cx: &mut Context<Self>) {
         let document = match path {
             Some(path) => self.document(path),
-            None => self.active_editor(cx).map(|e| e.read(cx).document(cx)),
+            None => self.document_in_front(cx),
         };
         if let Some(document) = document {
             document.update(cx, |doc, cx| doc.keep_local(cx));
@@ -2201,41 +2214,36 @@ impl Workspace {
 
     /// Replaces the tab `item` (a media viewer) with the text editor on `path`, the
     /// file opened anyway (read-only when binary), in the same place.
-    fn open_as_text(
+    pub(super) fn open_as_text(
         &mut self,
         item: Option<gpui_kit::EntityId>,
         path: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Asked twice (its extension went, and the settings changed), or closed meanwhile: the tab
+        // is gone, and reading the file anyway would throw away what is not saved.
+        if item.is_some_and(|item| self.island_of(item, cx).is_none()) {
+            return;
+        }
+        // A view of the file has its document, with what is not saved: the editor takes it as it is.
+        let view = item.filter(|item| self.is_file_view(*item, cx));
         let editor = self.new_editor(path, window, cx);
+        if let Some(view) = view {
+            self.replace_tab(view, Box::new(editor), window, cx);
+            return;
+        }
         let document = editor.read(cx).document(cx);
         document.update(cx, |d, cx| d.open_anyway(cx));
-        let place = item.and_then(|item| {
-            self.all_panes().into_iter().find_map(|(_, pane)| {
-                let ix = pane
-                    .read(cx)
-                    .tabs()
-                    .iter()
-                    .position(|t| t.item.item_id() == item)?;
-                Some((pane, ix, item))
-            })
-        });
-        let (pane, index) = match place {
-            Some((pane, ix, old)) => {
-                pane.update(cx, |pane, _| {
-                    pane.take_item_quiet(old);
-                });
-                (pane, Some(ix))
-            }
-            None => {
-                let pane = self.active_pane().clone();
-                let ix = pane.read(cx).active_index() + 1;
-                (pane, Some(ix))
-            }
-        };
+        if let Some(item) = item {
+            self.replace_tab(item, Box::new(editor.clone()), window, cx);
+            self.focus_item(editor.entity_id(), window, cx);
+            return;
+        }
+        let pane = self.active_pane().clone();
+        let index = pane.read(cx).active_index() + 1;
         pane.update(cx, |pane, cx| {
-            pane.add_item(Box::new(editor), false, index, true, window, cx)
+            pane.add_item(Box::new(editor), false, Some(index), true, window, cx)
         });
         pane::focus(&pane, window, cx);
         self.schedule_save(cx);
@@ -2541,14 +2549,10 @@ impl Workspace {
             .then(|| self.document(&path))
             .flatten()
             .filter(|d| d.read(cx).is_dirty());
-        // In an editor tab, or in the diff itself: its right side edits the file too.
+        // In a tab of the file, or in the diff itself: its right side edits the file too.
         let save = unsaved.and_then(|document| {
-            let editor = self
-                .items_of::<EditorItem>(cx)
-                .into_iter()
-                .find(|editor| editor.read(cx).document(cx) == document);
-            if let Some(editor) = editor {
-                return Some(ItemHandle::save(&editor, window, cx));
+            if let Some(tab) = self.file_tab_of(&document, cx) {
+                return Some(tab.save(window, cx));
             }
             let diff = self
                 .items_of::<DiffItem>(cx)

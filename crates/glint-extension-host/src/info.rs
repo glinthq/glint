@@ -15,7 +15,7 @@ pub struct ExtensionInfo {
     pub dir: PathBuf,
     /// Its component, relative to `dir` (`code.wasm`: `extension.wasm`).
     pub wasm: PathBuf,
-    /// The API version its manifest says it was built for (`code.api`: `0.1`).
+    /// The API version its manifest says it was built for (`code.api`: `0.2`).
     pub api: String,
     /// What it may do.
     pub permissions: Permissions,
@@ -25,6 +25,8 @@ pub struct ExtensionInfo {
     pub servers: Vec<ServerHooks>,
     /// The ids of its commands (`contributes.commands`), each its id and a dot first.
     pub commands: Vec<String>,
+    /// The ids of its views (`contributes.views`), each its id and a dot first.
+    pub views: Vec<String>,
 }
 
 /// What an extension may do beyond running in the sandbox (`permissions`).
@@ -124,6 +126,24 @@ pub struct ServerCommand {
     pub args: Vec<String>,
     /// Environment variables added to Glint's own.
     pub env: Vec<(String, String)>,
+}
+
+/// A file as one of the extension's views gets it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewFile {
+    /// Its name, without its folder.
+    pub name: String,
+    /// Its text as the editor has it, saved or not.
+    pub text: String,
+    /// Whether Glint's theme is dark.
+    pub dark: bool,
+}
+
+/// What a view drew.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    /// The picture as an SVG, as the extension wrote it: nothing in it is checked.
+    pub svg: String,
 }
 
 /// Where an extension's compiled code came from on its first call.

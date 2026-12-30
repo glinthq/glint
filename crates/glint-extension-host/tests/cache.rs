@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use common::{App, Folders};
-use glint_extension_host::{CallError, Host, HostOptions, LoadError, Origin, WASMTIME_VERSION};
+use glint_extension_host::{
+    Api, CallError, Host, HostOptions, LoadError, Origin, WASMTIME_VERSION,
+};
 use glint_platform::timing::HANG_GUARD;
 use ring::digest;
 use serde_json::Value;
@@ -154,6 +156,41 @@ fn compiled_code_in_the_extension_folder_is_never_run() {
         !app.lines()
             .contains(&"hello from the extension".to_string())
     );
+}
+
+#[test]
+fn installing_fills_the_cache() {
+    let folders = common::folders("installing_fills_the_cache", "probe");
+    let app = App::new();
+    let wasm = std::fs::read(folders.extension.join("extension.wasm")).expect("component");
+    let install = |api| common::host(&app, &folders).check_and_keep("probe", &wasm, api);
+
+    // Refused for its API, and for the function 0.2 has and it does not: nothing is kept.
+    install("0.3").expect_err("an API this Glint does not give");
+    install("0.2").expect_err("a component of another API than its manifest says");
+    let empty = common::host(&app, &folders).check_and_keep("probe", b"\0asm\x0d\0\x01\0", "0.2");
+    assert!(matches!(empty, Err(LoadError::Invalid { .. })), "{empty:?}");
+    assert_eq!(cached(&folders), Vec::<PathBuf>::new());
+
+    assert_eq!(install("0.1"), Ok(Api::V0_1));
+    let files = cached(&folders);
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(
+        run(&common::host(&app, &folders), &folders),
+        Some(Origin::Cache),
+        "the first call reads what installing compiled"
+    );
+
+    // Installing the same component again keeps what is there.
+    let written = |file: &Path| {
+        std::fs::metadata(file)
+            .and_then(|m| m.modified())
+            .expect("a time")
+    };
+    let before = written(&files[0]);
+    assert_eq!(install("0.1"), Ok(Api::V0_1));
+    assert_eq!(cached(&folders), files);
+    assert_eq!(written(&files[0]), before, "it is not compiled again");
 }
 
 #[test]

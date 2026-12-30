@@ -175,10 +175,17 @@ fn taken_server_name(manifest: &Manifest, root: &Path, host: &Host) -> Option<St
         })
 }
 
+/// Glint's own folder for extensions' compiled code, beside the extensions folder `root`:
+/// `<data>/compiled-extensions`. Only Glint writes there; the extension host reads it
+/// (`glint_extension_host::HostOptions::cache`).
+pub fn compiled_folder(root: &Path) -> PathBuf {
+    root.with_file_name("compiled-extensions")
+}
+
 /// Checks the code of the extension of `manifest` in `dir`, if it has any: its
 /// component is there, and this Glint gives what it asks for. It compiles the
-/// component.
-fn check_code(manifest: &Manifest, dir: &Path) -> Result<(), Error> {
+/// component, and keeps what it compiled for the extension's first call.
+fn check_code(manifest: &Manifest, dir: &Path, root: &Path) -> Result<(), Error> {
     let (Some(code), Some(info)) = (&manifest.code, manifest.code_info(dir)) else {
         return Ok(());
     };
@@ -194,9 +201,12 @@ fn check_code(manifest: &Manifest, dir: &Path) -> Result<(), Error> {
             failed(&path, error)
         }
     })?;
-    component::check(&wasm, &code.api).map_err(|error| Error::Code {
-        wasm: code.wasm.clone(),
-        error,
+    let compiled = compiled_folder(root);
+    component::check_and_keep(&manifest.id, &wasm, &code.api, compiled).map_err(|error| {
+        Error::Code {
+            wasm: code.wasm.clone(),
+            error,
+        }
     })
 }
 
@@ -419,7 +429,7 @@ pub fn install_archive(archive: &[u8], root: &Path, host: &Host) -> Result<Insta
         super::download::unpack(archive, "extension.tar.gz", &staging, &Cancel::default())
             .map_err(|error| Error::Failed(error.to_string()))?;
         // Before it takes an installed version's place.
-        check_code(&first, &staging)?;
+        check_code(&first, &staging, root)?;
         let dest = home.join(&first.version);
         if dest.exists() {
             std::fs::remove_dir_all(&dest).map_err(|error| failed(&dest, error))?;
@@ -507,7 +517,7 @@ pub fn link_folder(folder: &Path, root: &Path, host: &Host) -> Result<Installed,
     if let Some(why) = taken_server_name(&manifest, root, host) {
         return Err(Error::Failed(why));
     }
-    check_code(&manifest, &folder)?;
+    check_code(&manifest, &folder, root)?;
     let _turn = record_turn();
     let mut all = records(root);
     let record = Record {

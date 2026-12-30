@@ -23,8 +23,8 @@ use anyhow::anyhow;
 use futures_channel::mpsc::{UnboundedSender, unbounded};
 use glint_editor::{Document, Editor};
 use glint_extension_host::{
-    CallError, Extension, ExtensionInfo, Host, HostOptions, Level, Origin, PickItem, Reply,
-    ServiceError, Services, TextEdit, WASMTIME_VERSION,
+    CallError, Extension, ExtensionInfo, Host, HostOptions, Level, Origin, PickItem, Picture,
+    Reply, ServiceError, Services, TextEdit, ViewFile, WASMTIME_VERSION,
 };
 use glint_extensions::glint::installed::Installed;
 use glint_extensions::tools::Sources;
@@ -394,6 +394,29 @@ impl Shared {
         })
     }
 
+    /// The picture of `file` in the view `view` of the extension `id`; waits for it.
+    fn draw(&self, id: &str, name: &str, view: &str, file: ViewFile) -> Result<Picture, NoPicture> {
+        if !lock(&self.infos).contains_key(id) {
+            return Err(NoPicture::Off(format!(
+                "The {name} extension is off or uninstalled."
+            )));
+        }
+        let extension = self
+            .extension(id, name)
+            .map_err(|error| NoPicture::Failed(error.to_string()))?;
+        extension.draw(view, file).wait().map_err(|error| {
+            let sentence = error.sentence(name);
+            match error {
+                CallError::Failed(said) => NoPicture::Said(said),
+                CallError::Off | CallError::Stopped { off: true, .. } => NoPicture::Off(sentence),
+                CallError::Stopped { off: false, .. } => NoPicture::Stopped(sentence),
+                CallError::Load(_) | CallError::Refused(_) | CallError::Unusable(_) => {
+                    NoPicture::Failed(sentence)
+                }
+            }
+        })
+    }
+
     /// Lets go of the code of extensions that are off or changed, and removes the compiled
     /// code of those not in `installed`.
     fn prune(&self, installed: &HashSet<String>) {
@@ -554,13 +577,11 @@ fn state(cx: &mut App) -> &mut ExtensionCode {
         let (asks, mut asked) = unbounded();
         let store = store(cx);
         let settings: SharedSettings = Arc::new(Mutex::new(store));
-        let on_disk = extensions::extensions_dir(cx).is_some();
         let options = HostOptions {
-            // An in-memory configuration (tests, screenshots) leaves nothing on disk.
-            cache: on_disk
-                .then(glint_settings::paths::data_dir)
-                .flatten()
-                .map(|data| data.join("compiled-extensions")),
+            // Where installing keeps what it compiled. An in-memory configuration (screenshots)
+            // has no folder of extensions, and leaves nothing on disk.
+            cache: extensions::glint_extensions_dir(cx)
+                .map(|root| glint_extensions::glint::installed::compiled_folder(&root)),
             ..HostOptions::default()
         };
         let shared = Arc::new(Shared {
@@ -615,6 +636,92 @@ pub fn set_options(options: HostOptions, cx: &mut App) {
 pub fn origin(id: &str, cx: &App) -> Option<Origin> {
     let code = cx.try_global::<ExtensionCode>()?;
     lock(&code.shared.running).live.get(id)?.extension.origin()
+}
+
+/// Whether the code of the extension `id` is compiled and ready, or could not be made ready: false
+/// while its first call prepares it. Never waits for that.
+pub fn is_prepared(id: &str, cx: &App) -> bool {
+    let Some(code) = cx.try_global::<ExtensionCode>() else {
+        return false;
+    };
+    match code.shared.running.try_lock() {
+        Ok(running) => running
+            .live
+            .get(id)
+            .is_some_and(|live| live.extension.origin().is_some()),
+        Err(_) => false,
+    }
+}
+
+/// Whether the code of the extension `id` was stopped three times and stays off until Glint
+/// restarts. Never waits.
+pub fn is_off(id: &str, cx: &App) -> bool {
+    cx.try_global::<ExtensionCode>().is_some_and(|code| {
+        let running = code.shared.running.try_lock();
+        running.is_ok_and(|running| running.live.get(id).is_some_and(|l| l.extension.is_off()))
+    })
+}
+
+/// Why an extension gave no picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoPicture {
+    /// The extension says so itself: its sentence (a file that is not a drawing).
+    Said(String),
+    /// Its code was stopped while it drew, for its time, its memory or a crash. The next call may
+    /// do better.
+    Stopped(String),
+    /// Its code does not run any more: it is uninstalled or turned off, or was stopped three times.
+    /// The sentence says which.
+    Off(String),
+    /// It cannot run in this Glint, or gave something that is no picture.
+    Failed(String),
+}
+
+impl NoPicture {
+    /// The sentence for the person.
+    pub fn sentence(&self) -> &str {
+        match self {
+            Self::Said(text) | Self::Stopped(text) | Self::Off(text) | Self::Failed(text) => text,
+        }
+    }
+}
+
+/// The picture the extension `id`, called `name`, draws of `text`, the file `file`'s, in its view
+/// `view`. The main thread waits for nothing: neither the text nor the picture is copied on it.
+pub fn draw(
+    (id, name): (&str, &str),
+    view: &str,
+    (file, text): (String, Rope),
+    dark: bool,
+    cx: &mut App,
+) -> Task<Result<Picture, NoPicture>> {
+    let shared = state(cx).shared.clone();
+    let (id, name, view) = (id.to_string(), name.to_string(), view.to_string());
+    let (done, drawn) = futures_channel::oneshot::channel();
+    // A thread of its own: a drawing can take ten seconds, and waits for the extension's command
+    // before it, which may be asking the person something.
+    let started = std::thread::Builder::new()
+        .name(format!("drawing of {id}"))
+        .spawn(move || {
+            let file = ViewFile {
+                name: file,
+                text: text.to_string(),
+                dark,
+            };
+            if done.send(shared.draw(&id, &name, &view, file)).is_err() {
+                log::debug!("extensions: nobody waits for this picture");
+            }
+        });
+    cx.background_spawn(async move {
+        match started {
+            Ok(_) => drawn
+                .await
+                .unwrap_or_else(|_| Err(NoPicture::Failed("Glint is quitting".to_string()))),
+            Err(error) => Err(NoPicture::Failed(format!(
+                "Glint cannot start a thread: {error}"
+            ))),
+        }
+    })
 }
 
 /// What a project's language servers ask extensions through.

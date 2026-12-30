@@ -38,12 +38,13 @@ REMAP=(
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${REMAP[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
 
-cargo build --release --locked \
-  --manifest-path "$FIXTURES/src/Cargo.toml" \
-  --target wasm32-wasip2 \
-  --target-dir "$TARGET"
-
-for name in probe sockets newer-api; do
+for name in probe sockets newer-api views; do
+  # One at a time: built together they would share the guest crate with the features of all of
+  # them, and the probe would be a component for API 0.2 too.
+  cargo build --release --locked -p "$name" \
+    --manifest-path "$FIXTURES/src/Cargo.toml" \
+    --target wasm32-wasip2 \
+    --target-dir "$TARGET"
   cp "$TARGET/wasm32-wasip2/release/${name//-/_}.wasm" "$FIXTURES/$name.wasm"
   echo "built  tests/fixtures/$name.wasm ($(wc -c <"$FIXTURES/$name.wasm" | tr -d ' ') bytes)"
 done

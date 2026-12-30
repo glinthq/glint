@@ -64,14 +64,25 @@ impl Services for Nobody {
 /// this Glint. It compiles the component, so never on the UI thread; it runs
 /// none of it.
 pub fn check(wasm: &[u8], api: &str) -> Result<(), Error> {
-    let host = Host::with_options(
+    host(None)?.check(wasm, api)?;
+    Ok(())
+}
+
+/// [`check`] for the extension `id` as it is installed: what it compiled is kept in `compiled`,
+/// Glint's folder for compiled code, where the extension's first call finds it.
+pub fn check_and_keep(id: &str, wasm: &[u8], api: &str, compiled: PathBuf) -> Result<(), Error> {
+    host(Some(compiled))?.check_and_keep(id, wasm, api)?;
+    Ok(())
+}
+
+fn host(cache: Option<PathBuf>) -> Result<Host, HostError> {
+    Host::with_options(
         Arc::new(Nobody),
         HostOptions {
             // Nothing runs, so nothing has to tick.
             manual_clock: true,
+            cache,
             ..HostOptions::default()
         },
-    )?;
-    host.check(wasm, api)?;
-    Ok(())
+    )
 }

@@ -4,8 +4,10 @@
 //! ([`extensions`]).
 
 pub mod compare;
+mod drawing;
 pub mod editor;
 pub mod extension_page;
+pub mod extension_view;
 pub mod extensions;
 pub mod log;
 pub mod markdown_preview;
@@ -16,6 +18,7 @@ pub mod remote_file;
 pub mod revision;
 pub mod terminal;
 pub mod tools;
+mod viewer;
 pub mod work;
 
 use gpui_kit::AppContext as _;

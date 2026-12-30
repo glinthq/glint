@@ -82,9 +82,9 @@ The whole file is in `crates/glint-extensions/tests/fixtures/glint/typescript/`.
 | `icon` | no | A square PNG or SVG in the folder, at most 256 px. |
 | `keywords` | no | Words search finds it by. |
 | `standsInFor` | no | The Open VSX ids (lower case) whose work it does. |
-| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands` and `configuration`. |
+| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands`, `configuration` and `views`. |
 | `downloads` | no | The programs it fetches, by name. |
-| `code` | no | `{ "wasm": "extension.wasm", "api": "0.1" }`: its code, and the API it was built for ("Code" below). |
+| `code` | no | `{ "wasm": "extension.wasm", "api": "0.1" }`: its code, and the API it was built for, `0.1` or `0.2` ("Code" below). |
 | `permissions` | no | What its code may do beyond its sandbox; only with `code`. |
 
 Paths in the manifest are relative to the extension's folder, written with `/`. A path
@@ -310,8 +310,8 @@ connector's server. Uninstalling removes the server, that entry and the secrets 
 ## Code
 
 An extension can have code: a WebAssembly component, written in Rust, which Glint runs in a
-sandbox. It can do two things in this version: answer for a language server (its command,
-options and settings), and run commands. It has no panels, no network and no way to write files
+sandbox. It can do three things in this version: answer for a language server (its command,
+options and settings), run commands, and show a file as a picture. It has no panels, no network and no way to write files
 or start programs itself. Use it only for what the manifest's data cannot say; an extension
 without code starts nothing and asks for less.
 
@@ -406,6 +406,54 @@ it leaves the screen unanswered it waits in the bell's list.
 The extension has one thread. While it waits for an answer, its other commands and hooks wait
 too, so ask only in a command, and only when you cannot go on without the answer.
 
+### Views: a file as a picture
+
+A view shows files of a kind as a picture instead of their text. It needs the API 0.2, which is 0.1
+with `draw` added; an extension built for 0.1 goes on working.
+
+```jsonc
+"glint": ">=0.12.0",                                  // older Glints have no views
+"code": { "wasm": "extension.wasm", "api": "0.2" },
+"contributes": {
+  "views": [{
+    "id": "flow.diagram", "title": "Diagram",         // the button says "Open as Diagram"
+    "files": ["*.flow", "*.flow.json"],               // patterns of a file's name
+    "fonts": ["fonts/Hand.ttf"],                      // TTF or OTF, in the extension's folder
+    "l10n": { "ru": { "title": "схему" } }            // «Открыть как схему»
+  }]
+}
+```
+
+The id starts with the extension's id and a dot. In the crate, turn on the feature `v0_2` of
+`glint-extension-api` and write `draw`:
+
+```rust
+fn draw(view: String, file: ViewFile) -> Result<Picture, String> {
+    // file.name, file.text (saved or not) and file.dark (whether the theme is dark)
+    Ok(Picture { svg: diagram(&file.text)? })
+}
+```
+
+- The extension gets the file's name and text, not its path, and needs no `files` permission for
+  it. While it draws, only `log`, `setting` and `platform` answer.
+- It gives an SVG, of at most 32 MB. Glint draws it: its texts in the view's `fonts` first, then in
+  the system's, so do not write fonts into it. A picture in it must be written into it (`data:`):
+  Glint opens no file and no address an SVG names.
+- An `Err` is a sentence for the person. When there is a picture of an earlier text it stays, with
+  the sentence above it.
+- One drawing runs at a time, and of the changes that come meanwhile only the last is drawn. A
+  drawing has 10 seconds.
+- A view works in a folder that is not trusted too: it starts nothing and reads only the file that
+  is open. With `glint.smartMode` off the file opens as text.
+
+A file whose name fits opens in the view of the extension that was installed first.
+`workbench.editorAssociations` in the person's settings decides otherwise: `"default"` is the text,
+and another view is named by its id.
+
+```jsonc
+"workbench.editorAssociations": { "*.flow": "default", "*.chart": "flow.diagram" }
+```
+
 ### Settings
 
 `configuration` adds settings. A key starts with the extension's id and a dot, and has a `type`
@@ -417,7 +465,7 @@ value as JSON text. An extension reads its own keys only.
 ### Limits, and when it fails
 
 Glint loads the code at its first call, never at start. A hook has 2 seconds of its own running,
-a command 30; waiting for the person or for a download is not counted. It has 256 MB of memory.
+a command 30, a drawing 10; waiting for the person or for a download is not counted. It has 256 MB of memory.
 
 A call that fails, crashes or runs past a limit is said once, for example "The Lua Tools
 extension stopped: it ran past its time." The code starts afresh at its next call, so keep
@@ -437,6 +485,7 @@ tab before anything runs:
   rights"
 - "Runs it as the formatter and linter of Python files, in trusted folders, with your
   user's rights" (a tool)
+- "Shows .flow files in a view of its own"
 - "Color themes: Dusk, Dusk Soft"
 - "Connects your agents to mcp.linear.app" and "Signs in through Glint (OAuth), once for every agent, or with
   a Linear API key kept in your keychain." (a connector)

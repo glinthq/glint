@@ -1933,6 +1933,17 @@ picture itself goes to the clipboard, as its own file for PNG, JPEG, GIF and TIF
 a PNG of what is shown, so it pastes anywhere), Save As…, Copy Path, Reveal in Finder.
 Open as Binary turns the tab into the text editor
 with the file opened anyway. The "Binary file" placeholder keeps its button under the text.
+**Files an extension shows** (`contributes.views`; an Excalidraw file as its drawing) open in the
+same viewer, with Open as Text in the toolbar's right corner. The text of such a file has an icon at
+the right of its header, where a Markdown file has its preview: "Open as Drawing". Both are in ⇧⌘P,
+listed only where they do something. The two are one tab: one takes the other's place, and unsaved
+text stays. The picture follows the text as it is typed; zoom and place stay. The first picture
+shows a spinner after 300 ms, with "Preparing Excalidraw…" while the extension's code is compiled.
+When there is no picture, the extension's sentence stands in the middle with Open as Text, and Try
+Again if the extension was stopped. When a later text cannot be drawn, the last picture stays,
+dimmed, and the sentence takes the place of the size in the toolbar, in amber. When the extension
+goes, the tab becomes the text editor. A `.excalidraw` file with no extension for it opens as text
+and offers the extension, by the rules of the TypeScript offer.
 
 **Agent chat** (⌘L, `workbench.action.chat.open`; product owner: "like Cursor's ⌘L: my
 local Claude Code behind my own interface"; look after shadcn's AI elements, Chat and

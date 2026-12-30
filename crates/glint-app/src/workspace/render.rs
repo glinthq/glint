@@ -1933,6 +1933,12 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowMarkdownSource, window, cx| {
                 this.show_markdown_source(window, cx)
             }))
+            .on_action(cx.listener(|this, _: &ReopenTextEditor, window, cx| {
+                this.reopen_text_editor(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleEditorType, window, cx| {
+                this.toggle_editor_type(window, cx)
+            }))
             .on_action(
                 cx.listener(|this, _: &ToggleMarkdownPreviewLock, window, cx| {
                     this.toggle_markdown_preview_lock(window, cx)

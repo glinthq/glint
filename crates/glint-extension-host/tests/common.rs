@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use glint_extension_host::*;
 
-/// The committed component `name` (`probe`, `sockets`, `newer-api`), built by
+/// The committed component `name` (`probe`, `sockets`, `newer-api`, `views`), built by
 /// `scripts/build-extension-fixtures.sh`.
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -110,6 +110,27 @@ pub fn probe(folders: &Folders) -> ExtensionInfo {
             }))
             .collect(),
         commands: COMMANDS.iter().map(|id| (*id).into()).collect(),
+        views: Vec::new(),
+    }
+}
+
+/// The extension with a view, for the component `views` in the extension folder. It has
+/// everything the probe has, so that what a drawing is refused is refused for being a drawing.
+pub fn views(folders: &Folders) -> ExtensionInfo {
+    ExtensionInfo {
+        name: "Views".into(),
+        api: "0.2".into(),
+        views: vec!["probe.picture".into()],
+        ..probe(folders)
+    }
+}
+
+/// The file `a.view` with `text`, in a dark theme.
+pub fn view_file(text: &str) -> ViewFile {
+    ViewFile {
+        name: "a.view".into(),
+        text: text.into(),
+        dark: true,
     }
 }
 

@@ -14,6 +14,7 @@ mod codex_commands;
 mod copies;
 mod editor;
 mod extensions;
+mod file_views;
 mod files;
 mod git;
 mod github;
@@ -42,6 +43,7 @@ const LIGHT: &[&[&str]] = &[
     window::LIGHT,
     popups::LIGHT,
     files::LIGHT,
+    file_views::LIGHT,
     chat::LIGHT,
     agents::LIGHT,
     tools::LIGHT,
@@ -75,6 +77,7 @@ pub(crate) fn all(demo: &Demo) -> Vec<Scene> {
     scenes.extend(window::scenes(demo));
     scenes.extend(popups::scenes(demo));
     scenes.extend(files::scenes(demo));
+    scenes.extend(file_views::scenes(demo));
     scenes.extend(chat::scenes(demo));
     scenes.extend(agents::scenes(demo));
     scenes.extend(tools::scenes(demo));

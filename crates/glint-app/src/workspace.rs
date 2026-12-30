@@ -29,6 +29,7 @@ pub(crate) mod integration;
 pub(crate) use integration::not_available;
 pub(crate) mod clone;
 pub(crate) mod extensions_window;
+mod file_views;
 mod follow;
 
 mod link_page;
@@ -562,6 +563,7 @@ impl Workspace {
                 lsp: lsp::LspState::default(),
                 readout: host.read(cx).lsp.readout.clone(),
                 extension_questions: Default::default(),
+                file_views: Default::default(),
                 links: links::LinksState::new(host.read(cx).links.places.clone()),
             },
             folder: state::Folder {
@@ -648,7 +650,7 @@ impl Workspace {
         workspace.follow_host_format(workspace.folder.host.clone().read(cx));
         workspace.watch_tools(cx);
         // Glint's own extensions: a change in any window.
-        workspace.watch_glint_extensions(cx);
+        workspace.watch_glint_extensions(window, cx);
         match root {
             Some(root) => workspace.open_project(&root, window, cx),
             None if workspace.options.first_run => workspace.open_setup(window, cx),
@@ -1127,27 +1129,6 @@ impl Workspace {
 
     // ----- panes -----
 
-    /// The tab for a file: a viewer for images and other media (its "Open as Binary"
-    /// switches to the text editor), the editor for everything else. Opening and
-    /// restoring a session both go through here.
-    fn new_file_item(
-        &mut self,
-        path: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Box<dyn ItemHandle> {
-        match glint_tabs::items::media::media_kind(path) {
-            Some(kind) => {
-                let root = self.root(cx);
-                let path = path.to_path_buf();
-                Box::new(
-                    cx.new(|cx| glint_tabs::items::media::MediaItem::new(path, kind, root, cx)),
-                )
-            }
-            None => Box::new(self.new_editor(path, window, cx)),
-        }
-    }
-
     fn new_editor_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
         let id = self.next_pane;
         self.next_pane += 1;
@@ -1512,19 +1493,12 @@ impl Workspace {
 
     /// Whether an editor tab other than `item_id` shows the document of `item_id`.
     fn another_view_shows_document(&self, item_id: EntityId, cx: &App) -> bool {
-        let editors = self.items_of::<EditorItem>(cx);
-        let diffs = self.items_of::<glint_tabs::items::tools::DiffItem>(cx);
-        // The file's document: an editor's, or a working-tree diff's.
-        let Some(document) = editors
-            .iter()
-            .find(|e| e.entity_id() == item_id)
-            .map(|e| e.read(cx).document(cx))
-            .or_else(|| {
-                diffs
-                    .iter()
-                    .find(|diff| diff.entity_id() == item_id)
-                    .and_then(|diff| diff.read(cx).document().cloned())
-            })
+        // The file's document: an editor's, a view's, or a working-tree diff's.
+        let item = self
+            .island_of(item_id, cx)
+            .map(|(_, pane, index)| pane.read(cx).tabs()[index].item.boxed_clone());
+        let Some(document) =
+            item.and_then(|item| glint_tabs::items::editor::document_of(item.as_ref(), cx))
         else {
             return false;
         };
@@ -1930,12 +1904,8 @@ impl Workspace {
             };
             let found = pane.read(cx).tabs().iter().position(|t| {
                 t.item.project_path(cx).as_deref() == Some(path)
-                    || open_document.is_some_and(|doc| {
-                        t.item
-                            .to_any_entity()
-                            .downcast::<EditorItem>()
-                            .is_ok_and(|e| e.read(cx).document(cx).entity_id() == doc)
-                    })
+                    || open_document
+                        .is_some_and(|doc| Self::is_file_tab_of(t.item.as_ref(), doc, cx))
             });
             if let Some(ix) = found {
                 let item = pane.read(cx).tabs()[ix].item.boxed_clone();
@@ -2574,24 +2544,26 @@ impl Workspace {
     ) {
         let source = self.active_pane;
         // The new split shows the same document (a second view: own caret, scroll).
-        let clone = if clone_active {
-            self.active_editor(cx)
-        } else {
-            None
-        };
+        let clone = clone_active.then(|| self.active_editor(cx)).flatten();
+        let view = clone_active.then(|| self.active_file_view(cx)).flatten();
         let new = self.new_editor_pane(window, cx);
         if !self.center.split(source, new, direction) {
             self.center = Member::Pane(new);
         }
         self.active_pane = new;
-        if let Some(original) = clone {
-            let item = self.clone_editor(&original, window, cx);
-            let item: Box<dyn ItemHandle> = Box::new(item);
-            if let Some(pane) = self.panes.get(&new).cloned() {
-                pane.update(cx, |pane, cx| {
-                    pane.add_item(item, false, None, true, window, cx);
-                });
-            }
+        let clone: Option<Box<dyn ItemHandle>> = match (clone, view) {
+            (Some(editor), _) => Some(Box::new(self.clone_editor(&editor, window, cx))),
+            (None, Some(view)) => self
+                .clone_file_view(&view, window, cx)
+                .map(|item| Box::new(item) as Box<dyn ItemHandle>),
+            (None, None) => None,
+        };
+        if let Some(item) = clone
+            && let Some(pane) = self.panes.get(&new).cloned()
+        {
+            pane.update(cx, |pane, cx| {
+                pane.add_item(item, false, None, true, window, cx);
+            });
         }
         if let Some(pane) = self.panes.get(&new) {
             pane::focus(&pane.clone(), window, cx);
@@ -4050,6 +4022,8 @@ impl Workspace {
         if !self.chat_commands_offered(cx) {
             commands.retain(|entry| !worktrees::needs_a_chat(&entry.id, cx));
         }
+        // Open as Text and Open as Drawing only for a file that has both.
+        self.keep_view_commands(&mut commands, cx);
         // Run Worktree Setup only where it can run.
         if !self.worktree_setup_offered(cx) {
             commands.retain(|entry| entry.id.as_ref() != "glint.agent.runWorktreeSetup");

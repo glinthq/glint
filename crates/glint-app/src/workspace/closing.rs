@@ -46,6 +46,11 @@ impl Workspace {
             .iter()
             .map(|item| item.entity_id())
             .chain(
+                self.items_of::<glint_tabs::items::extension_view::ExtensionView>(cx)
+                    .iter()
+                    .map(|item| item.entity_id()),
+            )
+            .chain(
                 self.items_of::<glint_tabs::items::tools::DiffItem>(cx)
                     .iter()
                     .map(|item| item.entity_id()),

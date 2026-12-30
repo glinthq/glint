@@ -166,6 +166,14 @@ const STARTS: &[(&str, usize, Gets)] = &[
         ),
     ),
     (
+        "crates/glint-shot/src/scenes/file_views.rs",
+        2,
+        Gets::Own(
+            "The screenshot tool, run from a terminal by a developer: mkfifo, whose pipe holds an \
+             extension at \"Preparing\".",
+        ),
+    ),
+    (
         "crates/glint-shot/src/scenes/files.rs",
         4,
         Gets::Own(

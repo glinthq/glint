@@ -1,0 +1,119 @@
+//! A component's functions, whichever API it was built for: what each version calls by its own
+//! generated types is one type here.
+
+use wasmtime::component::{Component, Linker};
+use wasmtime::{Result, Store};
+
+use crate::state::State;
+use crate::v0_1::types;
+use crate::{Api, Picture, ViewFile, v0_1, v0_2};
+
+/// A component linked to Glint's functions, ready to start.
+#[derive(Clone)]
+pub(crate) enum InstancePre {
+    V0_1(v0_1::BindingsPre<State>),
+    V0_2(v0_2::BindingsPre<State>),
+}
+
+impl InstancePre {
+    /// Links `component`, built for `api`. An error says that it does not have the functions
+    /// of that API's world.
+    pub(crate) fn new(linker: &Linker<State>, component: &Component, api: Api) -> Result<Self> {
+        let pre = linker.instantiate_pre(component)?;
+        Ok(match api {
+            Api::V0_1 => InstancePre::V0_1(v0_1::BindingsPre::new(pre)?),
+            Api::V0_2 => InstancePre::V0_2(v0_2::BindingsPre::new(pre)?),
+        })
+    }
+
+    pub(crate) fn instantiate(&self, store: &mut Store<State>) -> Result<Instance> {
+        Ok(match self {
+            InstancePre::V0_1(pre) => Instance::V0_1(pre.instantiate(store)?),
+            InstancePre::V0_2(pre) => Instance::V0_2(pre.instantiate(store)?),
+        })
+    }
+}
+
+/// A started component.
+pub(crate) enum Instance {
+    V0_1(v0_1::Bindings),
+    V0_2(v0_2::Bindings),
+}
+
+/// What a function with a `result<_, string>` answers.
+type Answer<T> = std::result::Result<T, String>;
+
+impl Instance {
+    pub(crate) fn language_server_command(
+        &self,
+        store: &mut Store<State>,
+        server: &str,
+        project: &str,
+    ) -> Result<Answer<types::Command>> {
+        match self {
+            Instance::V0_1(it) => it.call_language_server_command(store, server, project),
+            Instance::V0_2(it) => it.call_language_server_command(store, server, project),
+        }
+    }
+
+    pub(crate) fn initialization_options(
+        &self,
+        store: &mut Store<State>,
+        server: &str,
+        project: &str,
+    ) -> Result<Answer<Option<String>>> {
+        match self {
+            Instance::V0_1(it) => {
+                it.call_language_server_initialization_options(store, server, project)
+            }
+            Instance::V0_2(it) => {
+                it.call_language_server_initialization_options(store, server, project)
+            }
+        }
+    }
+
+    pub(crate) fn workspace_configuration(
+        &self,
+        store: &mut Store<State>,
+        server: &str,
+        project: &str,
+    ) -> Result<Answer<Option<String>>> {
+        match self {
+            Instance::V0_1(it) => {
+                it.call_language_server_workspace_configuration(store, server, project)
+            }
+            Instance::V0_2(it) => {
+                it.call_language_server_workspace_configuration(store, server, project)
+            }
+        }
+    }
+
+    pub(crate) fn run_command(
+        &self,
+        store: &mut Store<State>,
+        id: &str,
+        args: &str,
+    ) -> Result<Answer<()>> {
+        match self {
+            Instance::V0_1(it) => it.call_run_command(store, id, args),
+            Instance::V0_2(it) => it.call_run_command(store, id, args),
+        }
+    }
+
+    /// The picture of `file` in `view`; `None` from a component whose API has no `draw`.
+    pub(crate) fn draw(
+        &self,
+        store: &mut Store<State>,
+        view: &str,
+        file: ViewFile,
+    ) -> Result<Option<Answer<Picture>>> {
+        match self {
+            Instance::V0_1(_) => Ok(None),
+            Instance::V0_2(it) => {
+                let ViewFile { name, text, dark } = file;
+                let answer = it.call_draw(store, view, &v0_2::ViewFile { name, text, dark })?;
+                Ok(Some(answer.map(|picture| Picture { svg: picture.svg })))
+            }
+        }
+    }
+}

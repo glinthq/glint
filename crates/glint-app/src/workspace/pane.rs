@@ -492,16 +492,15 @@ impl Pane {
         });
         let subscription = item.subscribe(window, cx, handler);
         self.subscriptions.insert(item.item_id(), subscription);
-        let old = std::mem::replace(
-            &mut self.tabs[index],
-            Tab {
-                item,
-                preview: false,
-            },
-        );
+        // As in `add_item`: unsaved text is never a preview.
+        let preview = self.tabs[index].preview && !item.is_dirty(cx);
+        let old = std::mem::replace(&mut self.tabs[index], Tab { item, preview });
         self.subscriptions.remove(&old.item.item_id());
         if self.context_menu.as_ref().map(|(id, _)| *id) == Some(old.item.item_id()) {
             self.context_menu = None;
+        }
+        if index == self.active {
+            cx.emit(PaneEvent::Activated);
         }
         cx.notify();
         Some(old.item)
@@ -1100,7 +1099,7 @@ impl Pane {
                     action.icon,
                 )
                 .tooltip(glint_base::config::label_with_key(
-                    action.label,
+                    &action.label,
                     command,
                     cx,
                 ))

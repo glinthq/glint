@@ -20,7 +20,9 @@ use jsonc_parser::ast::{Object, ObjectProp, ObjectPropName, Value as Ast};
 use jsonc_parser::common::Range;
 use serde_json::Value;
 
-pub use code::{Code, CommandContribution, CommandNames, ConfigurationKey};
+pub use code::{
+    Code, CommandContribution, CommandNames, ConfigurationKey, ViewContribution, name_fits,
+};
 pub use glint_extension_host::{Hook, Permissions};
 
 use super::download::System;
@@ -167,6 +169,8 @@ pub struct Manifest {
     pub permissions: Permissions,
     /// The commands its code runs.
     pub commands: Vec<CommandContribution>,
+    /// The files its code shows as pictures.
+    pub views: Vec<ViewContribution>,
     /// The settings keys its code reads.
     pub configuration: Vec<ConfigurationKey>,
 }
@@ -925,6 +929,7 @@ impl<'a> Reader<'a> {
             code,
             permissions,
             commands: Vec::new(),
+            views: Vec::new(),
             configuration: Vec::new(),
         };
         if let Some(prop) = fields.get("contributes") {
@@ -952,6 +957,7 @@ impl<'a> Reader<'a> {
                 "formatters",
                 "mcpServers",
                 "commands",
+                "views",
                 "configuration",
             ],
         )?;
@@ -1067,6 +1073,18 @@ impl<'a> Reader<'a> {
                     );
                 }
                 manifest.commands.push(command);
+            }
+        }
+        if let Some(prop) = fields.get("views") {
+            self.needs_drawing(manifest.code.as_ref(), prop)?;
+            for item in self.list(prop)? {
+                let view = self.view(item, &manifest.id)?;
+                if manifest.views.iter().any(|known| known.id == view.id) {
+                    return Err(
+                        self.error(range_of(item), format!("`{}` is written twice", view.id))
+                    );
+                }
+                manifest.views.push(view);
             }
         }
         if let Some(prop) = fields.get("configuration") {
@@ -2505,6 +2523,129 @@ mod tests {
         assert!(error.starts_with("glint-extension.json:3:1: "), "{error}");
     }
 
+    /// A manifest with a view, `views` as they are written and code for `api`.
+    fn viewer(api: &str, views: &str) -> String {
+        with(&format!(
+            r#""code": {{ "wasm": "extension.wasm", "api": "{api}" }}, "contributes": {{ {views} }}"#
+        ))
+    }
+
+    /// A view read into its type and into what the host is told.
+    #[test]
+    fn views_are_read() {
+        let dir = Path::new("/ext/xx");
+        let text = viewer(
+            "0.2",
+            r#""views": [
+                 { "id": "xx.drawing", "title": "Drawing", "l10n": { "ru": { "title": "Рисунок" } },
+                   "files": ["*.excalidraw", "Board?.json"], "fonts": ["fonts/Hand.ttf", "Mono.OTF"] },
+                 { "id": "xx.plain", "title": "Plain", "files": ["*.plain"] }]"#,
+        );
+        let manifest = Manifest::parse(dir, &text, &test_host()).expect("reads");
+        assert_eq!(
+            manifest.views,
+            [
+                ViewContribution {
+                    id: "xx.drawing".into(),
+                    title: "Drawing".into(),
+                    ru: Some("Рисунок".into()),
+                    files: vec!["*.excalidraw".into(), "Board?.json".into()],
+                    fonts: vec![dir.join("fonts").join("Hand.ttf"), dir.join("Mono.OTF")],
+                },
+                ViewContribution {
+                    id: "xx.plain".into(),
+                    title: "Plain".into(),
+                    ru: None,
+                    files: vec!["*.plain".into()],
+                    fonts: Vec::new(),
+                }
+            ]
+        );
+        let info = manifest.code_info(dir).expect("it has code");
+        assert_eq!(info.views, ["xx.drawing", "xx.plain"]);
+        for (name, fits) in [
+            ("a.excalidraw", true),
+            ("A.Excalidraw", true),
+            (".excalidraw", true),
+            ("a.excalidraw.png", false),
+            ("board1.json", true),
+            ("board12.json", false),
+            ("board.json", false),
+        ] {
+            assert_eq!(manifest.views[0].fits(name), fits, "{name}");
+        }
+        for (pattern, name, fits) in [
+            ("*a*b*", "xaxbx", true),
+            ("*a*b*", "xbxax", false),
+            ("*.tar.*", "a.tar.tar.gz", true),
+            ("a", "ab", false),
+        ] {
+            assert_eq!(name_fits(pattern, name), fits, "{pattern} {name}");
+        }
+    }
+
+    /// Each mistake in a view, where it is.
+    #[test]
+    fn views_say_what_is_wrong() {
+        let view = |rest: &str| format!(r#""views": [{{ "title": "D", {rest} }}]"#);
+        for (api, views, message) in [
+            (
+                "0.2",
+                view(r#""id": ˇ"other.drawing", "files": ["*.x"]"#),
+                "`other.drawing` is not a view of this extension: `xx.` and a name of letters, \
+                 digits, dots, dashes and underscores",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": ["*.x", ˇ"drawings/*.x"]"#),
+                "`drawings/*.x` is a path: a view's files are found by their names",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": [ˇ"*.*"]"#),
+                "`*.*` would take every file: name an ending, as `*.excalidraw`",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": [ˇ"*.{x,y}"]"#),
+                "`*.{x,y}` is not a pattern of names: only `*` and `?` stand for characters",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": ["*.x", ˇ"*.x"]"#),
+                "`*.x` is written twice",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": ˇ[]"#),
+                "`files` is empty",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": ["*.x"], "fonts": ["a.ttf", ˇ"../b.ttf"]"#),
+                "`../b.ttf` leaves the extension's folder",
+            ),
+            (
+                "0.2",
+                view(r#""id": "xx.d", "files": ["*.x"], "fonts": [ˇ"a.woff2"]"#),
+                "`a.woff2` is not a TTF or OTF file",
+            ),
+            (
+                "0.1",
+                r#"ˇ"views": [{ "id": "xx.d", "title": "D", "files": ["*.x"] }]"#.to_string(),
+                "`views` need code built for extension API 0.2 (`code.api`)",
+            ),
+        ] {
+            refused_at(&viewer(api, &views), message);
+        }
+        refused_at(
+            &with(
+                r#""contributes": { ˇ"views": [{ "id": "xx.d", "title": "D", "files": ["*.x"] }] }"#,
+            ),
+            "`views` is for an extension with `code`, which this one has none of",
+        );
+    }
+
     /// A Glint outside the range refuses the extension with the version it needs; code for a later
     /// extension API needs a newer Glint (code itself reads).
     #[test]
@@ -2540,7 +2681,7 @@ mod tests {
         // Code built for a later extension API. (This version's fields read: `reads_code`.)
         assert_eq!(
             refused(&with(
-                r#""code": { "wasm": "extension.wasm", "api": "0.2" }"#
+                r#""code": { "wasm": "extension.wasm", "api": "0.3" }"#
             )),
             "Needs a newer Glint"
         );

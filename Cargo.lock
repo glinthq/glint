@@ -3270,6 +3270,7 @@ dependencies = [
  "image",
  "log",
  "markdown",
+ "resvg",
  "serde_json",
 ]
 

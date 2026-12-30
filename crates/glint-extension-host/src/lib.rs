@@ -1,7 +1,7 @@
 //! # glint-extension-host
 //!
 //! Runs the code in Glint's extensions: WebAssembly components built for Glint's extension API,
-//! `glint:extension@0.1.0` (`wit/v0.1/extension.wit`).
+//! `glint:extension@0.1.0` and `@0.2.0` (`wit/`).
 //!
 //! - **No native code.** Cranelift compiles a component to Pulley's bytecode and
 //!   wasmtime's interpreter runs it, so the notarized macOS app needs no JIT
@@ -13,7 +13,7 @@
 //! - **One thread per extension.** Each extension's instance lives on its own std thread,
 //!   started on its first call; a call returns a [`Reply`] at once, and the caller never
 //!   waits on the extension unless it asks to. No async runtime.
-//! - **Limits.** A hook may run 2 s and a command 30 s of its own time (waiting for the
+//! - **Limits.** A hook may run 2 s, a picture 10 s and a command 30 s of its own time (waiting for the
 //!   person or a download is not counted), and an extension may use 256 MB ([`Limits`]).
 //!   A stop drops the instance and the next call starts a new one; the third stop in ten
 //!   minutes leaves the extension off until Glint restarts.
@@ -84,6 +84,7 @@ mod clock;
 mod environment;
 mod error;
 mod info;
+mod instance;
 mod limits;
 mod load;
 mod paths;
@@ -91,6 +92,7 @@ mod runner;
 mod services;
 mod state;
 mod v0_1;
+mod v0_2;
 mod wasi;
 
 use std::path::{Path, PathBuf};
@@ -99,21 +101,22 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use glint_platform::Platform;
-use wasmtime::component::Linker;
+use wasmtime::component::{Component, Linker};
 use wasmtime::{Config, Engine};
 
 pub use api::Api;
 pub use clock::ManualClock;
 pub use error::{CallError, LoadError, Stop};
 pub use info::{
-    Document, ExtensionInfo, Hook, Level, Origin, Permissions, PickItem, ServerCommand,
-    ServerHooks, TextEdit,
+    Document, ExtensionInfo, Hook, Level, Origin, Permissions, PickItem, Picture, ServerCommand,
+    ServerHooks, TextEdit, ViewFile,
 };
 pub use limits::Limits;
 pub use load::WASMTIME_VERSION;
 pub use services::{ServiceError, Services};
 
 use clock::Clock;
+use instance::InstancePre;
 use runner::{Job, Runner, Shared};
 use state::{Context, State};
 
@@ -216,6 +219,7 @@ impl Host {
         let mut linker = Linker::new(&engine);
         wasi::add_to_linker(&mut linker).map_err(host_error)?;
         v0_1::add_to_linker(&mut linker).map_err(host_error)?;
+        v0_2::add_to_linker(&mut linker).map_err(host_error)?;
         let clock = if options.manual_clock {
             Clock::manual(&engine)
         } else {
@@ -260,16 +264,28 @@ impl Host {
     /// caches nothing. [`LoadError::NeedsNewerGlint`] says "Needs a newer Glint".
     pub fn check(&self, wasm: &[u8], api: &str) -> Result<Api, LoadError> {
         let (component, api) = load::compile_checked(&self.inner.engine, wasm, api)?;
-        let invalid = |error: wasmtime::Error| LoadError::Invalid {
-            message: error.to_string(),
-        };
-        let pre = self
-            .inner
-            .linker
-            .instantiate_pre(&component)
-            .map_err(invalid)?;
-        v0_1::BindingsPre::new(pre).map_err(invalid)?;
+        self.exports_all(&component, api)?;
         Ok(api)
+    }
+
+    /// [`Host::check`] for the extension `id` as it is installed: what it compiled is kept in
+    /// [`HostOptions::cache`], so its first call does not compile it again. Of a component it
+    /// refuses nothing is kept.
+    pub fn check_and_keep(&self, id: &str, wasm: &[u8], api: &str) -> Result<Api, LoadError> {
+        let inner = &self.inner;
+        let cache = inner.cache.as_deref();
+        let accept = |component: &Component, api| self.exports_all(component, api);
+        let (_, _, api) = load::load_bytes(&inner.engine, cache, id, wasm, api, accept)?;
+        Ok(api)
+    }
+
+    /// Whether `component` has every function the world of `api` exports.
+    fn exports_all(&self, component: &Component, api: Api) -> Result<(), LoadError> {
+        InstancePre::new(&self.inner.linker, component, api)
+            .map(|_| ())
+            .map_err(|error| LoadError::Invalid {
+                message: error.to_string(),
+            })
     }
 
     /// Whether the engine runs Pulley's bytecode: always, so no native code is made.
@@ -351,6 +367,12 @@ impl Extension {
         let id = id.to_string();
         let args = args.clone();
         self.submit(move |runner| runner.run_command(&id, &args))
+    }
+
+    /// The picture of `file` in its view `view` (one of its manifest's `contributes.views`).
+    pub fn draw(&self, view: &str, file: ViewFile) -> Reply<Picture> {
+        let view = view.to_string();
+        self.submit(move |runner| runner.draw(&view, file))
     }
 
     fn submit<T: Send + 'static>(

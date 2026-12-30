@@ -3,7 +3,7 @@
 # oracle needs no WebAssembly toolchain.
 [workspace]
 resolver = "3"
-members = ["probe", "sockets", "newer-api"]
+members = ["probe", "sockets", "newer-api", "views"]
 
 [workspace.package]
 version = "0.1.0"

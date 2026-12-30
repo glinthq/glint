@@ -11,6 +11,7 @@
 //! | [`language`], [`language_picker`] | Which language a file is in, and choosing another |
 //! | [`markdown`] | Markdown made ready for the preview, and where its links lead |
 //! | [`extension_host`] | The code of extensions: what asks it, and what it asks Glint for |
+//! | [`file_views`] | Which view of an extension a file opens in |
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -21,6 +22,7 @@ extern crate gpui_kit as gpui;
 pub mod blame;
 pub mod documents;
 pub mod extension_host;
+pub mod file_views;
 pub mod language;
 pub mod language_picker;
 pub mod markdown;

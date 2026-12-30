@@ -11,6 +11,8 @@ pub struct Limits {
     pub hook: Duration,
     /// A command's own running time: 30 s.
     pub command: Duration,
+    /// One picture's own running time: 10 s.
+    pub draw: Duration,
     /// All its linear memories and tables together, in bytes: 256 MB.
     pub memory: u64,
     /// The stops within [`Limits::stop_window`] that leave it off until Glint
@@ -25,6 +27,7 @@ impl Default for Limits {
         Self {
             hook: Duration::from_secs(2),
             command: Duration::from_secs(30),
+            draw: Duration::from_secs(10),
             memory: 256 * 1024 * 1024,
             stops: 3,
             stop_window: Duration::from_secs(10 * 60),

@@ -10,19 +10,22 @@ use crate::LoadError;
 pub enum Api {
     /// `glint:extension@0.1.0`: language-server hooks and commands.
     V0_1,
+    /// `glint:extension@0.2.0`: 0.1, and files shown as pictures.
+    V0_2,
 }
 
 impl Api {
     /// Every version this host gives, oldest first.
-    pub const ALL: [Api; 1] = [Api::V0_1];
+    pub const ALL: [Api; 2] = [Api::V0_1, Api::V0_2];
 
     /// The newest version this host gives.
-    pub const NEWEST: Api = Api::V0_1;
+    pub const NEWEST: Api = Api::V0_2;
 
     /// The version as a manifest's `code.api` writes it: `0.1`.
     pub fn name(self) -> &'static str {
         match self {
             Api::V0_1 => "0.1",
+            Api::V0_2 => "0.2",
         }
     }
 
@@ -50,6 +53,7 @@ impl Api {
     fn numbers(self) -> (u64, u64, u64) {
         match self {
             Api::V0_1 => (0, 1, 0),
+            Api::V0_2 => (0, 2, 0),
         }
     }
 }
@@ -77,8 +81,10 @@ mod tests {
     fn versions_read_as_manifests_and_wit_write_them() {
         assert_eq!(Api::parse("0.1"), Ok(Api::V0_1));
         assert_eq!(Api::parse("0.1.0"), Ok(Api::V0_1));
+        assert_eq!(Api::parse("0.2"), Ok(Api::V0_2));
+        assert_eq!(Api::parse("0.2.0"), Ok(Api::V0_2));
         assert!(matches!(
-            Api::parse("0.2"),
+            Api::parse("0.3"),
             Err(LoadError::NeedsNewerGlint { .. })
         ));
         assert!(matches!(

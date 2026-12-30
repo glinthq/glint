@@ -2,9 +2,13 @@
 //!
 //! Write extensions for [Glint](https://tryglint.dev) in Rust. An extension's code is a
 //! WebAssembly component built for Glint's extension API 0.1 (`glint:extension@0.1.0`,
-//! in `wit/extension.wit`), and Glint runs it in a sandbox: on its own thread, with a
-//! time limit per call, 256 MB of memory, no network and no files but the project's,
+//! in `wit/v0.1/extension.wit`), and Glint runs it in a sandbox: on its own thread, with
+//! a time limit per call, 256 MB of memory, no network and no files but the project's,
 //! when its manifest asks for them.
+//!
+//! The feature `v0_2` builds it for API 0.2 instead (`wit/v0.2/extension.wit`), for an
+//! extension that shows files as pictures (`Extension::draw`). It needs Glint 0.12 or
+//! newer, so an extension without a view keeps the default, which every Glint runs.
 //!
 //! Implement [`Extension`] for a type, register it, and build for `wasm32-wasip2`:
 //!
@@ -44,12 +48,27 @@ extern crate self as glint_extension_api;
 #[doc(hidden)]
 pub use wit_bindgen as __wit_bindgen;
 
-/// The bindings `wit-bindgen` generates from `wit/extension.wit`. Extensions use the
-/// names this crate re-exports instead.
+/// The bindings `wit-bindgen` generates from the version's `extension.wit`. Extensions use
+/// the names this crate re-exports instead.
 #[doc(hidden)]
+#[cfg(not(feature = "v0_2"))]
 pub mod bindings {
     wit_bindgen::generate!({
-        path: "wit/extension.wit",
+        path: "wit/v0.1/extension.wit",
+        world: "extension",
+        pub_export_macro: true,
+        export_macro_name: "__export_extension",
+        default_bindings_module: "glint_extension_api::bindings",
+        runtime_path: "glint_extension_api::__wit_bindgen::rt",
+    });
+}
+
+/// The bindings of API 0.2.
+#[doc(hidden)]
+#[cfg(feature = "v0_2")]
+pub mod bindings {
+    wit_bindgen::generate!({
+        path: "wit/v0.2/extension.wit",
         world: "extension",
         pub_export_macro: true,
         export_macro_name: "__export_extension",
@@ -62,12 +81,14 @@ pub use bindings::glint::extension::host;
 pub use bindings::glint::extension::types::{
     Command, Document, Level, PickItem, Platform, TextEdit,
 };
+#[cfg(feature = "v0_2")]
+pub use bindings::glint::extension::views::{Picture, ViewFile};
 
 /// What an extension does when Glint asks it. Each method has a default, so an extension
 /// implements only what its manifest declares.
 ///
-/// A method that runs too long is stopped: 2 s of its own running for a hook, 30 s for
-/// a command. Waiting for the person (a notification, a pick list) and for a download is
+/// A method that runs too long is stopped: 2 s of its own running for a hook, 10 s for a
+/// picture, 30 s for a command. Waiting for the person (a notification, a pick list) and for a download is
 /// not counted.
 pub trait Extension {
     /// The program, arguments and environment for the language server `server` in the
@@ -106,6 +127,40 @@ pub trait Extension {
         let _ = args;
         Err(format!("this extension has no command {id}"))
     }
+
+    /// Draws `file` in the view `view`, one of the manifest's `contributes.views`. It runs
+    /// again whenever the text changes. An error is a sentence for the person, shown where
+    /// the picture would be. Of the host's functions only `platform`, `log` and `setting`
+    /// answer here.
+    #[cfg(feature = "v0_2")]
+    fn draw(view: String, file: ViewFile) -> Result<Picture, String> {
+        let _ = file;
+        Err(format!("this extension has no view {view}"))
+    }
+}
+
+/// The part of [`register!`] only API 0.2 has. Which one is built is this crate's feature,
+/// so it is chosen here and not where the macro is called.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "v0_2")]
+macro_rules! __draw {
+    ($extension:ty) => {
+        fn draw(
+            view: ::std::string::String,
+            file: $crate::ViewFile,
+        ) -> ::std::result::Result<$crate::Picture, ::std::string::String> {
+            <$extension as $crate::Extension>::draw(view, file)
+        }
+    };
+}
+
+/// API 0.1 has no `draw`.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "v0_2"))]
+macro_rules! __draw {
+    ($extension:ty) => {};
 }
 
 /// Makes the type an [`Extension`] the component exports to Glint. Call it once, in the
@@ -154,6 +209,8 @@ macro_rules! register {
             ) -> ::std::result::Result<(), ::std::string::String> {
                 <$extension as $crate::Extension>::run_command(id, args)
             }
+
+            $crate::__draw!($extension);
         }
 
         $crate::bindings::__export_extension!(__GlintExtension with_types_in $crate::bindings);

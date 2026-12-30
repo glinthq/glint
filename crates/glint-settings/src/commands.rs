@@ -1019,6 +1019,20 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
         C::View,
         true,
     ),
+    // Another tab for the same file: its text, or what an extension shows it as (VS Code's ids).
+    // ⇧⌘P names the second one by the view: "Open as Drawing".
+    (
+        "workbench.action.reopenTextEditor",
+        "Open as Text",
+        C::View,
+        true,
+    ),
+    (
+        "workbench.action.toggleEditorType",
+        "Toggle Editor Type",
+        C::View,
+        true,
+    ),
     ("workbench.action.zoomIn", "Zoom In", C::View, true),
     ("workbench.action.zoomOut", "Zoom Out", C::View, true),
     ("workbench.action.zoomReset", "Reset Zoom", C::View, true),
