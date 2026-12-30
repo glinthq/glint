@@ -241,21 +241,17 @@ struct TaskTags {
 
 impl Global for TaskTags {}
 
-/// Which task a notification is about: its folder's Work host in the window, the folder
-/// (`None`: the window's own), and the task.
+/// Which task a notification is about: the window's Work host, and the task.
 #[derive(Clone, Debug)]
 pub struct TaskRef {
     /// The Work host that posted it.
     pub host: u64,
-    /// The folder of the task; `None` for the window's own.
-    pub folder: Option<std::path::PathBuf>,
     /// The task's number.
     pub number: u32,
 }
 
 /// Posts what `news` says of `task` (`title`, "065 Tasks format"), as
-/// `glint.agents.notifications` says; a click shows the task in the panel of `project`,
-/// its folder in front.
+/// `glint.agents.notifications` says; a click shows the task in the panel of `project`.
 pub fn notify_task(
     project: Rc<dyn ProjectWindow>,
     window: Option<AnyWindowHandle>,
@@ -331,7 +327,7 @@ fn clicked(
             window
                 .update(cx, |_, window, cx| {
                     window.activate_window();
-                    project.show_task(task.folder.as_deref(), task.number, window, cx);
+                    project.show_task(task.number, window, cx);
                 })
                 .ok();
             cx.activate(true);

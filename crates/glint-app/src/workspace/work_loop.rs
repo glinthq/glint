@@ -345,16 +345,7 @@ impl Workspace {
 
     /// Whether loops may run commands here: the folder of the tasks is trusted.
     fn loops_trusted(&self, cx: &App) -> bool {
-        let host = match &self.work.root {
-            None => Some(self.host().clone()),
-            Some(root) => self.guest_host(root),
-        };
-        match (host, &self.work.root) {
-            (Some(host), _) => host.read(cx).folder_trusted(),
-            // The guest folder is closed: its host has gone, its tasks may still work.
-            (None, Some(root)) => glint_base::persistence::is_trusted(root),
-            (None, None) => false,
-        }
+        self.host().read(cx).folder_trusted()
     }
 
     /// Start Loop (Loop After Approval, Continue with another check): writes the loop, and
@@ -531,7 +522,7 @@ impl Workspace {
         self.focus_tool(glint_base::tools::ToolId::Task, window, cx);
         self.sync_task(cx);
         let mut opened = false;
-        for item in self.work_items::<glint_tabs::items::work::TaskItem>(cx) {
+        for item in self.items_of::<glint_tabs::items::work::TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             opened |= panel.update(cx, |panel, cx| panel.open_loop(window, cx));
         }

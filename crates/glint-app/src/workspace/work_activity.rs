@@ -193,7 +193,7 @@ impl Workspace {
             })
             .detach();
         }
-        for item in self.work_items::<glint_tabs::items::work::TaskItem>(cx) {
+        for item in self.items_of::<glint_tabs::items::work::TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             let events = events.clone();
             panel.update(cx, |panel, cx| panel.set_activity(events, cx));

@@ -1476,8 +1476,7 @@ impl Workspace {
             self.links_files_changed(cx);
         }
         // A task's file, of the window's own folder.
-        let own = self.own_work_id();
-        self.with_work(own, cx, |this, cx| this.work_files_changed(events, cx));
+        self.work_files_changed(events, cx);
     }
 
     /// Window activation: every open document checks its file.

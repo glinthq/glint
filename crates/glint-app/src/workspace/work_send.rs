@@ -642,7 +642,7 @@ impl Workspace {
         };
         let config = self.work_config_with(settings, cx);
         let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
+            self.project.clone().as_ref(),
             &project_settings,
             cx,
         );

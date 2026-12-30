@@ -518,7 +518,7 @@ impl Workspace {
             ..State::default()
         };
         let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
+            self.project.clone().as_ref(),
             &settings,
             cx,
         );
@@ -723,11 +723,8 @@ impl Workspace {
         let Some(root) = self.work_root(cx).filter(|_| !kept.is_empty()) else {
             return;
         };
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project.clone().as_ref(), settings, cx);
         let counted = cx.background_spawn(async move {
             kept.into_iter()
                 .filter_map(|(number, path)| {
@@ -876,7 +873,7 @@ impl Workspace {
         };
         let settings = self.work_settings(cx);
         let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
+            self.project.clone().as_ref(),
             &settings,
             cx,
         );

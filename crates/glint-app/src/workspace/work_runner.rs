@@ -382,8 +382,7 @@ impl Runner {
     }
 }
 
-/// Which Work host takes each folder's tasks: one runner per folder, across windows, the one of the
-/// window whose own folder it is when that window has Work.
+/// Which Work host takes each folder's tasks: one runner per folder, across windows.
 #[derive(Default)]
 struct RunnerClaims {
     by_folder: HashMap<PathBuf, Claim>,
@@ -391,49 +390,38 @@ struct RunnerClaims {
 
 impl gpui_kit::Global for RunnerClaims {}
 
-/// A folder's runner: its window, its host, and whether the folder is that window's own.
+/// A folder's runner: its window and its host.
 struct Claim {
     window: WeakEntity<Workspace>,
     host: u64,
-    own: bool,
 }
 
 impl Workspace {
-    /// Whether this window has Work host `id` (in front or set aside).
-    fn has_work_host(&self, id: u64) -> bool {
-        self.work.id == id || self.work_window.parked.iter().any(|host| host.id == id)
-    }
-
-    /// Whether this host's runner is the one that takes `root`'s tasks now: no other runner
-    /// does, or it gives way to this one, the folder's own window's.
+    /// Whether this host's runner is the one that takes `root`'s tasks now: no other window's
+    /// does.
     pub(super) fn claims_runner(&mut self, root: &Path, cx: &mut Context<Self>) -> bool {
-        let me = Claim {
-            window: cx.entity().downgrade(),
-            host: self.work.id,
-            own: self.work.root.is_none(),
-        };
+        let host = self.work.id;
         let this = cx.entity_id();
         let other = cx
             .default_global::<RunnerClaims>()
             .by_folder
             .get(root)
-            .filter(|claim| claim.host != me.host)
-            .map(|claim| (claim.window.clone(), claim.host, claim.own));
-        if let Some((window, host, own)) = other {
-            let alive = if window.entity_id() == this {
-                self.has_work_host(host)
-            } else {
-                window
-                    .upgrade()
-                    .is_some_and(|window| window.read(cx).has_work_host(host))
-            };
-            if alive && (own || !me.own) {
-                return false;
-            }
+            .filter(|claim| claim.host != host && claim.window.entity_id() != this)
+            .map(|claim| (claim.window.clone(), claim.host));
+        if let Some((window, theirs)) = other
+            && window
+                .upgrade()
+                .is_some_and(|window| window.read(cx).work.id == theirs)
+        {
+            return false;
         }
+        let claim = Claim {
+            window: cx.entity().downgrade(),
+            host,
+        };
         cx.default_global::<RunnerClaims>()
             .by_folder
-            .insert(root.to_path_buf(), me);
+            .insert(root.to_path_buf(), claim);
         true
     }
 
@@ -560,7 +548,7 @@ impl Workspace {
         if !self.claims_runner(&root, cx) {
             if self.work.runner.gates != 0 {
                 self.work.runner.gates = 0;
-                chats_list::set_task_gates(cx.entity_id().as_u64(), self.all_task_gates(), cx);
+                chats_list::set_task_gates(cx.entity_id().as_u64(), self.work.runner.gates, cx);
             }
             self.work.runner.cleanup.not_ours();
             self.work.runner.loops.clear();
@@ -685,7 +673,7 @@ impl Workspace {
             }
         }
         self.work.runner.gates = gates.len();
-        chats_list::set_task_gates(cx.entity_id().as_u64(), self.all_task_gates(), cx);
+        chats_list::set_task_gates(cx.entity_id().as_u64(), self.work.runner.gates, cx);
 
         // A failed take turns Autostart off in its file a moment later. Until that write is read,
         // the failure alone keeps the task from being taken again (and its fixer from hearing of
@@ -1602,11 +1590,8 @@ impl Workspace {
             return;
         };
         let there_already = matches!(entry.task.live, Place::Machine { .. });
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project.clone().as_ref(), settings, cx);
         let take = glint_pickers::machines::Take {
             project: root,
             data,
@@ -1745,11 +1730,8 @@ impl Workspace {
             _ => None,
         };
         let config = self.work_config_with(&settings.glint, cx);
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project.clone().as_ref(), settings, cx);
         let unset = existing.is_some() && self.work.runner.cleanup.take_unset(number);
         // A task taken before, whose worktree is gone: its work is on this branch.
         let branch = entry.task.file.fields.branch.clone();
@@ -1940,9 +1922,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<StartedChat> {
-        // The chat is of the task's folder, a guest's when Work shows one.
-        let folder = self.work.root.clone();
-        let mut ctx = self.tool_context_for(folder.as_deref(), cx);
+        let mut ctx = self.tool_context_for(None, cx);
         // AgentItem seeds the app's model menu and Several Agents from its context.
         // A task in another folder needs its own choices only until its agent is picked.
         let restore = (!Arc::ptr_eq(&ctx.settings, &start.settings)).then(|| {
@@ -3226,7 +3206,6 @@ impl Workspace {
         let workspace = std::rc::Rc::new(super::windows::WorkspaceWindow(cx.entity().downgrade()));
         let task = crate::os_notifications::TaskRef {
             host: self.work.id,
-            folder: self.work.root.clone(),
             number,
         };
         crate::os_notifications::notify_task(workspace, self.work.window, task, &title, news, cx);
@@ -3240,39 +3219,6 @@ impl Workspace {
         // and the panel said the tab is not part of a task.
         self.work.picked = Some((number, self.front_item_id(cx)));
         self.sync_task(cx);
-    }
-
-    /// Shows task `number` of `folder` (`None`: the window's own). Only the window's own folder's
-    /// tasks are shown here; a set-aside host's opens its task's file.
-    pub fn show_task_of(
-        &mut self,
-        folder: Option<&Path>,
-        number: u32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.work.root.as_deref() == folder {
-            self.show_task(number, window, cx);
-            return;
-        }
-        let Some(id) = self
-            .work_window
-            .parked
-            .iter()
-            .find(|host| host.root.as_deref() == folder)
-            .map(|host| host.id)
-        else {
-            return;
-        };
-        self.with_work(id, cx, |this, cx| {
-            this.work.picked = Some((number, None));
-            this.open_task_file(number, window, cx);
-        });
-        self.sync_guests(window, cx);
-        if self.work.id == id {
-            self.focus_tool(ToolId::Task, window, cx);
-            self.sync_task(cx);
-        }
     }
 
     /// Import Specs: a task for every spec that is not done and has none.

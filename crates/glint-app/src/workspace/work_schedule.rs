@@ -383,7 +383,7 @@ impl Workspace {
                 self.work.picked = Some((number, self.front_item_id(cx)));
                 self.focus_tool(glint_base::tools::ToolId::Task, window, cx);
                 self.sync_task(cx);
-                for item in self.work_items::<glint_tabs::items::work::TaskItem>(cx) {
+                for item in self.items_of::<glint_tabs::items::work::TaskItem>(cx) {
                     let panel = item.read(cx).panel().clone();
                     panel.update(cx, |panel, cx| panel.make_recurring(window, cx));
                 }
@@ -661,7 +661,6 @@ impl Workspace {
         );
         let task = crate::os_notifications::TaskRef {
             host: self.work.id,
-            folder: self.work.root.clone(),
             number,
         };
         crate::os_notifications::notify_task(

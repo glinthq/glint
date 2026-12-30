@@ -297,9 +297,8 @@ pub struct Workspace {
     pub popup_latencies: Vec<Duration>,
     /// The pickers, dialogs and menus over the window, and what each was opened for.
     popups: state::Popups,
-    /// Work in the window, beside its own folder's (`Workspace::work`, which takes turns with those
-    /// set aside here).
-    work_window: state::WorkWindow,
+    /// The project whose main chat the window has, by its main checkout.
+    main_project: Option<PathBuf>,
     /// What the window has of its folder, and of the folders of the guest tabs.
     folder: state::Folder,
     /// Language tooling: linters, formatters, language servers, links in code.
@@ -563,7 +562,7 @@ impl Workspace {
         lint.shared = host.read(cx).lint.shared.clone();
         let mut workspace = Self {
             popups: state::Popups::default(),
-            work_window: state::WorkWindow::default(),
+            main_project: None,
             tooling: state::Tooling {
                 lint,
                 dev_tools: dev_tools::DevToolsState::default(),
@@ -933,8 +932,7 @@ impl Workspace {
                     this.remember_branch(project.read(cx).git().head.clone(), cx);
                     this.refresh_git_views(cx);
                     // A branch may have moved: the tasks' branches and copies with it.
-                    let own = this.own_work_id();
-                    this.with_work(own, cx, |this, cx| this.work_git_changed(cx));
+                    this.work_git_changed(cx);
                     cx.notify();
                 }
                 project::ProjectUpdate::Index(_) => cx.notify(),
@@ -942,8 +940,7 @@ impl Workspace {
                 // Files git ignores: beyond the tree only an open one follows the disk, which
                 // the folder's host does, and a worktree's task file the Work tool follows.
                 project::ProjectUpdate::IgnoredFiles(events) => {
-                    let own = this.own_work_id();
-                    this.with_work(own, cx, |this, cx| this.work_files_changed(events, cx));
+                    this.work_files_changed(events, cx);
                 }
                 project::ProjectUpdate::Repository => this.repository_replaced(cx),
                 // The folder of agent worktrees may be another one, and a change in the
@@ -4086,7 +4083,7 @@ impl Workspace {
             commands.retain(|entry| entry.id.as_ref() != "glint.agent.stopWorkflow");
         }
         // Compare Runs only for a run of several. The main chat's in a window that has one.
-        if self.work_window.main_project.is_none() {
+        if self.main_project.is_none() {
             commands.retain(|entry| !main_chat::MAIN_CHAT_COMMANDS.contains(&entry.id.as_ref()));
         }
         if !self.runs_chat_in_sight(cx) {

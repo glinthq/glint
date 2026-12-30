@@ -12,7 +12,7 @@ use super::{
     BranchPickerState, Closed, ExtensionsPickerState, LanguagePickerState, LocationsPickerState,
     Overlay, PopupState, SetupPage, SnippetPickerState, StatusPickerState, ThemePickerState,
     agents, clone, dev_tools, editor_menu, extension_code, format, front, git_prompt, github,
-    link_page, links, lint, locale, lsp, popup, store_reviews, work, work_picker, work_youtrack,
+    link_page, links, lint, locale, lsp, popup, store_reviews, work_picker, work_youtrack,
 };
 use glint_base::notifications::Notifications;
 use glint_project_host::project_host::ProjectHost;
@@ -67,19 +67,6 @@ pub(super) struct Popups {
     pub(super) title_menu: Option<(Overlay, glint_base::open_menu::OpenMenu)>,
     /// The editor's context menu, while it is open.
     pub(super) editor_menu: Option<editor_menu::EditorMenu>,
-}
-
-/// Work in the window, beside its own folder's (`Workspace::work`, which takes turns with those
-/// set aside here).
-#[derive(Default)]
-pub(super) struct WorkWindow {
-    /// Other folders' tasks, set aside: their reads and runners go on. Since nothing follows the
-    /// tab in front, none is set aside any more; folding this away is left for later.
-    pub(super) parked: Vec<work::WorkHost>,
-    /// The project whose main chat the window has, by its main checkout.
-    pub(super) main_project: Option<PathBuf>,
-    /// A set-aside folder's work runs now (`with_work`): what it does is not drawn.
-    pub(super) parked_turn: bool,
 }
 
 /// What the window has of its folder, and of the folders of the guest tabs.

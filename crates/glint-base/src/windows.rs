@@ -34,8 +34,8 @@ pub trait ProjectWindow {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Entity<AgentView>>;
-    /// Shows task `number` of `folder` (`None`: the window's own) in the Work panel.
-    fn show_task(&self, folder: Option<&Path>, number: u32, window: &mut Window, cx: &mut App);
+    /// Shows task `number` in the Work panel.
+    fn show_task(&self, number: u32, window: &mut Window, cx: &mut App);
     /// The Chats tools follow the projects' main chats.
     fn sync_chats_lists(&self, cx: &mut App);
     /// Says that the main chat's record, put `aside`, could not be read.

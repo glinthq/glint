@@ -48,14 +48,11 @@ use glint_tabs::items::markdown_preview::MarkdownPreview;
 use glint_tabs::items::tools::AgentItem;
 use glint_tabs::items::work::{BoardItem, TaskItem, WorkItem};
 
-/// What the window knows of one folder's tasks: the window's own folder's, or a guest folder's
-/// while one of its tabs is in front.
+/// What the window knows of its folder's tasks.
 #[derive(Default)]
 pub(crate) struct WorkHost {
     /// Which host this is, so work that comes back later finds it ([`Workspace::with_work`]).
     pub(super) id: u64,
-    /// The guest folder whose tasks these are; `None` for the window's own folder.
-    pub(super) root: Option<PathBuf>,
     /// The tasks as last read.
     pub(super) snapshot: Snapshot,
     /// The read in progress.
@@ -203,7 +200,8 @@ impl Workspace {
         let mut config = Config::new(&settings.work_folder, &settings.work_also_numbered)
             .with_lessons(&settings.work_lessons);
         if let Some(repo) = self
-            .work_project(cx)
+            .project
+            .clone()
             .and_then(|p| p.read(cx).project().repository().cloned())
         {
             config.git = repo.options().clone();
@@ -215,108 +213,32 @@ impl Workspace {
         config
     }
 
-    /// The folder whose tasks Work shows now.
+    /// The folder whose tasks Work shows: the window's own.
     pub(super) fn work_root(&self, cx: &App) -> Option<PathBuf> {
-        match &self.work.root {
-            Some(root) => Some(root.clone()),
-            None => self
-                .project
-                .as_ref()
-                .map(|p| p.read(cx).root().to_path_buf()),
-        }
+        self.root(cx)
     }
 
-    /// The project of the folder whose tasks Work shows now: a guest folder's is held by
-    /// its host while one of its tabs is open.
-    pub(super) fn work_project(
-        &self,
-        cx: &App,
-    ) -> Option<Entity<glint_base::project::ProjectState>> {
-        match &self.work.root {
-            None => self.project.clone(),
-            Some(root) => self
-                .guest_host(root)
-                .and_then(|host| host.read(cx).project().cloned()),
-        }
-    }
-
-    /// Runs `f` with Work host `id` in place: what comes back later (a read, a runner's step,
-    /// a chat that changed) acts on the folder it was started for, even when another folder
-    /// is in front now. A set-aside host's turn draws nothing. `None` when the host is gone.
+    /// Runs `f` when Work is still that of host `id`: what comes back later (a read, a runner's
+    /// step, a chat that changed) is dropped once the window shows another folder.
     pub(super) fn with_work<R>(
         &mut self,
         id: u64,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut Self, &mut Context<Self>) -> R,
     ) -> Option<R> {
-        if self.work.id == id {
-            return Some(f(self, cx));
-        }
-        let at = self
-            .work_window
-            .parked
-            .iter()
-            .position(|host| host.id == id)?;
-        std::mem::swap(&mut self.work, &mut self.work_window.parked[at]);
-        let shown = self.work_window.parked[at].id;
-        let was = std::mem::replace(&mut self.work_window.parked_turn, true);
-        let result = f(self, cx);
-        self.work_window.parked_turn = was;
-        // The host in front goes back in place, wherever it is in the list now.
-        match self
-            .work_window
-            .parked
-            .iter()
-            .position(|host| host.id == shown)
-        {
-            Some(at) => std::mem::swap(&mut self.work, &mut self.work_window.parked[at]),
-            None => log::warn!("the Work host in front went away during another's turn"),
-        }
-        Some(result)
-    }
-
-    /// The Work tabs of type `T` that show the folder in front: none while a set-aside
-    /// folder's work runs, so it draws nothing.
-    pub(super) fn work_items<T: 'static>(&self, cx: &App) -> Vec<Entity<T>> {
-        if self.work_window.parked_turn {
-            return Vec::new();
-        }
-        self.items_of::<T>(cx)
-    }
-
-    /// The id of the window's own folder's Work host.
-    pub(super) fn own_work_id(&self) -> u64 {
-        if self.work.root.is_none() {
-            return self.work.id;
-        }
-        self.work_window
-            .parked
-            .iter()
-            .find(|host| host.root.is_none())
-            .map_or(self.work.id, |host| host.id)
-    }
-
-    /// The gates of every folder's runner in this window (the title bar's count).
-    pub(super) fn all_task_gates(&self) -> usize {
-        self.work.runner.gates
-            + self
-                .work_window
-                .parked
-                .iter()
-                .map(|host| host.runner.gates)
-                .sum::<usize>()
+        (self.work.id == id).then(|| f(self, cx))
     }
 
     /// Whether the window shows a Work tool or a task panel.
     fn has_work_tools(&self, cx: &App) -> bool {
-        !self.work_items::<WorkItem>(cx).is_empty()
-            || !self.work_items::<TaskItem>(cx).is_empty()
-            || !self.work_items::<BoardItem>(cx).is_empty()
+        !self.items_of::<WorkItem>(cx).is_empty()
+            || !self.items_of::<TaskItem>(cx).is_empty()
+            || !self.items_of::<BoardItem>(cx).is_empty()
     }
 
     /// The boards of the window (one, unless a saved layout had two).
     pub(super) fn boards(&self, cx: &App) -> Vec<Entity<BoardView>> {
-        self.work_items::<BoardItem>(cx)
+        self.items_of::<BoardItem>(cx)
             .into_iter()
             .map(|item| item.read(cx).board().clone())
             .collect()
@@ -365,7 +287,7 @@ impl Workspace {
             let cursor = Some(glint.agent_cursor_path.clone().unwrap_or_default());
             let past = cx.new(|cx| FolderChats::new(root.clone(), codex, cursor, cx));
             let id = self.work.id;
-            let mut subscriptions = vec![
+            let subscriptions = vec![
                 cx.observe(&registry, move |this, _, cx| {
                     this.with_work(id, cx, |this, cx| {
                         this.read_ended_chats(cx);
@@ -378,25 +300,6 @@ impl Workspace {
                 // A closed window's gates no longer count in the title bar and the badge.
                 cx.on_release(move |_, cx| chats_list::set_task_gates(owner, 0, cx)),
             ];
-            // A guest folder's moved branches and task files, as the window's own project's are
-            // followed through its subscription.
-            if self.work.root.is_some()
-                && let Some(project) = self.work_project(cx)
-            {
-                subscriptions.push(cx.subscribe(
-                    &project,
-                    move |this, _, update: &glint_base::project::ProjectUpdate, cx| match update {
-                        glint_base::project::ProjectUpdate::Git => {
-                            this.with_work(id, cx, |this, cx| this.work_git_changed(cx));
-                        }
-                        glint_base::project::ProjectUpdate::Files(events)
-                        | glint_base::project::ProjectUpdate::IgnoredFiles(events) => {
-                            this.with_work(id, cx, |this, cx| this.work_files_changed(events, cx));
-                        }
-                        _ => {}
-                    },
-                ));
-            }
             self.work._subscriptions = subscriptions;
             self.work.past = Some(past);
             let data = glint_settings::paths::data_dir();
@@ -414,7 +317,7 @@ impl Workspace {
         }
         let settings = &self.work_settings(cx).glint;
         let loose = settings.work_loose_chats;
-        for item in self.work_items::<WorkItem>(cx) {
+        for item in self.items_of::<WorkItem>(cx) {
             let list = item.read(cx).list().clone();
             list.update(cx, |list, cx| list.set_loose_chats(loose, cx));
         }
@@ -429,7 +332,8 @@ impl Workspace {
             return;
         }
         let Some(repo) = self
-            .work_project(cx)
+            .project
+            .clone()
             .and_then(|p| p.read(cx).project().repository().cloned())
         else {
             return;
@@ -469,7 +373,6 @@ impl Workspace {
         // where they are and are no longer the runner's.
         let window = self.work.window;
         glint_agent_ui::agent::chats_list::set_task_gates(cx.entity_id().as_u64(), 0, cx);
-        self.work_window.parked.clear();
         self.work = WorkHost {
             id: next_work_id(),
             window,
@@ -550,7 +453,7 @@ impl Workspace {
         };
         let config = self.work_config_unplaced(settings, cx);
         if !self.work.read_once {
-            for list in self.work_items::<WorkItem>(cx) {
+            for list in self.items_of::<WorkItem>(cx) {
                 let list = list.read(cx).list().clone();
                 list.update(cx, |list, cx| list.set_loading(Loading::Quiet, cx));
             }
@@ -561,7 +464,7 @@ impl Workspace {
                 this.update(cx, |this, cx| {
                     this.with_work(work_id, cx, |this, cx| {
                         if !this.work.read_once {
-                            for list in this.work_items::<WorkItem>(cx) {
+                            for list in this.items_of::<WorkItem>(cx) {
                                 let list = list.read(cx).list().clone();
                                 list.update(cx, |list, cx| list.set_loading(Loading::Spinner, cx));
                             }
@@ -939,7 +842,7 @@ impl Workspace {
         }
         let snapshot = self.work.snapshot.clone();
         let loose = settings.work_loose_chats;
-        for item in self.work_items::<WorkItem>(cx) {
+        for item in self.items_of::<WorkItem>(cx) {
             let list = item.read(cx).list().clone();
             let snapshot = snapshot.clone();
             list.update(cx, |list, cx| {
@@ -970,7 +873,7 @@ impl Workspace {
     fn push_work_chats_with(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
         let chats = self.work_chats(cx);
         let links = self.chat_links();
-        for item in self.work_items::<WorkItem>(cx) {
+        for item in self.items_of::<WorkItem>(cx) {
             let list = item.read(cx).list().clone();
             let (chats, links) = (chats.clone(), links.clone());
             list.update(cx, |list, cx| list.set_chats(chats, links, cx));
@@ -1100,12 +1003,12 @@ impl Workspace {
             }
             None => Vec::new(),
         };
-        for item in self.work_items::<WorkItem>(cx) {
+        for item in self.items_of::<WorkItem>(cx) {
             let list = item.read(cx).list().clone();
             list.update(cx, |list, cx| list.set_current(number, cx));
         }
         let review = number.and_then(|n| self.work.snapshot.reviews.get(&n).cloned());
-        for item in self.work_items::<TaskItem>(cx) {
+        for item in self.items_of::<TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             let (entry, chats, review) = (entry.clone(), chats.clone(), review.clone());
             let known = number.and_then(|n| self.work.snapshot.roles.get(&n).cloned());
@@ -1320,7 +1223,7 @@ impl Workspace {
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
                     if let Err(err) = settled {
-                        for item in this.work_items::<TaskItem>(cx) {
+                        for item in this.items_of::<TaskItem>(cx) {
                             let panel = item.read(cx).panel().clone();
                             panel.update(cx, |panel, cx| panel.lesson_failed(number, &line, cx));
                         }
@@ -1886,7 +1789,7 @@ impl Workspace {
                 preview
             }
         };
-        for item in self.work_items::<TaskItem>(cx) {
+        for item in self.items_of::<TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             let (path, view) = (path.clone(), preview.clone().into());
             panel.update(cx, |panel, cx| panel.set_document_view(path, view, cx));
@@ -2151,7 +2054,7 @@ impl Workspace {
                 self.sync_task(cx);
                 let keep = id == "glint.work.keepAllLessons";
                 let mut done = false;
-                for item in self.work_items::<TaskItem>(cx) {
+                for item in self.items_of::<TaskItem>(cx) {
                     let panel = item.read(cx).panel().clone();
                     done |= panel.update(cx, |panel, cx| {
                         if keep {
@@ -2218,7 +2121,7 @@ impl Workspace {
                         } else {
                             glint_work_ui::GateField::BackToResearch
                         };
-                        for item in self.work_items::<TaskItem>(cx) {
+                        for item in self.items_of::<TaskItem>(cx) {
                             let panel = item.read(cx).panel().clone();
                             panel.update(cx, |panel, cx| panel.open_gate_field(field, window, cx));
                         }
@@ -2406,7 +2309,7 @@ impl Workspace {
     /// "Work: Open Board": the window's board in the centre, brought to the front when it is open
     /// already.
     pub fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(existing) = self.work_items::<BoardItem>(cx).into_iter().next() {
+        if let Some(existing) = self.items_of::<BoardItem>(cx).into_iter().next() {
             self.focus_item(existing.entity_id(), window, cx);
             return;
         }
@@ -2462,28 +2365,12 @@ impl Workspace {
 
     /// The board's view and filter, as the layout keeps them.
     pub(super) fn saved_board(&self) -> Option<SavedBoard> {
-        // The layout is the window's own folder's, whichever folder is in front.
-        if self.work.root.is_none() {
-            return self.work.board.clone();
-        }
-        self.work_window
-            .parked
-            .iter()
-            .find(|host| host.root.is_none())
-            .and_then(|host| host.board.clone())
+        self.work.board.clone()
     }
 
     /// The board's view and filter from a saved layout.
     pub(super) fn restore_saved_board(&mut self, saved: Option<SavedBoard>) {
-        match self
-            .work_window
-            .parked
-            .iter_mut()
-            .find(|host| host.root.is_none())
-        {
-            Some(own) if self.work.root.is_some() => own.board = saved,
-            _ => self.work.board = saved,
-        }
+        self.work.board = saved;
     }
 
     /// Keeps the first board's view and filter for the project.

@@ -662,11 +662,11 @@ impl Workspace {
 
     /// Whether the Work tool or a board is on the screen.
     fn work_is_seen(&self, cx: &gpui_kit::App) -> bool {
-        self.work_items::<WorkItem>(cx)
+        self.items_of::<WorkItem>(cx)
             .iter()
             .any(|item| self.is_in_sight(item.entity_id(), cx))
             || self
-                .work_items::<BoardItem>(cx)
+                .items_of::<BoardItem>(cx)
                 .iter()
                 .any(|item| self.is_in_sight(item.entity_id(), cx))
     }
@@ -679,7 +679,7 @@ impl Workspace {
             self.work.issues.looking = None;
             return;
         };
-        if self.work_window.parked_turn || !self.work.read_once {
+        if !self.work.read_once {
             return;
         }
         let work_id = self.work.id;
@@ -789,7 +789,7 @@ impl Workspace {
             updating: number.is_some_and(|n| issues.updating.contains(&n)),
             problem: problem.map(|why| why.text(locale)),
         };
-        for item in self.work_items::<TaskItem>(cx) {
+        for item in self.items_of::<TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             let note = note.clone();
             panel.update(cx, |panel, cx| panel.set_issue_note(note, cx));
