@@ -1516,7 +1516,7 @@ impl AgentView {
         let snapshot = self.worktree.worktree.is_some() && snapshots_on(cx);
         let running = self.session.thread().is_running();
         let skills = self.skills_wanted(std::iter::once(text), cx);
-        if running || !(snapshot || skills.is_some()) {
+        if running || !(snapshot || skills.is_some() || self.before_message.is_some()) {
             return false;
         }
         let shown = self.session.show_message(text, attachments);
@@ -1551,7 +1551,8 @@ impl AgentView {
         };
         let texts = messages.iter().map(|message| message.text.as_str());
         let skills = self.skills_wanted(texts, cx);
-        if snapshot.is_none() && skills.is_none() {
+        let before = self.before_message.clone().map(|before| before(cx));
+        if snapshot.is_none() && skills.is_none() && before.is_none() {
             self.send_shown_now(messages, reread, cx);
             return;
         }
@@ -1562,6 +1563,9 @@ impl AgentView {
             (taken, skills.map(|folder| skills::read_for(&folder)))
         });
         let task = cx.spawn(async move |this, cx| {
+            if let Some(before) = before {
+                before.await;
+            }
             let (taken, mut skills) = take.await;
             if skills.is_none() {
                 // A message that joined these meanwhile may call one.

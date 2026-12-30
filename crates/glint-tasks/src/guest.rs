@@ -754,6 +754,26 @@ pub fn place(
     })
 }
 
+/// Says in the task that its work began on `branch`, at the commit `start` there. `lacks`: what
+/// the branch began from (`origin/main`) and how many commits only this machine has, which the
+/// agent there does not see.
+pub fn started(
+    document: &mut Value,
+    branch: &str,
+    start: &str,
+    lacks: Option<(&str, u32)>,
+) -> Result<()> {
+    json::set_branch(document, branch, start)?;
+    if let Some((base, commits)) = lacks {
+        let event = json!({
+            "task": document["number"], "at": crate::activity::now(), "kind": "started-from",
+            "base": base, "commits": commits,
+        });
+        push_event(document, event);
+    }
+    Ok(())
+}
+
 /// The task is on this machine again: it no longer names a copy. A task that names another copy
 /// keeps it.
 pub fn end(dir: &Path, guest: &str) -> Result<()> {

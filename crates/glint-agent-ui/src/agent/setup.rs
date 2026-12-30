@@ -299,6 +299,13 @@ impl AgentView {
         self.session.set_task_there(dir, role);
     }
 
+    /// Has each message that starts a turn wait for `before`. A task on another machine is brought
+    /// up to date there first. `before` runs while this chat, and maybe its window, are being
+    /// changed: what changes them belongs into the task it returns.
+    pub fn set_before_message(&mut self, before: super::BeforeMessage) {
+        self.before_message = Some(before);
+    }
+
     // ----- reading -----
 
     /// The setup for the chat's worktree, and whether its folder is trusted. Reads files:

@@ -182,6 +182,12 @@ pub trait PickerDelegate: Sized + 'static {
         None
     }
 
+    /// Whether row `ix` is a result that cannot be picked now: navigation skips it and it is never
+    /// confirmed. [`Self::render_match`] draws it dimmed, with the reason.
+    fn is_disabled(&self, _ix: usize) -> bool {
+        false
+    }
+
     /// The content of result row `ix` (the picker draws the row chrome:
     /// height, padding, selection fill, click handling). See [`PickerRow`].
     fn render_match(
@@ -424,9 +430,11 @@ impl<D: PickerDelegate> Picker<D> {
         cx.notify();
     }
 
-    /// Whether row `ix` can be selected (it exists and is not a heading).
+    /// Whether row `ix` can be selected (it exists, is not a heading and is not disabled).
     pub fn is_selectable(&self, ix: usize) -> bool {
-        ix < self.delegate.match_count() && self.delegate.section_header(ix).is_none()
+        ix < self.delegate.match_count()
+            && self.delegate.section_header(ix).is_none()
+            && !self.delegate.is_disabled(ix)
     }
 
     fn select_nearest(
@@ -439,7 +447,7 @@ impl<D: PickerDelegate> Picker<D> {
         let count = self.delegate.match_count();
         let delegate = &self.delegate;
         let target = nav::step_selectable(from, count, delta, true, |ix| {
-            delegate.section_header(ix).is_none()
+            delegate.section_header(ix).is_none() && !delegate.is_disabled(ix)
         });
         if let Some(ix) = target {
             if ix != self.delegate.selected_index() {

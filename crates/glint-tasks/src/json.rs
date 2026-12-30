@@ -357,14 +357,22 @@ pub(crate) fn array<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value
 }
 pub(crate) fn record_branch(dir: &Path, branch: &str, start: &str) -> Result<()> {
     update(dir, |v| {
-        v["branch"] = json!(branch);
-        v["branch_start"] = json!(start);
+        // A copy on another machine is of a branch it no longer has.
         if let Some(obj) = v.as_object_mut() {
-            obj.remove("merged");
-            obj.remove("pull_request");
+            obj.remove("away");
         }
-        event(v, "branch", "Glint")
+        set_branch(v, branch, start)
     })
+}
+/// Says in the task that its work is on `branch`, which began at the commit `start`.
+pub(crate) fn set_branch(v: &mut Value, branch: &str, start: &str) -> Result<()> {
+    v["branch"] = json!(branch);
+    v["branch_start"] = json!(start);
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("merged");
+        obj.remove("pull_request");
+    }
+    event(v, "branch", "Glint")
 }
 fn event(v: &mut Value, kind: &str, actor: &str) -> Result<()> {
     event_at(v, kind, actor, crate::activity::now())
