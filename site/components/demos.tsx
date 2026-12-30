@@ -7,7 +7,7 @@ import type { Strings } from "@/lib/content";
 import { KbdGroup } from "./ui/kbd";
 import { ACCENTS } from "@/lib/look";
 import { keysFor, shownSystem, type System } from "@/lib/os";
-import { agentMark, conversation, fileRow, tabs, Code, codeLine, Line, TitleBar } from "./window";
+import { agentMark, conversation, fileRow, inOrder, tabs, Code, codeLine, Line, TitleBar } from "./window";
 
 type Props = { system: System; s: Strings; ru: boolean };
 type Children = { children: React.ReactNode };
@@ -175,9 +175,7 @@ export function ChatsDemo({ system, s, ru }: Props) {
             </label>
           ))}
           <div className="history">
-            <div className="sc-l">{ru ? "Вчера" : "Yesterday"}</div>
             <div className="row dim"><span>✳</span>{ru ? "Настрой сборку релиза" : "Set up the release build"}<span className="gs">{ru ? "1 дн." : "1d"}</span></div>
-            <div className="sc-l">{ru ? "За неделю" : "Previous 7 Days"}</div>
             <div className="row dim"><span>✳</span>{ru ? "Как мигает курсор?" : "Explain the caret blink"}<span className="gs">{ru ? "2 дн." : "2d"}</span></div>
           </div>
         </div>
@@ -228,9 +226,9 @@ function Review({ task, s, ru }: { task: DemoTask; s: Strings; ru: boolean }) {
   const folded = task.first + first - 1;
   // Keep the shape of the code and drop what every line shares, so a phone has room for it.
   const cut = indentOf(lines[first]);
-  const shown = (from: number, to: number | undefined, n: number) => lines.slice(from, to)
+  const shown = (from: number, to: number | undefined, n: number) => inOrder(lines.slice(from, to)
     .map((line, i) => ({ line, n: n + i })).filter(({ line }) => !line || indentOf(line) >= cut)
-    .map(({ line, n }) => codeLine(line.slice(cut), n));
+    .map(({ line, n }) => codeLine(line.slice(cut), n)));
   const context = (
     <>
       {folded ? <div className="row sel">{ru ? `▾ Без изменений ${folded}` : `▾ ${folded} unchanged lines`}</div> : null}

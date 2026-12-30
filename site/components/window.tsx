@@ -1,7 +1,7 @@
 // The Glint window, drawn in HTML and CSS: one element with role="img", no script, no canvas, and
 // no image but the agent's mark. It shows only what Glint does today, with the title bar the
 // visitor's system gets, in the look they pick.
-import { cache } from "react";
+import { cache, createElement, Fragment } from "react";
 import { Menu } from "lucide-react";
 import cursorDark from "@/brand/cursor-cube-dark.svg";
 import cursorLight from "@/brand/cursor-cube-light.svg";
@@ -48,6 +48,10 @@ const titleBar = cache((mac: boolean, tools: boolean, branch: boolean) => {
   );
 });
 
+/** The parts of a drawing, one after another. The server draws them once and nothing moves them, so they go
+ * without keys: React would send one with every line and every word of the code. */
+export const inOrder = (parts: React.ReactNode[]) => createElement(Fragment, null, ...parts);
+
 export const Line = ({ n, cur, children }: { n: number; cur?: boolean; children?: React.ReactNode }) => (
   <div className={cur ? "cl cur" : "cl"}>
     <span className="ln">{n}</span>
@@ -64,24 +68,24 @@ export function Code({ text, start = 1, current, completion }: { text: string; s
 }
 
 function sourceLines(text: string, start: number, current?: number, completion?: number) {
-  return text.split("\n").map((line, i) => {
+  return inOrder(text.split("\n").map((line, i) => {
     const number = start + i;
     return sourceLine(line, number, current === number, completion === number);
-  });
+  }));
 }
 
 // The same numbered lines appear in several illustrations. Reuse their
 // elements so the server can send a single copy of each in the React tree.
 const sourceLine = cache((line: string, n: number, current: boolean, completion: boolean) => (
-  <Line key={n} n={n} cur={current}>
+  <Line n={n} cur={current}>
     {completion ? (
       <><span className="partial">{"        "}<span className="k">let</span> t = ea<span className="caret" /></span><span className="complete">{line}</span></>
-    ) : line.split(tokens).map((word, j, parts) => {
+    ) : inOrder(line.split(tokens).map((word, j, parts) => {
       if (j % 2 === 0) return word;
       const color = word.startsWith("//") ? "c" : /^[A-Z]/.test(word) ? "t"
         : word.startsWith('"') ? "n" : parts[j + 1]?.startsWith("(") ? "f" : "k";
-      return <span className={color} key={j}>{word}</span>;
-    })}
+      return createElement("span", { className: color }, word);
+    }))}
     {current ? <span className="caret" /> : null}
   </Line>
 ));

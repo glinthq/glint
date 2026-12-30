@@ -1,10 +1,10 @@
 // The floating menu every page shares: the logo, Features, Extensions where the language has them,
-// Release notes, Install (the install page), the language list and the download button the server
-// labels for the visitor's system.
+// Release notes, Install (the install page), GitHub, the language list and the download button the
+// server labels for the visitor's system.
 import { useEffect } from "react";
 import { send } from "@/lib/track";
 import { LANG_INFO, LANGS } from "@/lib/langs";
-import { pagePath, type Lang } from "@/lib/os";
+import { pagePath, REPOSITORY, type Lang } from "@/lib/os";
 import { Logo } from "./logo";
 
 /** The localized menu is server rendered. Only its labels and link targets
@@ -90,6 +90,7 @@ export function Menu({ icon, lang, path, languages = LANGS, current, onHome, dow
       <a className="l" href={pagePath(lang, "/install/")} aria-current={current === "install" ? "page" : undefined}>
         {labels.install}
       </a>
+      <a className="l" href={REPOSITORY}>GitHub</a>
     </>
   );
   return (

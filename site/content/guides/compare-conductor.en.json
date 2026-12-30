@@ -1,14 +1,14 @@
 {
   "title": "Conductor for Windows and Linux: Glint compared",
-  "description": "Conductor’s app runs on macOS only. What Glint does on Windows and Linux instead, where the two differ, and when Conductor is the better choice.",
+  "description": "Conductor’s app runs on macOS only. What Glint, which is free and open source, does on Windows and Linux instead, where the two differ, and when Conductor is the better choice.",
   "link": "vs Conductor",
   "h1": "Conductor for Windows and Linux",
-  "lede": "There is no Conductor for Windows or Linux. Its app runs on a Mac, and its documentation says the other two are not available yet. Glint does the same kind of work on all three systems: several Claude Code and Codex agents at once, each in its own Git worktree, with their changes in front of you to review and merge.",
-  "checked": "Checked on 22 December 2026, on Glint 0.9.6 and Conductor’s own site and documentation",
+  "lede": "There is no Conductor for Windows or Linux. Its app runs on a Mac, and its documentation says the other two are not available yet. Glint is open source and does the same kind of work on all three systems: several Claude Code and Codex agents at once, each in its own Git worktree, with their changes in front of you to review and merge.",
+  "checked": "Checked on 30 December 2026, on Glint 0.11.1 and Conductor’s own site and documentation",
   "shot": {
     "name": "chats",
     "alt": "Glint’s window: the list of chats on the left, and a chat in which Claude Code asks before it runs a command",
-    "caption": "Several chats of one project in Glint. The ones that wait for you are at the top of the list."
+    "caption": "Several chats of one project in Glint. The one marked “Needs you” waits for an answer."
   },
   "sections": [
     {
@@ -29,7 +29,8 @@
               ["Tasks from", "Your own words, or YouTrack, which we have not tried on a live server yet", "GitHub and Linear issues"],
               ["Writing code yourself", "In the same window, with language servers", "In your own editor, which it opens"],
               ["In the cloud", "No", "Yes, on its paid plans"],
-              ["On a phone", "No", "An iPhone app"]
+              ["On a phone", "No", "An iPhone app"],
+              ["Source code", "Open, under the Apache License 2.0", "Closed"]
             ]
           }
         }
@@ -62,7 +63,7 @@
     {
       "h2": "What Glint does not have",
       "parts": [
-        { "p": "There is no debugger and no Vim mode. Extensions that run code do not work, only themes, icon themes and snippets. The installers are not signed by Apple or Microsoft yet, so the first launch shows a warning; <a href=\"/install/\">the install page</a> says what to press." }
+        { "p": "There is no debugger and no Vim mode. VS Code extensions bring their themes, icon themes and snippets, but none of their code runs. The installers are not signed by Apple or Microsoft yet, so the first launch shows a warning; <a href=\"/install/\">the install page</a> says what to press." }
       ]
     },
     {
@@ -85,6 +86,7 @@
       { "q": "Is Conductor coming to Windows and Linux?", "a": "Its documentation has a form to leave your address for news of them, and names no date." },
       { "q": "Is Conductor shutting down?", "a": "No. In November 2026 its makers joined Meta and said that the product would close. Nine days later they took that back: it stays, and they are building it again." },
       { "q": "Can I run Conductor in WSL?", "a": "No. WSL runs Linux programs, and there is no Linux build of it." },
+      { "q": "Is Glint free?", "a": "Yes. Its code is open under the Apache License 2.0 and is on GitHub. You pay only for the agent: its plan or its API key." },
       { "q": "Does Glint need an account of its own?", "a": "No. You sign in to Claude Code or Codex, not to Glint." },
       { "q": "Is Glint connected with Conductor?", "a": "No. Glint is a separate program, and Conductor’s makers have no part in it." }
     ]
@@ -96,6 +98,7 @@
       { "text": "Conductor’s documentation", "href": "https://www.conductor.build/docs" },
       { "text": "Installing Conductor", "href": "https://www.conductor.build/docs/installation" },
       { "text": "Conductor’s questions and answers", "href": "https://www.conductor.build/docs/faq" },
+      { "text": "Conductor’s terms of service, 3 November 2026", "href": "https://www.conductor.build/terms" },
       { "text": "Conductor 0.94.2: Conductor is back", "href": "https://www.conductor.build/changelog/0.94.2-conductor-is-back" },
       { "text": "Conductor joins Meta, The Register, 5 November 2026", "href": "https://theregister.com/ai-and-ml/2026/11/05/meta-brings-conductor-on-board-its-model-train/5307711" }
     ]

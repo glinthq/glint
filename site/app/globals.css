@@ -448,7 +448,7 @@ html:has(#ap-dark:checked) {
 .page .lang a:hover {
   background: var(--muted);
 }
-@container (max-width: 740px) {
+@container (max-width: 880px) {
   .navpill {
     gap: 12px;
     padding-inline: 16px 48px;

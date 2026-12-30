@@ -30,6 +30,8 @@ import chrome
 
 SITE = Path(__file__).resolve().parent
 REPO = SITE.parent
+# Where Glint's code is. Every page links it, and names no other address of GitHub's.
+REPOSITORY = "https://github.com/glinthq/glint"
 
 CSP = (
     "default-src 'none'; script-src 'self' 'nonce-{nonce}' 'strict-dynamic'; style-src 'self'; "

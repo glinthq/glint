@@ -19,12 +19,12 @@ from unittest.mock import patch
 import build
 from harness import (
     ALL_PAGES, CATALOG, CATALOG_LANGS, CATALOG_PAGES, CHANGELOG, CSP, EXTENSION_PAGES, GUIDE_PAGES, GUIDES, INDEXNOW_KEY, KEY_FILE, LANG_INFO, LANGS, MARKDOWN, OTHER_LANGS,
-    PAGES, REPO, SECURITY, SITE, STORE, TAG, FakeSource, FakeStore, Node, Page, SiteTest, base_of, fetch, lang_of, langs_of, plain,
+    PAGES, REPO, REPOSITORY, SECURITY, SITE, STORE, TAG, FakeSource, FakeStore, Node, Page, SiteTest, base_of, fetch, lang_of, langs_of, plain,
     prefix, release_of, strings,
 )
 
 ALLOWED_HOSTS = {"tryglint.dev", "dl.tryglint.dev", "static.cloudflareinsights.com"}
-# Not on the site: other domains, the repository, Fleet (its IDE is gone), startup times (not
+# Not on the site: other domains and accounts of GitHub's, Fleet (its IDE is gone), startup times (not
 # measured the same way twice).
 FORBIDDEN = [
     r"github\.com", r"glinthq", r"\bfleet\b", r"first frame",
@@ -291,12 +291,13 @@ class Pages(SiteTest):
                 self.assertEqual([(a.attrs["href"], a.text(), a.attrs.get("aria-current")) for a in menu],
                                  [(("" if path == home else home) + "#features", s["nav_features"], None), *catalog,
                                   (home + "changelog/", s["nav_notes"], "page" if base == "/changelog/" else None),
-                                  (home + "install/", s["nav_install"], "page" if base == "/install/" else None)])
+                                  (home + "install/", s["nav_install"], "page" if base == "/install/" else None),
+                                  (REPOSITORY, "GitHub", None)])
                 foot = [(href, name) for href, name in links(page.find(".foot-row")) if not href.startswith("mailto:")]
                 self.assertEqual([href for href, _ in foot],
                                  [home + "install/", home + "changelog/", home + "numbers/"]
                                  + [prefix(lang) + guide for guide, langs in GUIDES.items() if lang in langs]
-                                 + [href for href, _, _ in catalog])
+                                 + [href for href, _, _ in catalog] + [REPOSITORY])
                 self.assertTrue(all(name for _, name in foot))
                 # Nothing else on the page leads out of its language.
                 for a in page.find_all("a"):
@@ -331,7 +332,7 @@ class Pages(SiteTest):
                 self.assertGreaterEqual(found, at, f"{lang}: {heading.text()}")
                 at = found + 1
             s = strings(lang)
-            for key in ("lede", "work_caption", "popup_caption", "keys_caption", "accounts_text", "machine_text",
+            for key in ("lede", "footer_license", "work_caption", "popup_caption", "keys_caption", "accounts_text", "machine_text",
                         "keys_step1", "install_win_intro", "install_win2"):
                 self.assertIn(plain(s[key], VALUES), plain(copy.replace("`", "")), f"{lang}.{key}")
             for part in (COMMANDS["mac"], RELEASE["mac"]["sha256"], COMMANDS["linux"], RELEASE["linux"]["sha256"]):
@@ -339,6 +340,7 @@ class Pages(SiteTest):
             self.assertIn("⌘", copy, lang)
             self.assertNotIn("{{", copy, lang)
             self.assertIn(f"https://tryglint.dev{path}install/", copy, lang)
+            self.assertIn(f"[GitHub]({REPOSITORY})", copy, lang)
 
     # ----------------------------------------------------------------- downloads
 
@@ -659,9 +661,9 @@ class Pages(SiteTest):
                     self.assertEqual(a.attrs["rel"], "nofollow noopener")
                 title, metas = page.head()
                 text = f"{title} {metas['description']} {main.text(' ')}"
-                for pattern in (r"open.source", r"открыт\w* (исходн|код)", r"исходн\w* код",
-                                r"\bfree\b", r"бесплатн", r"[$€₽]\s?\d",
-                                r"\d\s?(ms|мс)\b", r"\bfast(er|est)?\b", r"быстре[ей]", r"\bbest\b", r"лучш"):
+                # What Glint costs, and that anybody may read its code.
+                self.assertRegex(text, r"Apache License 2\.0")
+                for pattern in (r"[$€₽]\s?\d", r"\d\s?(ms|мс)\b", r"\bfast(er|est)?\b", r"быстре[ей]", r"\bbest\b", r"лучш"):
                     self.assertIsNone(re.search(pattern, text, re.IGNORECASE), pattern)
                 if "two-accounts" not in path:
                     # What Glint lacks beside the other maker's.
@@ -725,10 +727,11 @@ class Pages(SiteTest):
                     [app] = self.structured(page, "SoftwareApplication")
                     said = {"name": "Glint", "softwareVersion": "0.4.1", "url": origin + path,
                             "description": strings(lang)["description"], "inLanguage": TAG[lang],
-                            "operatingSystem": "macOS 11, Windows 10, Linux"}
+                            "operatingSystem": "macOS 11, Windows 10, Linux", "sameAs": [REPOSITORY],
+                            "license": "https://www.apache.org/licenses/LICENSE-2.0",
+                            "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
                     self.assertEqual({key: app[key] for key in said}, said)
-                    unsaid = {"offers", "price", "aggregateRating", "license"} & set(app)
-                    self.assertEqual(unsaid, set(), "the owner has not said it")
+                    self.assertNotIn("aggregateRating", app, "nobody rated it here")
 
     def test_robots_and_sitemap(self):
         """The files made for crawlers name every page, and only pages that answer."""
@@ -747,7 +750,8 @@ class Pages(SiteTest):
         self.assertIn(strings("en")["description"], llms)
         named = re.findall(r"\]\(https://tryglint\.dev([^)]+)\)", llms)
         self.assertEqual(len(named), len(set(named)))
-        self.assertEqual(len(named), llms.count("]("), "only the site's own pages")
+        self.assertIn(f"]({REPOSITORY})", llms)
+        self.assertEqual(len(named) + 1, llms.count("]("), "only the site's own pages and the repository")
         self.assertLessEqual(set(MARKDOWN + PAGES[1:]), set(named))
         for path in named:
             self.assertEqual(self.get(path).status, 200, path)
@@ -851,7 +855,7 @@ class Pages(SiteTest):
             self.assertNotRegex(file.read_text(), r"data:|@import", file.name)
 
     def test_only_our_addresses(self):
-        """Nothing names the repository, another site, or who built it and on what machine."""
+        """Beside Glint's own repository nothing names another site, or who built it and on what machine."""
         words = {getpass.getuser(), Path.home().name}
         for key in ("user.name", "user.email"):
             value = subprocess.run(["git", "config", key], capture_output=True, text=True).stdout
@@ -866,7 +870,8 @@ class Pages(SiteTest):
                 # host.
                 text = re.sub(r"(from|с) github\.com(, SHA-256 checked| и проверяет по SHA-256)", "", text)
             for pattern in FORBIDDEN:
-                self.assertIsNone(re.search(pattern, text, re.IGNORECASE), f"{path}: {pattern}")
+                self.assertIsNone(re.search(pattern, re.sub(re.escape(REPOSITORY) + r"(?![\w/-])", "", text), re.IGNORECASE),
+                                  f"{path}: {pattern}")
             said = text.lower().encode()
             self.assertFalse(any(word in said for word in personal), f"{path} names something personal")
             if not path.endswith("/"):
@@ -877,7 +882,8 @@ class Pages(SiteTest):
             if path in CATALOG_PAGES + EXTENSION_PAGES:
                 themes = {f"https://open-vsx.org/extension/{theme['id'].replace('.', '/')}" for theme in THEMES}
                 self.assertEqual(marked, themes if path in CATALOG_PAGES else set(), path)
-            for url in set(re.findall(r"https?://[^\s\"'<>)\\]+", text)) - marked - {"https://schema.org"}:
+            plain_text = {"https://schema.org", "https://www.apache.org/licenses/LICENSE-2.0", REPOSITORY}
+            for url in set(re.findall(r"https?://[^\s\"'<>)\\]+", text)) - marked - plain_text:
                 self.assertIn(re.match(r"https?://([^/:]+)", url)[1], ALLOWED_HOSTS | {"www.w3.org"}, f"{path}: {url}")
             shown = page.text(" ") + " ".join(str(value) for n in page.walk() if n.tag != "script"
                                               for value in n.attrs.values())
@@ -1116,7 +1122,10 @@ class Pages(SiteTest):
             # The changelog page grows with every release, so it has no HTML budget (the
             # owner removed it on 2026-12-18).
             if not path.endswith("/changelog/"):
-                self.assertLessEqual(len(gzip.compress(response.body, 9)), 40_000, f"{path}: HTML")
+                # Each system's visitor gets other buttons, keys and commands.
+                for system in ("mac", "windows", "linux", "iphone"):
+                    self.assertLessEqual(len(gzip.compress(self.get(path, system=system).body, 9)), 40_000,
+                                         f"{path}: HTML for {system}")
             sheets = [len(gzip.compress(self.get(link.attrs["href"]).body, 9))
                       for link in Page(response.text).find_all(lambda n: n.attrs.get("rel") == "stylesheet")]
             self.assertTrue(sheets)

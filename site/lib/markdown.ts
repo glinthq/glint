@@ -2,7 +2,7 @@
 // as the page. macOS keys, absolute links.
 import { ACP_SOON, CARDS, LANGUAGES, NUMBERS, ORIGIN, strings, type Key } from "./content.ts";
 import { frameComparison, openTime } from "./numbers.ts";
-import { DL, pagePath, type Lang } from "./os.ts";
+import { DL, pagePath, REPOSITORY, type Lang } from "./os.ts";
 import { versionOf, type Release } from "./release.ts";
 import { markdown, type Context } from "./strings.ts";
 
@@ -27,7 +27,8 @@ export function landingMarkdown(lang: Lang, release: Release | null): string {
     for (const item of CARDS[section]) out.push(`### ${md(`${item}_title`)}`, "", md(`${item}_text`), "");
   };
   out.push(`# ${md("h1_line1")} ${md("h1_line2")}`, "", md("lede"), "");
-  out.push(`[${md("nav_install")}](${page("/install/")}) · [${md("nav_changelog")}](${page("/changelog/")})`, "");
+  out.push(`[${md("nav_install")}](${page("/install/")}) · [${md("nav_changelog")}](${page("/changelog/")}) · [GitHub](${REPOSITORY})`, "");
+  out.push(md("footer_license"), "");
 
   out.push(h2("work_lead", "work_lead2"), "", md("work_caption"), "");
   cards("work");

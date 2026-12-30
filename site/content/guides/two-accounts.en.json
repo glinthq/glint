@@ -4,7 +4,7 @@
   "link": "Two accounts",
   "h1": "Two Claude Code accounts on one computer",
   "lede": "Give the second account a folder of its own. Claude Code has a separate sign-in, settings and history for each folder that <code>CLAUDE_CONFIG_DIR</code> names. Start it with the variable for work and without it for yourself, and you stay signed in to both. Codex does the same with <code>CODEX_HOME</code>.",
-  "checked": "Checked on 22 December 2026, on Claude Code 2.1.356 and Codex 0.179.0",
+  "checked": "Checked on 22 December 2026, on Claude Code 2.1.356 and Codex 0.179.0, and on 30 December, on Glint 0.11.1",
   "sections": [
     {
       "h2": "Claude Code on macOS and Linux",
@@ -72,7 +72,7 @@
     {
       "h2": "The same in Glint",
       "parts": [
-        { "p": "Glint is a code editor that runs Claude Code and Codex in a window. There, each account is a profile with a name and a folder. Run <b>Agents: Profiles</b> from the command palette, add one and sign in. After that you pick the account where you pick the agent: in a chat, in a task or for one role of it. Each profile shows its own usage and its own past chats." },
+        { "p": "Glint is a free code editor, open source under the Apache License 2.0, that runs Claude Code and Codex in a window. There, each account is a profile with a name and a folder. Run <b>Agents: Profiles</b> from the command palette, add one and sign in. After that you pick the account where you pick the agent: in a chat, in a task or for one role of it. Each profile shows its own usage, and the past chats of all of them are in one list." },
         {
           "shot": {
             "name": "profiles",
@@ -97,8 +97,8 @@
     "h2": "Where the facts come from",
     "links": [
       { "text": "Authentication, Claude Code’s documentation", "href": "https://code.claude.com/docs/en/authentication" },
-      { "text": "Authentication, Codex’s documentation", "href": "https://developers.openai.com/codex/auth" },
-      { "text": "Environment variables, Codex’s documentation", "href": "https://developers.openai.com/codex/environment-variables" }
+      { "text": "Authentication, Codex’s documentation", "href": "https://learn.chatgpt.com/docs/auth" },
+      { "text": "Environment variables, Codex’s documentation", "href": "https://learn.chatgpt.com/docs/config-file/environment-variables" }
     ]
   }
 }

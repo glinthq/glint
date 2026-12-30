@@ -1,7 +1,7 @@
-// The footer every page shares: the wordmark, the mail link, the other pages and the fine
-// print.
+// The footer every page shares: the wordmark, the mail link, the other pages, the repository and
+// the fine print.
 import { useEffect } from "react";
-import { pagePath, type Lang } from "@/lib/os";
+import { pagePath, REPOSITORY, type Lang } from "@/lib/os";
 
 // The one piece of raw HTML on the site: Cloudflare would swap a bare address for a script the CSP
 // blocks, and React cannot write the comments that stop it.
@@ -60,6 +60,7 @@ export function Footer({ lang, install, changelog, numbers, guides, fine }: {
               {name}
             </a>
           ))}
+          <a href={REPOSITORY}>GitHub</a>
         </div>
         <p className="fine">
           {fine}
