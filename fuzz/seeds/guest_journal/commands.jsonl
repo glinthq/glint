@@ -1,0 +1,8 @@
+{"at":5,"actor":"claude builder","stage":"in-progress","args":["step","add","Two"]}
+{"at":6,"actor":"claude builder","stage":"in-progress","args":["step","1","done"],"step":"One"}
+{"at":7,"actor":"claude builder","stage":"in-progress","args":["finding","fixed","A leak"]}
+{"at":8,"actor":"claude builder","stage":"in-progress","args":["spec","docs/plan.md"]}
+{"at":9,"actor":"claude builder","stage":"in-progress","args":["note","Hot"]}
+{"at":10,"actor":"claude builder","stage":"in-progress","args":["ready"]}
+{"at":11,"actor":"claude builder","stage":"in-progress","args":["status","review"]}
+{"at":12,"actor":"claude reviewer","stage":"plan","args":["reviewed"]}

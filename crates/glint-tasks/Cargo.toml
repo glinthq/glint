@@ -11,6 +11,10 @@ autotests = false
 [lints]
 workspace = true
 
+# The bodies of the fuzz targets in fuzz/. Only fuzz/Cargo.toml turns it on.
+[features]
+fuzzing = []
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 glint-platform.workspace = true

@@ -6,6 +6,7 @@
 //! - [`json`]: versioned documents, agent commands, migration and backups.
 //! - [`format`]: the shared read model and the legacy Markdown format.
 //! - [`numbers`]: the next number in the configured directory.
+//! - [`guest`]: a task that is on another machine: its copy there, and what goes between the two.
 //! - [`index`]: discovery and edits, including older copies in worktrees.
 //! - [`issue`]: a task made from an issue of a tracker, its copy and its link.
 //! - [`links`]: session associations, positions and reviewer rounds.
@@ -37,7 +38,11 @@ pub mod activity;
 pub mod cleanup;
 pub mod fix;
 pub mod format;
+/// The body of the fuzz target (`fuzz/`): built for tests and with the `fuzzing` feature only.
+#[cfg(any(test, feature = "fuzzing"))]
+pub mod fuzzing;
 mod git;
+pub mod guest;
 pub mod index;
 pub mod issue;
 pub mod json;
@@ -268,6 +273,11 @@ pub enum Error {
         /// Why.
         source: MachineError,
     },
+    /// The machine a task is on has no copy of it any more: somebody removed it there.
+    CopyGone {
+        /// The machine's name.
+        machine: String,
+    },
     /// A step of handing a task over ([`take`]) failed; nothing was removed from the main checkout.
     Step {
         /// Which step, in words ("commit it in the worktree").
@@ -286,6 +296,9 @@ impl fmt::Display for Error {
             Error::Io(err) => write!(f, "{err}"),
             Error::Refused(why) => f.write_str(why),
             Error::Machine { source, .. } => write!(f, "{source}"),
+            Error::CopyGone { machine } => {
+                write!(f, "The task's copy is not on {machine} any more.")
+            }
             Error::Step { step, cause } => write!(f, "Could not {step}: {cause}"),
         }
     }
@@ -299,7 +312,7 @@ impl std::error::Error for Error {
             Self::Git(e) => Some(e),
             Self::Step { cause, .. } => Some(cause),
             Self::Machine { source, .. } => Some(source.as_ref()),
-            Self::Refused(_) => None,
+            Self::Refused(_) | Self::CopyGone { .. } => None,
         }
     }
 }

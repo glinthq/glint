@@ -1,0 +1,6 @@
+not json
+
+{"at":18446744073709551615,"actor":"\u0000 fixer","stage":"","args":["status","done"]}
+{"at":1,"actor":"","stage":"in-progress","args":["step","0","done"],"step":"One"}
+{"at":1,"actor":"","stage":"in-progress","args":["spec","../../x.md"]}
+{"at"

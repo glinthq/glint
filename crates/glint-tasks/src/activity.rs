@@ -69,6 +69,51 @@ pub enum Kind {
         /// After how many rounds.
         rounds: u32,
     },
+    /// On another machine an agent moved the task on, after the owner had moved it here: the
+    /// owner's stage stays.
+    Late {
+        /// The machine's name.
+        machine: String,
+        /// What the agent asked for: a stage as the task writes it, `ready` or `reviewed`.
+        set: String,
+        /// When, in seconds since the Unix epoch.
+        when: u64,
+        /// The stage the task had here.
+        stage: String,
+    },
+    /// An agent on another machine marked a step that is no longer in the task.
+    StepGone {
+        /// The machine's name.
+        machine: String,
+        /// The step's text.
+        step: String,
+    },
+    /// A command from another machine that could not be read or that the task refused.
+    Skipped {
+        /// The machine's name.
+        machine: String,
+        /// Its number in the journal there.
+        entry: u64,
+        /// Why.
+        why: String,
+    },
+    /// A document changed on both machines in the same lines: this machine's stays, the other one
+    /// is beside it.
+    KeptBoth {
+        /// The machine's name.
+        machine: String,
+        /// The document.
+        file: String,
+        /// Where the other machine's version is, in the task's folder.
+        beside: String,
+    },
+    /// The task's branch on another machine began at `base`, which lacks commits this machine has.
+    StartedFrom {
+        /// `origin/main`.
+        base: String,
+        /// How many commits are only here.
+        commits: u32,
+    },
     /// A task edit with its details retained in the original JSON event.
     #[serde(other)]
     Updated,
