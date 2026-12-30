@@ -5,17 +5,16 @@ import { createHash } from "node:crypto";
 
 import { handle } from "../src/index.js";
 
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+
 const SECRET = "0123456789abcdef0123";
 const FEED = `/${SECRET}/latest.json`;
-const API = "https://api.github.com/repos/glinthq/glint";
-const ENV = {
-  REPO: "glinthq/glint",
-  PATH_SHA256: createHash("sha256").update(SECRET).digest("hex"),
-  GITHUB_TOKEN: "test-token",
-};
+const RELEASES = "https://github.com/glinthq/glint/releases";
+const ENV = { REPO: "glinthq/glint", PATH_SHA256: sha256(SECRET) };
 const STATS_ENV = { ...ENV, STATS_KEY: "stats-key", STATS_SITE_ID: "site-website-id", STATS_APP_ID: "app-website-id" };
 const VISITOR_IP = "203.0.113.7";
 const NOTES = "# Release notes\n\n## 0.2.0 — 2026-11-25\n\n- **Editor:** Faster.\n";
+const LATEST = '{\n  "version": "0.2.0",\n  "platforms": {}\n}\n';
 
 const WINDOWS =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
@@ -33,6 +32,8 @@ const SETUP = ["Glint-0.2.0-windows-x86_64-setup.exe", "application/vnd.microsof
 const ARCHIVE = ["Glint-0.2.0-linux-x86_64.tar.gz", "application/gzip"];
 const NEWEST = [
   "latest.json",
+  "CHANGELOG.md",
+  "SHA256SUMS",
   "Glint-0.2.0-macos-universal.tar.gz",
   DMG[0],
   SETUP[0],
@@ -40,63 +41,55 @@ const NEWEST = [
   "Glint-0.2.0-windows-x86_64.tar.gz",
 ];
 
+/** What a file says that people or Glint download. */
+const bytesOf = (name) => `the bytes of ${name}`;
+
+/** Where GitHub serves a file of the newest release to anyone. */
+const publicly = (name) => `${RELEASES}/download/v0.2.0/${name}`;
+
 /**
  * The worker with GitHub and the collect proxy around it. The newest release is 0.2.0, without the
- * files in `without`; before it come a draft and a pre-release, after it 0.1.0. A file's text is
- * "the bytes of <name>", and its digest two hex digits of its own over and over. `latest: false` is
- * a repository whose newest release GitHub does not know.
+ * files in `without`, and 0.1.0 is an older one. `latest: null` is a repository that has published
+ * nothing, or a draft alone, which GitHub shows to nobody.
  */
-function worker({ env = ENV, latest = true, without = [], stats = async () => Response.json({}) } = {}) {
-  const asset = (name) => ({ name, id: name, size: `the bytes of ${name}`.length });
-  const digests = { [DMG[0]]: "0a", [SETUP[0]]: "9b", [ARCHIVE[0]]: "1f" };
-  const newest = {
-    tag_name: "v0.2.0",
-    assets: NEWEST.filter((name) => !without.includes(name))
-      .map((name) => ({ ...asset(name), digest: name in digests ? `sha256:${digests[name].repeat(32)}` : null })),
+function worker({ env = ENV, latest = "v0.2.0", without = [], stats = async () => Response.json({}) } = {}) {
+  const archives = NEWEST.filter((name) => name.startsWith("Glint-"));
+  const texts = {
+    "v0.2.0/latest.json": LATEST,
+    "v0.1.0/latest.json": LATEST.replace("0.2.0", "0.1.0"),
+    "v0.2.0/CHANGELOG.md": NOTES,
+    "v0.2.0/SHA256SUMS": archives.map((name) => `${sha256(bytesOf(name))}  ${name}\n`).join(""),
   };
-  const releases = [
-    {
-      tag_name: "v0.3.0",
-      draft: true,
-      assets: [asset("Glint-0.3.0-macos-universal.tar.gz"), asset("Glint-0.3.0.dmg")],
-    },
-    { tag_name: "v0.2.1", prerelease: true, assets: [asset("Glint-0.2.1.dmg")] },
-    newest,
-    { tag_name: "v0.1.0", assets: [asset("Glint-0.1.0.dmg")] },
-  ];
-  const github = { fails: 0 };
+  const releases = {
+    "v0.2.0": NEWEST.filter((name) => !without.includes(name)),
+    "v0.1.0": ["latest.json", "Glint-0.1.0.dmg"],
+    "v0.1.0-rc.1": ["Glint-0.1.0-rc.1.dmg", "Glint-0.1.0-rc.1-linux-x86_64.tar.gz"],
+  };
+  // `fails` is the status of every answer, and `says` its text.
+  const github = { latest, releases, fails: 0, says: undefined };
   const asked = [];
   const wrong = [];
   const events = [];
 
-  function answer(url, init) {
-    if (github.fails && url.startsWith(API)) {
+  function answer(url, range) {
+    if (github.fails) {
       return new Response("failing", { status: github.fails });
     }
-    if (url === `${API}/releases/latest`) {
-      return latest ? Response.json(newest) : new Response("{}", { status: 404 });
+    if (github.says !== undefined) {
+      return new Response(github.says);
     }
-    if (url.startsWith(`${API}/releases?`)) {
-      return Response.json(releases);
-    }
-    // The file itself, not what the API says about it.
-    const raw = init.headers?.Accept === "application/vnd.github.raw+json";
-    if (raw && url === `${API}/contents/CHANGELOG.md?ref=v0.2.0`) {
-      return new Response(NOTES);
-    }
-    const file = /\/releases\/assets\/(.+)$/.exec(url);
-    if (file && init.redirect === "manual") {
-      return new Response(null, { status: 302, headers: { Location: `https://objects.example/${file[1]}?sig=1` } });
-    }
-    const signed = /^https:\/\/objects\.example\/(.+)\?sig=1$/.exec(url);
-    if (!signed) {
+    const [, tag = github.latest, name] =
+      /^\/(?:latest\/download|download\/([^/]+))\/([^/]+)$/.exec(url.replace(RELEASES, "")) ?? [];
+    if (!name) {
       wrong.push(`asked for ${url}`);
-      return new Response("unexpected", { status: 500 });
     }
-    const text = `the bytes of ${signed[1]}`;
-    const part = /^bytes=(\d+)-(\d+)$/.exec(init.headers?.Range ?? "");
+    if (!releases[tag]?.includes(name)) {
+      return new Response("Not Found", { status: 404 });
+    }
+    const text = texts[`${tag}/${name}`] ?? bytesOf(name);
+    const part = /^bytes=(\d+)-(\d+)$/.exec(range ?? "");
     if (!part) {
-      return new Response(text, { headers: { "Content-Length": String(text.length) } });
+      return new Response(text, { headers: { "Content-Length": String(Buffer.byteLength(text)) } });
     }
     const [from, to] = [Number(part[1]), Number(part[2])];
     return new Response(text.slice(from, to + 1), {
@@ -112,12 +105,14 @@ function worker({ env = ENV, latest = true, without = [], stats = async () => Re
       events.push({ type, method: init.method, headers: new Headers(init.headers), signal: init.signal, payload });
       return stats(url, init);
     }
-    asked.push(url);
-    // GitHub's token goes to its API, and never to the signed address of a file.
-    if ((init.headers?.Authorization === "Bearer test-token") !== url.startsWith(`${API}/`)) {
-      wrong.push(`${url}: ${init.headers?.Authorization}`);
+    const { Range: range, ...headers } = init.headers;
+    asked.push(range ? `${url} ${range}` : url);
+    // GitHub redirects to an address that is good for minutes, so the redirect is followed and
+    // Cloudflare keeps neither of the two. Nothing secret goes along, and nothing of the visitor's.
+    if (init.redirect !== "follow" || init.cache !== "no-store" || JSON.stringify(headers) !== '{"User-Agent":"glint-updates"}') {
+      wrong.push(`${url}: ${JSON.stringify(init)}`);
     }
-    return Promise.resolve(answer(url, init));
+    return Promise.resolve(answer(url, range));
   }
 
   const kept = new Map();
@@ -150,44 +145,61 @@ function worker({ env = ENV, latest = true, without = [], stats = async () => Re
   return { ask, asked, github, edge, kept, handed, events };
 }
 
-test("the secret path serves the files of published releases alone", async () => {
+test("the secret path serves the feed and the files of published releases alone", async () => {
   const { ask } = worker();
-  for (const [file, type, caching] of [
+  const forever = "private, max-age=31536000, immutable";
+  for (const [file, text, type, caching] of [
     // A stale feed would hide a new version.
-    ["latest.json", "application/json", "no-cache"],
-    ["Glint-0.2.0-macos-universal.tar.gz", "application/gzip", "private, max-age=31536000, immutable"],
-    [...SETUP, "private, max-age=31536000, immutable"],
-    [...ARCHIVE, "private, max-age=31536000, immutable"],
-    // Of an older release.
-    ["Glint-0.1.0.dmg", "application/x-apple-diskimage", "private, max-age=31536000, immutable"],
+    ["latest.json", LATEST, "application/json", "no-cache"],
+    ["Glint-0.2.0-macos-universal.tar.gz", undefined, "application/gzip", forever],
+    [SETUP[0], undefined, SETUP[1], forever],
+    [ARCHIVE[0], undefined, ARCHIVE[1], forever],
+    // Of older releases. A version may have a suffix, as sign-release.sh takes it.
+    ["Glint-0.1.0.dmg", undefined, "application/x-apple-diskimage", forever],
+    ["Glint-0.1.0-rc.1.dmg", undefined, "application/x-apple-diskimage", forever],
+    ["Glint-0.1.0-rc.1-linux-x86_64.tar.gz", undefined, "application/gzip", forever],
   ]) {
     const { status, headers, body } = await ask(`/${SECRET}/${file}`);
-    assert.deepEqual([status, body], [200, `the bytes of ${file}`]);
+    assert.deepEqual([status, body], [200, text ?? bytesOf(file)]);
     assert.equal(headers["content-type"], type, file);
     assert.equal(headers["cache-control"], caching, file);
     assert.equal(headers["content-length"], String(body.length), file);
   }
-  // A draft's, and a pre-release's.
-  for (const file of ["Glint-0.3.0-macos-universal.tar.gz", "Glint-0.2.1.dmg"]) {
+  // A draft's, and one that its release does not have.
+  for (const file of ["Glint-0.3.0-macos-universal.tar.gz", "Glint-0.1.0-linux-x86_64.tar.gz"]) {
     assert.equal((await ask(`/${SECRET}/${file}`)).status, 404, file);
   }
-  assert.equal((await worker({ latest: false }).ask(FEED)).status, 404);
+  assert.equal((await worker({ latest: null }).ask(FEED)).status, 404);
+  const { ask: soon, github } = worker();
+  github.says = '{"version": "0.3.0-rc.1"}';
+  assert.equal((await soon(FEED)).body, github.says);
 });
 
 test("HEAD and a part of a file", async () => {
   const { ask, asked } = worker();
-  for (const path of [FEED, "/release.json", "/changelog.md", "/download"]) {
+  const archive = `/${SECRET}/${ARCHIVE[0]}`;
+  for (const path of [FEED, "/release.json", "/changelog.md", archive, "/download"]) {
     asked.length = 0;
     const { status, body } = await ask(path, { method: "HEAD" });
     assert.deepEqual([status, body], [200, ""], path);
   }
-  // Of the last one the file itself is not asked for.
-  assert.deepEqual(asked, [`${API}/releases/latest`]);
+  // Of the last one the file itself is not asked for, only how long it is.
+  assert.deepEqual(asked, [`${RELEASES}/latest/download/latest.json`, `${publicly(DMG[0])} bytes=0-0`]);
   assert.equal((await ask("/download", { method: "HEAD" })).headers["content-length"], "28");
+  assert.equal((await ask(archive, { method: "HEAD" })).headers["content-length"], "44");
   // A download that goes on where it was cut off.
-  const { status, headers, body } = await ask("/download", { Range: "bytes=4-8" });
-  assert.deepEqual([status, body, headers["content-range"], headers["content-length"]],
-    [206, "bytes", "bytes 4-8/28", "5"]);
+  const { etag } = (await ask("/download")).headers;
+  for (const [path, range, text, part] of [
+    ["/download", { Range: "bytes=4-8" }, "bytes", "bytes 4-8/28"],
+    ["/download", { Range: "bytes=4-8", "If-Range": etag }, "bytes", "bytes 4-8/28"],
+    [archive, { Range: "bytes=4-8" }, "bytes", "bytes 4-8/44"],
+    // It began with another version's file: a part of this one would not fit what is there.
+    ["/download", { Range: "bytes=4-8", "If-Range": etag.replace("0.2.0", "0.1.0") }, bytesOf(DMG[0])],
+  ]) {
+    const { status, headers, body } = await ask(path, range);
+    assert.deepEqual([status, body, headers["content-range"], headers["content-length"]],
+      [part ? 206 : 200, text, part, String(text.length)], `${path} ${JSON.stringify(range)}`);
+  }
 });
 
 test("anything else is a bare 404 and never reaches GitHub", async () => {
@@ -200,6 +212,7 @@ test("anything else is a bare 404 and never reaches GitHub", async () => {
     [`/${SECRET}/`],
     [`/${SECRET}/a/latest.json`],
     [`/${SECRET}/..%2Flatest.json`],
+    [`/${SECRET}/SHA256SUMS`],
     [`/${SECRET.toUpperCase()}/latest.json`],
     [FEED, "POST"],
     ["/Download"],
@@ -217,32 +230,62 @@ test("anything else is a bare 404 and never reaches GitHub", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("what is said when GitHub or the token fails", async () => {
-  for (const [path, noToken, refused] of [
+test("what is said when GitHub fails", async () => {
+  for (const [path, says] of [
     // Not a 404, which would say that there is no update.
-    [FEED, 503, 502],
-    ["/download", 503, 503],
-    ["/release.json", 503, 503],
-    ["/changelog.md", 503, 503],
+    [FEED, 502],
+    ["/download", 503],
+    ["/release.json", 503],
+    ["/changelog.md", 503],
   ]) {
-    const without = await worker({ env: { ...ENV, GITHUB_TOKEN: "" } }).ask(path);
-    const failing = worker();
-    failing.github.fails = 401;
-    const said = await failing.ask(path);
-    assert.deepEqual([without.status, said.status], [noToken, refused], path);
-    if (path !== FEED) {
-      for (const { headers } of [without, said]) {
+    // The last two are not a feed: a page of GitHub's own, and a feed without a version.
+    for (const state of [{ fails: 500 }, { says: "<html>Whoa there!</html>" }, { says: "{}" }]) {
+      const { ask, github } = worker();
+      Object.assign(github, state);
+      const { status, headers, body } = await ask(path);
+      assert.equal(status, says, `${path} ${JSON.stringify(state)}`);
+      if (path !== FEED) {
         assert.deepEqual([headers["retry-after"], headers["cache-control"]], ["60", "no-store"], path);
       }
-    }
-    if (path === "/download") {
-      assert.match(said.body, /unavailable right now.*hello@tryglint\.dev/, "a visitor reads it");
+      if (path === "/download") {
+        assert.match(body, /unavailable right now.*hello@tryglint\.dev/, "a visitor reads it");
+      }
     }
   }
 });
 
+test("when GitHub refuses the worker, whoever asked is sent to GitHub", async () => {
+  // Workers share their addresses, and GitHub may refuse one for what somebody else's did.
+  for (const refusal of [403, 429]) {
+    const { ask, github, events } = worker({ env: STATS_ENV });
+    // Nothing is known here yet: the feed is GitHub's, and without a version no file has a name.
+    github.fails = refusal;
+    const app = { "User-Agent": "Glint/0.1.0", cached: true };
+    const feed = await ask(FEED, app);
+    assert.deepEqual([feed.status, feed.headers.location], [302, `${RELEASES}/latest/download/latest.json`]);
+    for (const path of ["/download/mac", "/release.json", "/changelog.md"]) {
+      assert.equal((await ask(path, app)).status, 503, path);
+    }
+    github.fails = 0;
+    await ask(FEED, { cached: true });
+    github.fails = refusal;
+    for (const [path, file] of [["/download/mac", DMG[0]], [`/${SECRET}/${ARCHIVE[0]}`, ARCHIVE[0]]]) {
+      for (const method of ["GET", "HEAD"]) {
+        const { status, headers, body } = await ask(path, { ...app, method });
+        assert.deepEqual([status, headers.location, headers["cache-control"], body],
+          [302, publicly(file), "no-store", ""], `${method} ${path}`);
+      }
+    }
+    // The rest of another version's file: GitHub takes no notice of If-Range, and would send a part of this one.
+    for (const [begun, status] of [[DMG[0], 302], ["Glint-0.1.0.dmg", 503]]) {
+      const rest = { Range: "bytes=4-", "If-Range": `"${begun}"` };
+      assert.equal((await ask("/download/mac", { ...app, ...rest })).status, status, begun);
+    }
+    assert.deepEqual(events, [], "what the worker did not serve it does not count");
+  }
+});
+
 test("which file each download address serves", async () => {
-  const older = ["Glint-0.1.0.dmg", DMG[1]];
   const others = { without: [SETUP[0], ARCHIVE[0]] };
   for (const [path, agent, [name, type], releases] of [
     ["/download/", "", DMG],
@@ -257,15 +300,12 @@ test("which file each download address serves", async () => {
     ["/download/mac", WINDOWS, DMG],
     ["/download/windows", MAC, SETUP],
     ["/download/linux", MAC, ARCHIVE],
-    // The newest release that has one, never a draft or a pre-release.
-    ["/download", MAC, older, { without: [DMG[0]] }],
-    ["/download", MAC, DMG, { latest: false }],
-    // No release has a file for the visitor's system.
+    // The newest release has no file for the visitor's system.
     ["/download", WINDOWS, DMG, others],
     ["/download", LINUX, DMG, others],
   ]) {
     const { status, headers, body } = await worker(releases).ask(path, { "User-Agent": agent });
-    assert.deepEqual([status, body], [200, `the bytes of ${name}`], `${path} ${agent}`);
+    assert.deepEqual([status, body], [200, bytesOf(name)], `${path} ${agent}`);
     const { "x-content-type-options": _, ...said } = headers;
     assert.deepEqual(said, {
       "accept-ranges": "bytes",
@@ -274,19 +314,34 @@ test("which file each download address serves", async () => {
       "content-disposition": `attachment; filename="${name}"`,
       "content-length": String(body.length),
       "content-type": type,
-      etag: `"asset-${name}"`,
+      etag: `"${name}"`,
       "x-robots-tag": "noindex",
       ...(path.length > "/download/".length ? {} : { vary: "User-Agent" }),
     }, `${path} ${agent}`);
   }
-  for (const path of ["/download/windows", "/download/linux"]) {
-    assert.equal((await worker(others).ask(path)).status, 503, path);
+  for (const [path, releases] of [
+    ["/download/windows", others],
+    ["/download/linux", others],
+    ["/download", { latest: null }],
+  ]) {
+    assert.equal((await worker(releases).ask(path)).status, 503, path);
   }
+});
+
+test("a release withdrawn since it was looked up", async () => {
+  const { ask, github } = worker();
+  await ask(FEED, { cached: true });
+  github.releases["v0.2.0"] = [];
+  github.latest = "v0.1.0";
+  const { status, body } = await ask("/download/mac", { cached: true });
+  assert.deepEqual([status, body], [200, bytesOf("Glint-0.1.0.dmg")]);
+  // Not three times null: tryglint.dev would say that there is no Glint, and now it keeps what it had.
+  assert.equal((await ask("/release.json", { cached: true })).status, 503);
 });
 
 test("the newest release is looked up once in five minutes and kept a day", async () => {
   const { ask, asked, github, edge, kept, handed } = worker();
-  const paths = [FEED, "/download/mac?from=hero", "/download/mac?from=menu", "/release.json", "/changelog.md"];
+  const paths = [FEED, "/release.json", "/changelog.md", "/download/mac?from=hero", "/download/mac?from=menu"];
   const all = async () => {
     const answers = [];
     for (const path of paths) {
@@ -298,53 +353,67 @@ test("the newest release is looked up once in five minutes and kept a day", asyn
   const first = await all();
   assert.deepEqual(first.map(({ status }) => status), [200, 200, 200, 200, 200]);
   assert.deepEqual(await all(), first);
-  assert.deepEqual([times("/releases/latest"), times("/contents/")], [1, 1]);
-  // One entry for the release, whatever a link's label is, and one for a tag's notes.
-  assert.equal(kept.size, 2);
-  assert.equal(handed.length, 2, "written after the answer, through ctx.waitUntil");
+  const looks = () => ["latest.json", "SHA256SUMS", "bytes=0-0", "CHANGELOG.md"].map(times);
+  assert.deepEqual(looks(), [1, 1, 3, 1]);
+  // The release, what /release.json says and what /changelog.md does, whatever a link's label is.
+  assert.equal(kept.size, 3);
+  assert.equal(handed.length, 3, "written after the answer, through ctx.waitUntil");
   assert.equal(times("from="), 0);
   edge.time += 6 * 60 * 1000;
   assert.deepEqual(await all(), first);
-  assert.equal(times("/releases/latest"), 2);
-  // While GitHub does not know its releases, the last answer stands in for a day.
-  const lookups = /\/releases\/latest$|\/contents\//;
+  assert.deepEqual(looks(), [2, 2, 6, 2]);
+  // While GitHub fails, the last answer stands in for a day, and installed copies see no error.
   github.fails = 500;
   edge.time += 23 * 60 * 60 * 1000;
-  const later = await all();
-  assert.deepEqual(later.slice(3), first.slice(3));
-  assert.ok(asked.some((url) => lookups.test(url)));
+  assert.deepEqual((await all()).slice(0, 3), first.slice(0, 3));
+  assert.equal(times("latest.json"), 2 + paths.length, "GitHub is asked again each time");
   edge.time += 60 * 60 * 1000;
   assert.deepEqual((await all()).map(({ status }) => status), [502, 503, 503, 503, 503]);
 });
 
 test("/release.json names what /download/<system> serves", async () => {
-  const { status, headers, body } = await worker().ask("/release.json");
+  const { ask } = worker();
+  const { status, headers, body } = await ask("/release.json");
   assert.equal(status, 200);
   assert.equal(headers["content-type"], "application/json; charset=utf-8");
   assert.equal(headers["cache-control"], "public, max-age=300");
   // tryglint.dev's server reads it, and no other site's page.
   assert.equal(headers["access-control-allow-origin"], undefined);
-  assert.deepEqual(JSON.parse(body), {
-    mac: { version: "0.2.0", file: DMG[0], bytes: 28, sha256: "0a".repeat(32) },
-    windows: { version: "0.2.0", file: SETUP[0], bytes: 49, sha256: "9b".repeat(32) },
-    linux: { version: "0.2.0", file: ARCHIVE[0], bytes: 44, sha256: "1f".repeat(32) },
-  });
-  // From an older release, whose file has no digest; and none for a system without a file.
-  const few = await worker({ without: [DMG[0], SETUP[0], ARCHIVE[0]] }).ask("/release.json");
-  assert.deepEqual(JSON.parse(few.body), {
-    mac: { version: "0.1.0", file: "Glint-0.1.0.dmg", bytes: 28, sha256: null },
+  const files = JSON.parse(body);
+  assert.deepEqual(Object.keys(files), ["mac", "windows", "linux"]);
+  for (const [system, file] of Object.entries(files)) {
+    const served = await ask(`/download/${system}`);
+    assert.deepEqual(file, {
+      version: "0.2.0",
+      file: /filename="(.+)"/.exec(served.headers["content-disposition"])[1],
+      bytes: served.body.length,
+      sha256: sha256(served.body),
+    });
+  }
+  // A release that does not say its files' digests, and has nothing for a system.
+  const few = worker({ without: ["SHA256SUMS", SETUP[0]] });
+  assert.deepEqual(JSON.parse((await few.ask("/release.json", { cached: true })).body), {
+    mac: { version: "0.2.0", file: DMG[0], bytes: 28, sha256: null },
     windows: null,
-    linux: null,
+    linux: { version: "0.2.0", file: ARCHIVE[0], bytes: 44, sha256: null },
   });
+  // Both are added to it.
+  few.github.releases["v0.2.0"] = NEWEST;
+  few.edge.time += 6 * 60 * 1000;
+  assert.equal((await few.ask("/release.json", { cached: true })).body, body);
+  const none = await worker({ latest: null }).ask("/release.json");
+  assert.deepEqual(JSON.parse(none.body), { mac: null, windows: null, linux: null });
 });
 
-test("/changelog.md is CHANGELOG.md at the newest release's tag", async () => {
+test("/changelog.md is the newest release's CHANGELOG.md", async () => {
   const { status, headers, body } = await worker().ask("/changelog.md");
   assert.deepEqual([status, body], [200, NOTES]);
   assert.equal(headers["content-type"], "text/markdown; charset=utf-8");
   assert.equal(headers["cache-control"], "public, max-age=300");
   assert.equal(headers["access-control-allow-origin"], undefined);
-  assert.equal((await worker({ latest: false }).ask("/changelog.md")).status, 404);
+  for (const releases of [{ latest: null }, { without: ["CHANGELOG.md"] }]) {
+    assert.equal((await worker(releases).ask("/changelog.md")).status, 404);
+  }
 });
 
 // What the worker counts.
@@ -370,7 +439,7 @@ test("which request sends which download event", async () => {
     [`/download/mac?from=${"x".repeat(40)}`, {}, ["mac", "0.2.0", "x".repeat(32), "browser"]],
     // The system that was served, read from the agent, and the version of the file.
     ["/download", { agent: WINDOWS }, ["windows", "0.2.0", "direct", "browser"]],
-    ["/download/mac", { releases: { without: [DMG[0]] } }, ["mac", "0.1.0", "direct", "browser"]],
+    ["/download", { agent: WINDOWS, releases: { without: [SETUP[0]] } }, ["mac", "0.2.0", "direct", "browser"]],
     // A part from the first byte starts a download, and a later one goes on with it.
     ["/download/mac?from=menu", { Range: "bytes=0-3" }, ["mac", "0.2.0", "menu", "browser"]],
     ["/download/mac", { Range: "bytes=4-7" }, none],

@@ -21,10 +21,10 @@
 // Without GITHUB_TOKEN the repository must be public: a release's file comes from
 // its public download address, and nothing secret is sent. For a private
 // repository GITHUB_TOKEN is set, and the worker reads the release through
-// GitHub's API with it, as infra/update-worker does: the API names the file's
-// asset and redirects to a signed download address, which is fetched without the
-// token. The token goes to api.github.com and nowhere else, never follows a
-// redirect, and is in no answer and no log. Making the repository public needs no
+// GitHub's API with it: the API names the file's asset and redirects to a signed
+// download address, which is fetched without the token. The token goes to
+// api.github.com and nowhere else, never follows a redirect, and is in no answer
+// and no log. Making the repository public needs no
 // change here; the secret can then be deleted.
 //
 // Environment: REPO ("owner/name"); GITHUB_TOKEN (a secret, only for a

@@ -25,7 +25,7 @@
 #   GLINT_UNIVERSAL          1 (default): one app for Apple Silicon and Intel; 0: this Mac's
 #   GLINT_RELEASE_KEY        the release key (default ~/.config/glint-release/release.key)
 #   GLINT_RELEASE_REPO       where the release goes when the feed is dl.tryglint.dev, served
-#                            by infra/update-worker (default glinthq/glint, private)
+#                            by infra/update-worker (default glinthq/glint)
 #   GLINT_NOTES_URL          an https page about this version ("Release Notes"; with a
 #                            repository: the release's page)
 #   GLINT_CODESIGN_IDENTITY  "Developer ID Application: …" (default: ad-hoc signature)
@@ -302,9 +302,12 @@ if [[ -z "$REPO" && "$GLINT_UPDATE_URL" == https://dl.tryglint.dev/* ]]; then
     REPO="${GLINT_RELEASE_REPO:-glinthq/glint}"
 fi
 if [[ -n "$REPO" ]]; then
+    # tryglint.dev reads the checksums and the release notes from the release.
     echo "Publish it as release $TAG of $REPO (a draft first, so the feed appears with its files):"
+    echo "    (cd $DIST && shasum -a 256 $NAME.tar.gz $NAME-symbols.tar.gz $DMG.dmg) > $DIST/SHA256SUMS"
     echo "    gh release create $TAG --repo $REPO --draft --title \"Glint $VERSION\" --notes \"\" \\"
-    echo "        $DIST/$NAME.tar.gz $DIST/$NAME-symbols.tar.gz $DIST/$DMG.dmg $DIST/latest.json"
+    echo "        $DIST/$NAME.tar.gz $DIST/$NAME-symbols.tar.gz $DIST/$DMG.dmg $DIST/latest.json \\"
+    echo "        $DIST/SHA256SUMS CHANGELOG.md"
     echo "    gh release edit $TAG --repo $REPO --draft=false --latest"
 else
     echo "Upload the contents of $DIST/ to the folder of $GLINT_UPDATE_URL:"

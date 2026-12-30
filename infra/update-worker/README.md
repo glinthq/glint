@@ -1,38 +1,50 @@
 # glint-updates
 
 A Cloudflare Worker that serves Glint's update feed and archives at
-`https://dl.tryglint.dev/<secret>/…` from the releases of the `glinthq/glint`
-repository. It is how installed copies update. It was made while the repository was
-private; now that it is public the worker works unchanged, and the `<secret>` part hides
-nothing any more (`docs/RELEASING.md`, "Where
+`https://dl.tryglint.dev/<secret>/…` from the releases of the public repository
+`glinthq/glint`. It is how installed copies update. It was made while the repository was
+private, and the `<secret>` part hides nothing any more (`docs/RELEASING.md`, "Where
 releases live").
 
 | Request | Answer |
 | --- | --- |
-| `GET /download` | what the visitor's system installs from, by its `User-Agent`: the Windows installer, the Linux archive, otherwise the macOS disk image (public: the button on tryglint.dev). Until a release has a file for that system, the disk image. `HEAD` without the file, `Range` for a resumed download |
-| `GET /download/mac`, `/download/windows`, `/download/linux` | that system's file from the newest published release that has one: `Glint-<version>.dmg`, `Glint-<version>-windows-x86_64-setup.exe`, `Glint-<version>-linux-x86_64.tar.gz` (the last is what `install.sh` fetches) |
-| `GET /release.json` | for each of `mac`, `windows` and `linux`, the file `/download/<system>` serves right now: `{"version", "file", "bytes", "sha256"}`, or `null` when no published release has one. `sha256` is GitHub's digest of the uploaded file (`null` when GitHub has none). `Cache-Control: public, max-age=300`, no CORS: tryglint.dev's server reads it |
-| `GET /changelog.md` | `CHANGELOG.md` at the newest published release's tag, as `text/markdown; charset=utf-8`, with the same caching. tryglint.dev shows it as its release notes |
+| `GET /download` | what the visitor's system installs from, by its `User-Agent`: the Windows installer, the Linux archive, otherwise the macOS disk image (public: the button on tryglint.dev). When the newest release has no file for that system, the disk image. `HEAD` without the file, `Range` for a resumed download |
+| `GET /download/mac`, `/download/windows`, `/download/linux` | that system's file of the newest published release: `Glint-<version>.dmg`, `Glint-<version>-windows-x86_64-setup.exe`, `Glint-<version>-linux-x86_64.tar.gz` (the last is what `install.sh` fetches) |
+| `GET /release.json` | for each of `mac`, `windows` and `linux`, the file `/download/<system>` serves right now: `{"version", "file", "bytes", "sha256"}`, or `null` when the newest release has none. `sha256` is from the release's `SHA256SUMS` (`null` without it). `Cache-Control: public, max-age=300`, no CORS: tryglint.dev's server reads it |
+| `GET /changelog.md` | the newest published release's `CHANGELOG.md`, as `text/markdown; charset=utf-8`, with the same caching. tryglint.dev shows it as its release notes |
 | `GET /robots.txt` | `Disallow: /` |
 | `GET /<secret>/latest.json` | `latest.json` of the newest published release (GitHub's *Latest*; never a draft or pre-release) |
-| `GET /<secret>/<file>` | that file from the newest published release that has it (`Glint-0.2.0-macos-universal.tar.gz`, `Glint-0.2.0-linux-x86_64.tar.gz`, `Glint-0.2.0.dmg`) |
+| `GET /<secret>/<file>` | that file from the release of the version in its name (`Glint-0.2.0-macos-universal.tar.gz`, `Glint-0.2.0-linux-x86_64.tar.gz`, `Glint-0.2.0.dmg`) |
 | anything else | `404 Not Found`, the same for a wrong secret as for a missing file |
-
-The newest release is looked up at most once in five minutes per Cloudflare location
-(`caches.default`), for downloads, the feed, `/release.json` and `/changelog.md` alike,
-and for a day the last lookup stands in when GitHub fails. A tag's `CHANGELOG.md` is
-kept as long, since it never changes. The token's 5,000 requests an hour are shared by every
-download and every installed copy's hourly look at the feed, so a rush of downloads
-never stops updates. Downloads stream through the worker; neither the files nor
-their bandwidth count against the free plan, only requests (100,000 a day).
 
 `<secret>` is the random part of the URL in `~/.config/glint-release/update-url`.
 The worker keeps only its SHA-256 (`PATH_SHA256` in `wrangler.toml`). It does not
 vouch for the files: Glint accepts an update only with the release key's signature.
 
-The worker asks GitHub's API with `GITHUB_TOKEN`, a fine-grained token that can read
-the repository's contents, and streams the file from GitHub's signed download
-address (fetched without the token).
+## What it asks GitHub for
+
+Files of releases, at the addresses where anyone can download them, and nothing else:
+
+- `https://github.com/<REPO>/releases/latest/download/latest.json`: which release is the newest;
+- `https://github.com/<REPO>/releases/download/v<version>/<file>`: everything after that. The names
+  follow from the version, and `infra/ci/sign-release.sh` puts `SHA256SUMS` and `CHANGELOG.md` beside
+  the archives.
+
+So the worker needs no token, and holds none that could run out or leak. It never asks GitHub's API:
+without a token that answers 60 times an hour per address, and Cloudflare's workers share their
+addresses. For downloads of releases GitHub names no limit.
+
+The newest release's `latest.json` is read at most once in five minutes per Cloudflare location
+(`caches.default`), for downloads, the feed, `/release.json` and `/changelog.md` alike, so nearly
+every hourly look of an installed copy is answered without GitHub. What the last two say is kept in
+the same way, and for a day all of it stands in when GitHub fails. Downloads stream through the
+worker; neither the files nor their bandwidth count against the free plan, only requests (100,000 a
+day).
+
+If GitHub refuses the worker itself (403 or 429, which others at the same address can bring on),
+whoever wanted the feed or a file is sent on to it at GitHub's address, where Glint checks it as
+ever. Such an answer is not counted. Only `/download` answers `503` then where no release was looked
+up in the last day: a file's name needs the version.
 
 ## What it counts
 
@@ -75,23 +87,7 @@ without the key the proxy refuses these events.
    npx --yes wrangler@4 deploy
    ```
 
-2. Create the token on GitHub as an owner of `glinthq`: Settings → Developer settings →
-   Personal access tokens → Fine-grained tokens → Generate new token.
-   - Resource owner: **glinthq**; Repository access: **Only select repositories** →
-     `glinthq/glint`.
-   - Permissions → Repository → **Contents: Read-only** (Metadata: Read-only comes with
-     it). Nothing else.
-   - Expiration: the longest GitHub allows. When it expires, updates stop until a new
-     token is put in step 3.
-
-3. Hand it to the worker (the command asks for it; it is stored encrypted in
-   Cloudflare, nowhere else):
-
-   ```bash
-   npx --yes wrangler@4 secret put GITHUB_TOKEN
-   ```
-
-4. To count (once Umami runs at `stats.tryglint.dev`): put the ids of the websites `tryglint.dev`
+2. To count (once Umami runs at `stats.tryglint.dev`): put the ids of the websites `tryglint.dev`
    and `Glint app — counts, not people` into `STATS_SITE_ID` and `STATS_APP_ID` in `wrangler.toml`,
    hand the worker the same `STATS_KEY` as tryglint.dev's server has, and deploy:
 

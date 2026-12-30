@@ -32,8 +32,7 @@ Cloudflare keeps the index for five minutes and an archive for a day.
 ## A private repository: `GITHUB_TOKEN`
 
 GitHub answers `404` at a private repository's public addresses. For one, the worker holds
-`GITHUB_TOKEN` and reads the releases through GitHub's API, as `infra/update-worker` does for
-`glinthq/glint`:
+`GITHUB_TOKEN` and reads the releases through GitHub's API:
 
 1. `GET api.github.com/repos/<REPO>/releases/tags/<tag>` names the file's asset;
 2. `GET api.github.com/repos/<REPO>/releases/assets/<id>` redirects to a signed download
@@ -64,7 +63,7 @@ The token's 5,000 API requests an hour belong to the store alone.
      comes with it). Nothing else. Contents covers releases and their files.
    - Expiration: the longest GitHub allows. When it expires, the store answers `503` until
      a new token is put in step 2.
-   - A token of its own: not the one `dl.tryglint.dev` holds for `glinthq/glint`.
+   - A token of its own, which nothing else uses.
    - If `glinthq` requires approval of fine-grained tokens, approve it under the
      organization's Settings → Personal access tokens → Pending requests.
 
