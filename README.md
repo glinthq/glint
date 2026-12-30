@@ -314,6 +314,7 @@ site, `infra/` and `scripts/` have `.github/workflows/tools.yml`. How to contrib
 | `glint-tabs` | What a tab shows, the Chats list, the main chat, the preview |
 | `glint-git-ui` | The Git tool, commits, the diff and its review |
 | `glint-agent-ui` | The agent chats, and the Changes tool |
+| `glint-work` | Work in a window: agents that take tasks, gates, loops, schedules, other machines, YouTrack |
 | `glint-work-ui` | The Work tool: the list of tasks, the board, New Task, the task panel |
 | `glint-agent` | The agent backend: Claude Code, Codex and ACP agents, the conversation model, worktrees, MCP servers |
 | `glint-tasks` | The project's tasks: their files, numbers, stages and schedules |

@@ -16,7 +16,6 @@ use glint_agent::fake::{self, Step};
 use glint_agent::thread::EntryKind;
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::Item;
-use glint_app::workspace::work_asks::*;
 use glint_app::workspace::{Workspace, WorkspaceOptions};
 use glint_base::item::OpenMode;
 use glint_base::persistence::{
@@ -27,6 +26,7 @@ use glint_tabs::items::tools::{AgentItem, ChangesItem};
 use glint_tabs::items::work::{BoardItem, TaskItem, WorkItem};
 use glint_tasks::activity::Kind;
 use glint_tasks::{Links, Role, SectionKind, Stage, TaskFile};
+use glint_work::host::work_asks::*;
 use glint_work_ui::new_task::{NewTaskDialog, Step as Shown};
 use glint_work_ui::{BoardFilter, BoardView, BoardViewMode, TaskPanel, WorkEvent, WorkList};
 use gpui_kit::test::TestWindowExt as _;

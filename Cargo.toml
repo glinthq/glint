@@ -226,6 +226,7 @@ glint-base = { path = "crates/glint-base" }
 glint-tools = { path = "crates/glint-tools" }
 glint-agent-ui = { path = "crates/glint-agent-ui" }
 glint-git-ui = { path = "crates/glint-git-ui" }
+glint-work = { path = "crates/glint-work" }
 glint-work-ui = { path = "crates/glint-work-ui" }
 glint-editor = { path = "crates/glint-editor" }
 glint-terminal = { path = "crates/glint-terminal" }

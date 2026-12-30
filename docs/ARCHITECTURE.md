@@ -31,6 +31,7 @@ glint-app ─────────────── the binary: window, isla
  │   ├─ glint-text  ◄──── UI-independent: rope buffer, selections, edits, undo, search
  │   └─ glint-syntax ◄─── UI-independent: tree-sitter languages, highlights, outline
  ├─ glint-terminal ────── terminal model (alacritty) + GPUI element
+ ├─ glint-work ────────── Work in a window: agents that take tasks, gates, loops, schedules, YouTrack; on glint-tabs
  ├─ glint-tabs ────────── what a tab shows, the Chats list, the main chat, the preview; on the next four
  ├─ glint-project-host ── a folder's documents, language servers, linters, formatters, links; on glint-extensions-ui
  ├─ glint-extensions-ui ─ extensions, their store, updates and reviews, the MCP connectors; on glint-base
@@ -59,7 +60,7 @@ glint-app ─────────────── the binary: window, isla
 ```
 
 The UI crates are `glint-agent-ui`, `glint-app`, `glint-base`, `glint-editor`, `glint-extensions-ui`, `glint-git-ui`, `glint-kit`, `glint-pickers`, `glint-project-host`, `glint-shot`, `glint-tabs`, `glint-terminal`, `glint-theme`,
-`glint-tools`, `glint-ui` and `glint-work-ui`: the only crates that may depend on gpui-kit, and through it on GPUI.
+`glint-tools`, `glint-ui`, `glint-work` and `glint-work-ui`: the only crates that may depend on gpui-kit, and through it on GPUI.
 
 **UI-independent crates** (every other crate under `crates/`; this is the one list, AGENTS.md
 points here): `glint-agent`, `glint-extension-host`, `glint-extensions`, `glint-github`,
@@ -98,6 +99,7 @@ its modules are not in a cycle, and a module in no cycle can be read and changed
   glint-pickers: no picker names another; only `add_machine` names `machines`.
 - glint-project-host: `blame` and `documents`, `language` and its picker, `markdown` and `problem_detail`, then
   `project_host`, then `extension_host`. glint-tabs: `main_chat`, `chats`, `items`, then `preview`.
+  glint-work: `task_news`, `loops` and `youtrack`, then `host`, whose files name each other.
 - glint-app: a window (`workspace`) is put together from the features, so no feature names it. A feature
   reaches the open windows through glint-base's `windows` (what it may ask of one is the trait
   `ProjectWindow`), a picker calls the function it was made with (`Workspace::taking`), and what follows a
@@ -743,15 +745,18 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   views, terminals, media, an extension's page; the Chats list, every project's main chat, the dev
   servers' preview. It stands on the four crates above and names no window: what it wants done it
   says with an `ItemEvent`.
+- **glint-work** — Work in a window: the tasks as read, the queue and the agents that take them, the
+  gates, fixes, loops, schedules, other machines, worktrees of done tasks, YouTrack. It does not know
+  the window: its functions are traits over any `host::work_asks::WorkWindow`, which lists all that Work
+  asks of its window. They run in the update that called them, so what they ask happens at once and in
+  order; an entity of their own would have to update the window from inside its update, and GPUI panics
+  on that. A window has them with `use glint_work::host::work_asks::*`. It stands on glint-tabs and what
+  is below it; only glint-app and glint-shot use it.
 - **glint-app** (wave 2 shell, wave 3 integration) — window, title bar, islands, tab strips,
   splits, layout persistence, CommandPopup, keymap dispatch, live settings, terminal, info
   bar, notifications, menus. In wave 2 it uses its own placeholder items where the editor and
   tools will go and must not depend on glint-editor or glint-tools. Wave 3 swaps them in.
-  Work's own files (`workspace/work*.rs`, not `worktrees.rs`, and `workspace/youtrack_*.rs`) do not
-  know the window: their functions are traits over any `work_asks::WorkWindow`, which lists all that Work asks of its window,
-  and `workspace/work_window.rs` is the window's answer. They run in the update that called them, so
-  what they ask happens at once and in order; an entity of their own would have to update the window
-  from inside its update, and GPUI panics on that.
+  Of Work it has only what it answers `glint-work` (`workspace/work_window.rs`).
 - **glint-shot** — draws scenes of the whole app into PNGs, headless. The only crate that depends on
   glint-app, with its `test-support`, so no other crate and no release may depend on it. A build of
   the whole workspace turns that feature on in the app too: build the app itself with

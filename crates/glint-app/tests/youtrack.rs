@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use glint_agent::mcp::oauth::{MemoryStore, Store as _};
 use glint_app::workspace::Workspace;
-use glint_app::workspace::work_asks::*;
-use glint_app::youtrack::{token_item, use_store};
 use glint_base::tools::ToolId;
 use glint_tabs::items::work::{TaskItem, WorkItem};
+use glint_work::host::work_asks::*;
+use glint_work::youtrack::{token_item, use_store};
 use glint_work_ui::new_task::{NewTaskDialog, Step};
 use glint_youtrack::fake::{FakeIssue, Reply, Server, TOKEN};
 use glint_youtrack::{Address, Client, MAX_FILE, Token};

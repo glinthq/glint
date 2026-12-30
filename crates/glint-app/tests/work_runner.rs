@@ -16,7 +16,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use glint_agent::Agent;
 use glint_agent::fake::{self, Step};
 use glint_agent_ui::agent::{AgentView, chats_list};
-use glint_app::workspace::work_asks::*;
 use glint_app::workspace::{Workspace, WorkspaceOptions};
 use glint_base::tools::ToolId;
 use glint_platform::process::Spawn as _;
@@ -24,6 +23,7 @@ use glint_platform::timing::HANG_GUARD;
 use glint_tabs::items::tools::AgentItem;
 use glint_tasks::Stage;
 use glint_tasks::runner::Wait;
+use glint_work::host::work_asks::*;
 use glint_work_ui::{MergeProgress, RunNote, TaskChecks, Turn, WorkEvent, WorkList};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Context, Entity, TestAppContext, Window};
@@ -1492,7 +1492,7 @@ fn the_pull_request_waits_for_the_reviewer(cx: &mut TestAppContext) {
 /// A new Work file must follow the same rule. Worktrees outside Work have their own options.
 #[test]
 fn work_reads_its_folders_settings() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../glint-work/src/host");
     let mut problems = Vec::new();
     let mut fallback = false;
     for entry in std::fs::read_dir(dir).expect("workspace sources") {

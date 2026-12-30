@@ -2763,6 +2763,7 @@ dependencies = [
  "glint-tools",
  "glint-ui",
  "glint-update",
+ "glint-work",
  "glint-work-ui",
  "glint-youtrack",
  "gpui-kit",
@@ -3167,6 +3168,7 @@ dependencies = [
  "glint-tools",
  "glint-ui",
  "glint-update",
+ "glint-work",
  "glint-work-ui",
  "glint-youtrack",
  "gpui-kit",
@@ -3402,6 +3404,40 @@ dependencies = [
  "objc2-io-surface",
  "objc2-video-toolbox",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "glint-work"
+version = "0.11.1"
+dependencies = [
+ "anyhow",
+ "futures-channel",
+ "glint-agent",
+ "glint-agent-ui",
+ "glint-base",
+ "glint-editor",
+ "glint-git-ui",
+ "glint-github",
+ "glint-kit",
+ "glint-l10n",
+ "glint-link",
+ "glint-lint",
+ "glint-pickers",
+ "glint-platform",
+ "glint-project",
+ "glint-project-host",
+ "glint-settings",
+ "glint-tabs",
+ "glint-tasks",
+ "glint-theme",
+ "glint-tools",
+ "glint-ui",
+ "glint-work-ui",
+ "glint-youtrack",
+ "gpui-kit",
+ "log",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

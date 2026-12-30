@@ -12,7 +12,7 @@ use super::{
     BranchPickerState, Closed, ExtensionsPickerState, LanguagePickerState, LocationsPickerState,
     Overlay, PopupState, SetupPage, SnippetPickerState, StatusPickerState, ThemePickerState,
     agents, clone, dev_tools, editor_menu, extension_code, format, front, git_prompt, github,
-    link_page, links, lint, locale, lsp, popup, store_reviews, work_asks,
+    link_page, links, lint, locale, lsp, popup, store_reviews,
 };
 use glint_base::notifications::Notifications;
 use glint_project_host::project_host::ProjectHost;
@@ -46,7 +46,7 @@ pub(super) struct Popups {
     /// The file a confirmed [`StatusChoice`] is for.
     pub(super) status_target: Option<gpui_kit::WeakEntity<glint_editor::Document>>,
     /// Work's pickers and forms.
-    pub(super) work: work_asks::WorkPopups<super::Workspace>,
+    pub(super) work: glint_work::host::work_asks::WorkPopups<super::Workspace>,
     /// The store's sign-in, or a review's dialog.
     pub(super) store_dialog: Option<store_reviews::StoreDialogState>,
     /// The pick of a dev server, with where the keyboard was.

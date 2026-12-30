@@ -6,7 +6,7 @@
 
 extern crate gpui_kit as gpui;
 
-use glint_app::workspace::work_asks::*;
+use glint_work::host::work_asks::*;
 use std::path::{Path, PathBuf};
 
 use glint_l10n::Locale;
@@ -48,7 +48,7 @@ fn set_stage(stage: &str) -> String {
 /// The app at `now`: the first look at the templates is on the test's clock too.
 fn open<'a>(root: &Path, now: &str, settings: &str, cx: &'a mut TestAppContext) -> Board<'a> {
     setup(cx, settings);
-    cx.update(|cx| glint_app::workspace::set_schedule_start_clock(at(now), cx));
+    cx.update(|cx| glint_work::host::set_schedule_start_clock(at(now), cx));
     let mut board = Board::over(root, cx);
     board.clock(now);
     board

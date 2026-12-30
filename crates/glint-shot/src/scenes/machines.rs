@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_app::workspace::Workspace;
-use glint_app::workspace::work_asks::*;
 use glint_base::tools::ToolId;
+use glint_work::host::work_asks::*;
 use gpui_kit::App;
 
 use super::work::make_work_tasks;
