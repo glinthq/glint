@@ -15,6 +15,7 @@ use glint_agent::usage::{LimitStatus, Source, Window as Limit, WindowKind};
 use glint_agent::{Agent, EntryKind};
 use glint_agent_ui::agent::{Activity, AgentView, chats_list, switch, usage};
 use glint_app::workspace::Workspace;
+use glint_app::workspace::work_asks::*;
 use glint_base::tools::ToolId;
 use glint_pickers::profiles_picker::ProfilesPicker;
 use glint_tabs::items::tools::AgentItem;

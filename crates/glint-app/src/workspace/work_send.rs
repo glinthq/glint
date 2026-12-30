@@ -18,7 +18,7 @@ use glint_tasks::{Change, Place, Stage};
 use glint_work_ui::{Away, MachineCount, MoveFailed};
 use gpui_kit::{AppContext as _, Context, Entity, EntityId, Task};
 
-use super::Workspace;
+use super::work_asks::*;
 use super::work_machines::{LOAD_EVERY, limit_of, run_on};
 use glint_base::notifications::Notification;
 use glint_pickers::machines;
@@ -51,10 +51,154 @@ const AWAY_AT_LEAST: u64 = 60;
 /// what was replayed) for it to say so.
 const AWAY_ENDED_WITHIN: u64 = 60;
 
-impl Workspace {
+/// What the window asks of Work about tasks sent to a paired machine and back.
+pub trait WorkSending: WorkWindow {
+    /// The status bar's Work item with another machine set up and an agent working on any: "This
+    /// Mac 2/3 · Home PC 3/4 · in use", else `None`.
+    fn machines_status(&self, cx: &gpui_kit::App) -> Option<String> {
+        let counts = &self.work().snapshot.machines;
+        let any = counts.iter().any(|count| count.running > 0 || count.in_use);
+        any.then(|| glint_work_ui::machine_counts(counts, glint_ui::locale(cx)))
+    }
+
+    /// Sets how busy machine `id` says it is, as its host would (tests and glint-shot's
+    /// scenes; a machine paired by code is asked again every [`LOAD_EVERY`]).
+    fn set_machine_load(
+        &mut self,
+        id: &str,
+        cpu: u8,
+        memory: u8,
+        in_use: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.work_mut().runner.machines.loads.insert(
+            id.to_string(),
+            machines::Busy {
+                cpu,
+                memory,
+                in_use,
+            },
+        );
+        self.run_queue(cx);
+    }
+
+    /// Shows the Work views as they are with tasks on other machines (glint-shot's scenes of
+    /// sending tasks to a PC): `on` puts each task on a machine, the rest is what the runner would
+    /// say. The runner is held, as in [`Self::show_runner_state`].
+    fn show_places(
+        &mut self,
+        on: &[(u32, &str)],
+        machines: Vec<MachineCount>,
+        away: std::collections::HashMap<u32, Away>,
+        moves: std::collections::HashMap<u32, MoveFailed>,
+        stay: std::collections::HashMap<u32, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pause_runner();
+        // The machines' names come from the settings, which the paused runner no longer
+        // reads: without this the cards said "on pc" for "on Home PC".
+        let roles_config = Self::roles_config(&self.work_settings(cx).glint);
+        let snapshot = &mut self.work_mut().snapshot;
+        snapshot.roles_config = roles_config;
+        for (number, machine) in on {
+            if let Some(entry) = snapshot.tasks.iter_mut().find(|t| t.number() == *number) {
+                let branch = entry
+                    .task
+                    .file
+                    .fields
+                    .branch
+                    .clone()
+                    .unwrap_or_else(|| format!("glint/{}", entry.task.name));
+                entry.task.live = Place::Machine {
+                    machine: (*machine).to_string(),
+                    branch,
+                };
+            }
+        }
+        snapshot.machines = machines;
+        snapshot.away = away;
+        snapshot.moves = moves;
+        snapshot.stay = stay;
+        let settings = &self.work_settings(cx).glint;
+        self.push_work_snapshot(settings, cx);
+        self.sync_task_with(settings, cx);
+        cx.notify();
+    }
+
+    /// The history a moved task carries into its next chat, until one takes it (tests).
+    fn carried_history(&self, number: u32) -> Option<&str> {
+        self.work().runner.carried.get(&number).map(String::as_str)
+    }
+
+    /// Whether a move of the task runs now (tests).
+    fn task_moving(&self, number: u32) -> bool {
+        self.work().runner.machines.moving.contains_key(&number)
+            && self.work().runner.taking.contains_key(&number)
+    }
+
+    /// Why the task cannot move now, if it cannot: a chat of it is in a turn, or its pull request
+    /// is open.
+    fn move_refused(&self, number: u32, cx: &Context<Self>) -> Option<String> {
+        let locale = glint_ui::locale(cx);
+        let entry = self.work().snapshot.task(number)?;
+        if entry.is_json() {
+            return Some(
+                glint_l10n::tr!(
+                    locale,
+                    "Tasks in the new format run locally until PC sync is available."
+                )
+                .to_string(),
+            );
+        }
+        let busy = self
+            .work()
+            .runner
+            .chats
+            .get(&number)
+            .into_iter()
+            .chain(self.work().runner.review_chats.get(&number))
+            .filter_map(|chat| chat.view.upgrade())
+            .any(|view| {
+                matches!(
+                    State::of(view.read(cx).activity()),
+                    State::Working | State::NeedsYou
+                )
+            });
+        if busy || self.work().runner.taking.contains_key(&number) {
+            return Some(
+                glint_l10n::tr!(
+                    locale,
+                    "Its agent is in a turn. Move it once the turn ends."
+                )
+                .to_string(),
+            );
+        }
+        let pull = self
+            .work()
+            .snapshot
+            .reviews
+            .get(&number)
+            .is_some_and(|review| review.pull_request.is_some());
+        if pull {
+            return Some(
+                glint_l10n::tr!(locale, "Its pull request is open, so it stays where it is.")
+                    .to_string(),
+            );
+        }
+        if entry.stage() == Stage::Done {
+            return Some(glint_l10n::tr!(locale, "It is done.").to_string());
+        }
+        None
+    }
+}
+
+impl<W: WorkWindow> WorkSending for W {}
+
+/// What Work's own files share of tasks sent to a paired machine and back.
+pub(super) trait WorkSendingParts: WorkWindow {
     /// The choices of Where for the task (`moving`: Move to…, which has no Auto and leaves
     /// out where it is now).
-    pub fn machine_choices(
+    fn machine_choices(
         &self,
         number: u32,
         moving: bool,
@@ -64,7 +208,7 @@ impl Workspace {
         let settings = &settings.glint;
         let locale = glint_ui::locale(cx);
         let here = self
-            .work
+            .work()
             .snapshot
             .task(number)
             .map(|entry| self.machine_for(entry));
@@ -118,8 +262,8 @@ impl Workspace {
 
     /// Where, Run On…: writes the task's `machine` field. Once its first chat started it is on a
     /// machine, and the choice moves it instead.
-    pub fn set_task_machine(&mut self, number: u32, value: String, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+    fn set_task_machine(&mut self, number: u32, value: String, cx: &mut Context<Self>) {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         if self.task_started(number) {
@@ -144,28 +288,24 @@ impl Workspace {
     }
 
     /// Whether the task's first chat started: it is on a machine from then on.
-    pub fn task_started(&self, number: u32) -> bool {
-        let Some(entry) = self.work.snapshot.task(number) else {
+    fn task_started(&self, number: u32) -> bool {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return false;
         };
         matches!(entry.task.live, Place::Machine { .. })
             || entry.task.file.fields.branch.is_some()
-            || self.work.runner.chats.contains_key(&number)
+            || self.work().runner.chats.contains_key(&number)
     }
 
     /// Each machine's slots: this one's and every machine set up, with how many of the tasks'
     /// agents run there and whether its host says it is in use. Empty with no other machine.
-    pub(super) fn machine_counts(
-        &self,
-        settings: &GlintSettings,
-        cx: &Context<Self>,
-    ) -> Vec<MachineCount> {
+    fn machine_counts(&self, settings: &GlintSettings, cx: &Context<Self>) -> Vec<MachineCount> {
         if settings.machines.is_empty() {
             return Vec::new();
         }
         let locale = glint_ui::locale(cx);
         // The slots the runner's last pass counted on each machine.
-        let running = &self.work.runner.machines.used;
+        let running = &self.work().runner.machines.used;
         let mut ids = vec![LOCAL_MACHINE.to_string()];
         for id in run_on(settings) {
             if !ids.contains(&id) {
@@ -187,7 +327,7 @@ impl Workspace {
                 running: running.get(&id).copied().unwrap_or(0),
                 limit: limit_of(settings, &id),
                 in_use: self
-                    .work
+                    .work()
                     .runner
                     .machines
                     .loads
@@ -198,106 +338,23 @@ impl Workspace {
             .collect()
     }
 
-    /// The status bar's Work item with another machine set up and an agent working on any: "This
-    /// Mac 2/3 · Home PC 3/4 · in use", else `None`.
-    pub fn machines_status(&self, cx: &gpui_kit::App) -> Option<String> {
-        let counts = &self.work.snapshot.machines;
-        let any = counts.iter().any(|count| count.running > 0 || count.in_use);
-        any.then(|| glint_work_ui::machine_counts(counts, glint_ui::locale(cx)))
-    }
-
-    /// Sets how busy machine `id` says it is, as its host would (tests and glint-shot's
-    /// scenes; a machine paired by code is asked again every [`LOAD_EVERY`]).
-    pub fn set_machine_load(
-        &mut self,
-        id: &str,
-        cpu: u8,
-        memory: u8,
-        in_use: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.work.runner.machines.loads.insert(
-            id.to_string(),
-            machines::Busy {
-                cpu,
-                memory,
-                in_use,
-            },
-        );
-        self.run_queue(cx);
-    }
-
-    /// Shows the Work views as they are with tasks on other machines (glint-shot's scenes of
-    /// sending tasks to a PC): `on` puts each task on a machine, the rest is what the runner would
-    /// say. The runner is held, as in [`Self::show_runner_state`].
-    pub fn show_places(
-        &mut self,
-        on: &[(u32, &str)],
-        machines: Vec<MachineCount>,
-        away: std::collections::HashMap<u32, Away>,
-        moves: std::collections::HashMap<u32, MoveFailed>,
-        stay: std::collections::HashMap<u32, String>,
-        cx: &mut Context<Self>,
-    ) {
-        self.pause_runner();
-        // The machines' names come from the settings, which the paused runner no longer
-        // reads: without this the cards said "on pc" for "on Home PC".
-        let roles_config = Self::roles_config(&self.work_settings(cx).glint);
-        let snapshot = &mut self.work.snapshot;
-        snapshot.roles_config = roles_config;
-        for (number, machine) in on {
-            if let Some(entry) = snapshot.tasks.iter_mut().find(|t| t.number() == *number) {
-                let branch = entry
-                    .task
-                    .file
-                    .fields
-                    .branch
-                    .clone()
-                    .unwrap_or_else(|| format!("glint/{}", entry.task.name));
-                entry.task.live = Place::Machine {
-                    machine: (*machine).to_string(),
-                    branch,
-                };
-            }
-        }
-        snapshot.machines = machines;
-        snapshot.away = away;
-        snapshot.moves = moves;
-        snapshot.stay = stay;
-        let settings = &self.work_settings(cx).glint;
-        self.push_work_snapshot(settings, cx);
-        self.sync_task_with(settings, cx);
-        cx.notify();
-    }
-
-    /// The history a moved task carries into its next chat, until one takes it (tests).
-    pub fn carried_history(&self, number: u32) -> Option<&str> {
-        self.work.runner.carried.get(&number).map(String::as_str)
-    }
-
-    /// Whether a move of the task runs now (tests).
-    pub fn task_moving(&self, number: u32) -> bool {
-        self.work.runner.machines.moving.contains_key(&number)
-            && self.work.runner.taking.contains_key(&number)
-    }
-
     /// Asks each machine paired by code how busy it is, now and every [`LOAD_EVERY`] while any is
     /// set up.
-    pub(super) fn watch_loads(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
+    fn watch_loads(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
         let linked = settings
             .machines
             .iter()
             .any(|machine| machine.kind == MachineKind::Link);
         if !linked {
-            self.work.runner.machines.load_ticker = None;
+            self.work_mut().runner.machines.load_ticker = None;
             return;
         }
-        if self.work.runner.machines.load_ticker.is_some() {
+        if self.work().runner.machines.load_ticker.is_some() {
             return;
         }
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         self.ask_loads(settings, cx);
-        self.work.runner.machines.load_ticker = Some(cx.spawn(async move |this, cx| {
+        self.work_mut().runner.machines.load_ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOAD_EVERY).await;
                 let going = this
@@ -318,7 +375,7 @@ impl Workspace {
     }
 
     fn ask_loads(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
-        if self.work.runner.machines.asking_loads.is_some() {
+        if self.work().runner.machines.asking_loads.is_some() {
             return;
         }
         let Some(data) = glint_base::persistence::data_dir() else {
@@ -343,12 +400,12 @@ impl Workspace {
                 })
                 .collect::<Vec<_>>()
         });
-        let work_id = self.work.id;
-        self.work.runner.machines.asking_loads = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().runner.machines.asking_loads = Some(cx.spawn(async move |this, cx| {
             let loads = asked.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    let machines = &mut this.work.runner.machines;
+                    let machines = &mut this.work_mut().runner.machines;
                     machines.asking_loads = None;
                     let mut changed = false;
                     for (id, busy) in loads {
@@ -373,7 +430,7 @@ impl Workspace {
     /// Glint started (an earlier reviewer's round, a chat started again) is never taken up: it is
     /// ended, and the new chat gets its own. Only Claude's chats can be taken up. Over SSH nothing
     /// changes.
-    pub(super) fn session_for(
+    fn session_for(
         &mut self,
         number: u32,
         remote: &mut Remote,
@@ -384,15 +441,15 @@ impl Workspace {
         let Carrier::Link { .. } = &remote.machine.carrier else {
             return false;
         };
-        let Some(entry) = self.work.snapshot.task(number) else {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return false;
         };
         let stage = entry.stage().as_str();
-        let Some((placed, dir)) = self.work.runner.machines.placed.get(&entry.task.name) else {
+        let Some((placed, dir)) = self.work().runner.machines.placed.get(&entry.task.name) else {
             return false;
         };
         let (task, dir) = (placed.task.clone(), dir.clone());
-        let machines = &mut self.work.runner.machines;
+        let machines = &mut self.work_mut().runner.machines;
         let there = machines
             .sessions
             .get(&remote.id)
@@ -440,9 +497,9 @@ impl Workspace {
 
     /// Ends the sessions there of the runner chats that are gone: a closed chat ends its agent
     /// there, as it does on this machine.
-    pub(super) fn end_gone_sessions(&mut self, cx: &mut Context<Self>) {
+    fn end_gone_sessions(&mut self, cx: &mut Context<Self>) {
         let gone: Vec<EntityId> = self
-            .work
+            .work()
             .runner
             .machines
             .chat_sessions
@@ -451,7 +508,7 @@ impl Workspace {
             .map(|(id, _)| *id)
             .collect();
         for view in gone {
-            let Some(chat) = self.work.runner.machines.chat_sessions.remove(&view) else {
+            let Some(chat) = self.work_mut().runner.machines.chat_sessions.remove(&view) else {
                 continue;
             };
             cx.background_spawn(async move {
@@ -465,7 +522,7 @@ impl Workspace {
 
     /// Remembers which task's session a runner chat runs in, so that a turn of it that ends after
     /// this machine was away says so. `taken_up`: Glint was closed while it ran.
-    pub(super) fn track_session(
+    fn track_session(
         &mut self,
         view: &Entity<AgentView>,
         number: u32,
@@ -484,7 +541,7 @@ impl Workspace {
                     SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)
                 })
         });
-        self.work.runner.machines.chat_sessions.insert(
+        self.work_mut().runner.machines.chat_sessions.insert(
             view.entity_id(),
             super::work_machines::ChatSession {
                 view: view.downgrade(),
@@ -503,8 +560,8 @@ impl Workspace {
     /// A runner chat's turn ended: when its machine was away meanwhile (the link helper kept when
     /// it lost and found it again) or Glint was closed, the task says "went on while you were away"
     /// until its chat is opened.
-    pub(super) fn turn_ended_there(&mut self, view: EntityId, cx: &mut Context<Self>) {
-        let Some(chat) = self.work.runner.machines.chat_sessions.get_mut(&view) else {
+    fn turn_ended_there(&mut self, view: EntityId, cx: &mut Context<Self>) {
+        let Some(chat) = self.work_mut().runner.machines.chat_sessions.get_mut(&view) else {
             return;
         };
         let kept = glint_link::cli::read_session(&chat.state, &chat.session);
@@ -542,7 +599,7 @@ impl Workspace {
         };
         if let Some(since) = since {
             let (number, machine) = (chat.number, chat.machine.clone());
-            self.work
+            self.work_mut()
                 .runner
                 .machines
                 .away
@@ -551,75 +608,27 @@ impl Workspace {
     }
 
     /// The task's chat was opened: it no longer says it went on while you were away.
-    pub(super) fn away_seen(&mut self, number: u32, cx: &mut Context<Self>) {
-        if self.work.runner.machines.away.remove(&number).is_some() {
+    fn away_seen(&mut self, number: u32, cx: &mut Context<Self>) {
+        if self
+            .work_mut()
+            .runner
+            .machines
+            .away
+            .remove(&number)
+            .is_some()
+        {
             self.run_queue(cx);
         }
     }
 
-    /// Why the task cannot move now, if it cannot: a chat of it is in a turn, or its pull request
-    /// is open.
-    pub fn move_refused(&self, number: u32, cx: &Context<Self>) -> Option<String> {
-        let locale = glint_ui::locale(cx);
-        let entry = self.work.snapshot.task(number)?;
-        if entry.is_json() {
-            return Some(
-                glint_l10n::tr!(
-                    locale,
-                    "Tasks in the new format run locally until PC sync is available."
-                )
-                .to_string(),
-            );
-        }
-        let busy = self
-            .work
-            .runner
-            .chats
-            .get(&number)
-            .into_iter()
-            .chain(self.work.runner.review_chats.get(&number))
-            .filter_map(|chat| chat.view.upgrade())
-            .any(|view| {
-                matches!(
-                    State::of(view.read(cx).activity()),
-                    State::Working | State::NeedsYou
-                )
-            });
-        if busy || self.work.runner.taking.contains_key(&number) {
-            return Some(
-                glint_l10n::tr!(
-                    locale,
-                    "Its agent is in a turn. Move it once the turn ends."
-                )
-                .to_string(),
-            );
-        }
-        let pull = self
-            .work
-            .snapshot
-            .reviews
-            .get(&number)
-            .is_some_and(|review| review.pull_request.is_some());
-        if pull {
-            return Some(
-                glint_l10n::tr!(locale, "Its pull request is open, so it stays where it is.")
-                    .to_string(),
-            );
-        }
-        if entry.stage() == Stage::Done {
-            return Some(glint_l10n::tr!(locale, "It is done.").to_string());
-        }
-        None
-    }
-
     /// Move to…: the task's branch, its chats and its worktree go to machine `to` (`local`: this
     /// one) between turns. A step that fails stops the move and says which.
-    pub fn move_task(&mut self, number: u32, to: String, cx: &mut Context<Self>) {
+    fn move_task(&mut self, number: u32, to: String, cx: &mut Context<Self>) {
         if let Some(why) = self.move_refused(number, cx) {
             self.notify(Notification::info(why), cx);
             return;
         }
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return;
         };
         let from = self.machine_for(&entry);
@@ -642,7 +651,7 @@ impl Workspace {
         };
         let config = self.work_config_with(settings, cx);
         let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
+            self.project().as_ref(),
             &project_settings,
             cx,
         );
@@ -668,7 +677,7 @@ impl Workspace {
             },
             from: settings.machines.iter().find(|m| m.id == from).cloned(),
             from_placed: self
-                .work
+                .work()
                 .runner
                 .machines
                 .placed
@@ -683,7 +692,7 @@ impl Workspace {
             setup: settings.agent_worktree_setup.clone(),
             locale,
         };
-        self.work.runner.machines.moves_failed.remove(&number);
+        self.work_mut().runner.machines.moves_failed.remove(&number);
         // The code branch no longer carries an unconverted task's Markdown.
         // Transfer its files separately so the legacy PC runner can still read them.
         let legacy = matches!(entry.task.live, Place::Main) && !entry.is_json() && job.to.is_some();
@@ -720,28 +729,28 @@ impl Workspace {
             }
             Ok(result)
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let going = to.clone();
         let task_name = entry.task.name;
         let task = cx.spawn(async move |this, cx| {
             let moved = moved.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.runner.taking.remove(&number);
+                    this.work_mut().runner.taking.remove(&number);
                     match moved {
                         Ok(placed) => {
                             this.step_worked(number);
-                            this.work.runner.machines.moving.remove(&number);
-                            this.work.runner.chats.remove(&number);
-                            this.work.runner.review_chats.remove(&number);
-                            this.work.runner.machines.assigned.remove(&number);
+                            this.work_mut().runner.machines.moving.remove(&number);
+                            this.work_mut().runner.chats.remove(&number);
+                            this.work_mut().runner.review_chats.remove(&number);
+                            this.work_mut().runner.machines.assigned.remove(&number);
                             // Its record on the machine it left is gone with its worktree.
-                            this.work.runner.machines.placed.remove(&task_name);
+                            this.work_mut().runner.machines.placed.remove(&task_name);
                             if let Some((placed, dir, ssh)) = placed {
                                 this.remember_placed(placed, dir, ssh);
                             }
                             if let Some(history) = history {
-                                this.work.runner.carried.insert(number, history);
+                                this.work_mut().runner.carried.insert(number, history);
                             }
                             let value = if to == LOCAL_MACHINE {
                                 "local".to_string()
@@ -750,9 +759,16 @@ impl Workspace {
                             };
                             // Until the tasks are read again with it where it went, the
                             // runner would take it where it was: it waits, as one being moved.
-                            this.work.runner.machines.moving.insert(number, to.clone());
-                            this.work.runner.machines.settling.insert(number);
-                            this.work.runner.taking.insert(number, Task::ready(()));
+                            this.work_mut()
+                                .runner
+                                .machines
+                                .moving
+                                .insert(number, to.clone());
+                            this.work_mut().runner.machines.settling.insert(number);
+                            this.work_mut()
+                                .runner
+                                .taking
+                                .insert(number, Task::ready(()));
                             this.write_task_changes(
                                 number,
                                 vec![Change::Field("machine".into(), FieldValue::Text(value))],
@@ -771,7 +787,7 @@ impl Workspace {
                                 None,
                             );
                             this.fix_failure(number, failure, cx);
-                            this.work.runner.machines.moves_failed.insert(
+                            this.work_mut().runner.machines.moves_failed.insert(
                                 number,
                                 MoveFailed {
                                     to: to_name.clone(),
@@ -787,15 +803,16 @@ impl Workspace {
             .ok();
         });
         // A task being moved holds its slot and takes nothing else meanwhile.
-        self.work.runner.taking.insert(number, task);
-        self.work.runner.machines.moving.insert(number, going);
+        self.work_mut().runner.taking.insert(number, task);
+        self.work_mut().runner.machines.moving.insert(number, going);
         self.run_queue(cx);
     }
 
     /// A moved task the tasks were read again with where it went is the runner's again.
-    pub(super) fn settle_moves(&mut self) {
-        let machines = &mut self.work.runner.machines;
-        let snapshot = &self.work.snapshot;
+    fn settle_moves(&mut self) {
+        let work = self.work_mut();
+        let machines = &mut work.runner.machines;
+        let snapshot = &work.snapshot;
         let settled: Vec<u32> = machines
             .settling
             .iter()
@@ -815,23 +832,23 @@ impl Workspace {
         for number in settled {
             machines.settling.remove(&number);
             machines.moving.remove(&number);
-            self.work.runner.taking.remove(&number);
+            work.runner.taking.remove(&number);
         }
     }
 
     /// Retry on a failed move's card.
-    pub fn retry_move(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn retry_move(&mut self, number: u32, cx: &mut Context<Self>) {
         // A failed step that runs again is a new round of its fixer.
-        self.work.runner.fixes.ran_again(number);
-        if let Some(to) = self.work.runner.machines.moving.get(&number).cloned() {
+        self.work_mut().runner.fixes.ran_again(number);
+        if let Some(to) = self.work().runner.machines.moving.get(&number).cloned() {
             self.move_task(number, to, cx);
         }
     }
 
     /// Keep Here on a failed move's card: the task stays, the card goes.
-    pub fn keep_here(&mut self, number: u32, cx: &mut Context<Self>) {
-        self.work.runner.machines.moves_failed.remove(&number);
-        self.work.runner.machines.moving.remove(&number);
+    fn keep_here(&mut self, number: u32, cx: &mut Context<Self>) {
+        self.work_mut().runner.machines.moves_failed.remove(&number);
+        self.work_mut().runner.machines.moving.remove(&number);
         self.run_queue(cx);
     }
 
@@ -839,18 +856,20 @@ impl Workspace {
     /// builder's (or planner's), then the reviewer's.
     fn task_history(&self, number: u32, cx: &Context<Self>) -> Option<String> {
         let parts: Vec<String> = self
-            .work
+            .work()
             .runner
             .chats
             .get(&number)
             .into_iter()
-            .chain(self.work.runner.review_chats.get(&number))
+            .chain(self.work().runner.review_chats.get(&number))
             .filter_map(|chat| chat.view.upgrade())
             .filter_map(|view| view.read(cx).handoff_history(cx))
             .collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 }
+
+impl<W: WorkWindow> WorkSendingParts for W {}
 
 #[cfg(test)]
 mod tests {

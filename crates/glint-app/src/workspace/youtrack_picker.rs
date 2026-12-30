@@ -18,7 +18,7 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, Task, WeakEntity, Window, div, px,
 };
 
-use super::Workspace;
+use super::work_asks::*;
 use crate::youtrack::{Connection, Failure, Remedy, apart};
 
 /// How long typing pauses before the server is asked.
@@ -28,8 +28,8 @@ const SEARCH_DELAY: Duration = Duration::from_millis(250);
 const SPINNER_DELAY: Duration = Duration::from_millis(300);
 
 /// The [`PickerDelegate`] of Take from YouTrack….
-pub struct YouTrackPicker {
-    workspace: WeakEntity<Workspace>,
+pub struct YouTrackPicker<W> {
+    workspace: WeakEntity<W>,
     /// The Work host the issues go to.
     work_id: u64,
     connection: Connection,
@@ -59,9 +59,9 @@ pub struct YouTrackPicker {
     locale: Locale,
 }
 
-impl YouTrackPicker {
+impl<W: WorkWindow> YouTrackPicker<W> {
     pub(super) fn new(
-        workspace: WeakEntity<Workspace>,
+        workspace: WeakEntity<W>,
         work_id: u64,
         connection: Connection,
         query: String,
@@ -291,7 +291,7 @@ impl YouTrackPicker {
     }
 }
 
-impl PickerDelegate for YouTrackPicker {
+impl<W: WorkWindow> PickerDelegate for YouTrackPicker<W> {
     fn placeholder(&self) -> SharedString {
         tr!(
             self.locale,

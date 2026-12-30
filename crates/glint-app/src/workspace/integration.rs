@@ -15,6 +15,7 @@ use glint_project::ProjectEvent;
 use glint_tools::settings_view::SettingsPaths;
 use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, PromptLevel, Task, Window};
 
+use super::work_asks::{WorkCleanup as _, WorkTasks as _};
 use super::{Workspace, pane};
 
 /// A side panel narrower than this is widened to [`AGENT_WIDTH`] when the agent
@@ -1476,8 +1477,7 @@ impl Workspace {
             self.links_files_changed(cx);
         }
         // A task's file, of the window's own folder.
-        let own = self.own_work_id();
-        self.with_work(own, cx, |this, cx| this.work_files_changed(events, cx));
+        self.work_files_changed(events, cx);
     }
 
     /// Window activation: every open document checks its file.

@@ -16,6 +16,7 @@ use glint_agent::fake::{self, Step};
 use glint_agent::thread::EntryKind;
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::Item;
+use glint_app::workspace::work_asks::*;
 use glint_app::workspace::{Workspace, WorkspaceOptions};
 use glint_base::item::OpenMode;
 use glint_base::persistence::{

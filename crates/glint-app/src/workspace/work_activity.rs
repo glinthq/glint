@@ -14,7 +14,7 @@ use glint_tasks::activity::{Activity, Event, Seen};
 use glint_work_ui::{RoleChats, Snapshot};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::Workspace;
+use super::work_asks::*;
 
 /// What the window knows of its tasks' activity.
 #[derive(Default)]
@@ -65,25 +65,26 @@ pub(crate) fn seen_of(
         .collect()
 }
 
-impl Workspace {
+/// What Work's own files share of the tasks' activity.
+pub(super) trait WorkActivityParts: WorkWindow {
     /// Writes down what changed in the tasks since they were last seen, then hands the
     /// panel the shown task's events. One write at a time; changes while one runs are
     /// looked at once it is done.
-    pub(super) fn observe_activity(&mut self, cx: &mut Context<Self>) {
-        if self.work.activity.writing.is_some() {
-            self.work.activity.again = true;
+    fn observe_activity(&mut self, cx: &mut Context<Self>) {
+        if self.work().activity.writing.is_some() {
+            self.work_mut().activity.again = true;
             return;
         }
-        let Some(path) = self.work.links.as_ref().map(|l| l.path().to_path_buf()) else {
+        let Some(path) = self.work().links.as_ref().map(|l| l.path().to_path_buf()) else {
             return;
         };
         let roles = self.role_chats();
-        let mut seen = seen_of(&self.work.snapshot, &roles, self.runner_failures());
+        let mut seen = seen_of(&self.work().snapshot, &roles, self.runner_failures());
         let mut recorded = HashMap::new();
         let mut updates = Vec::new();
         seen.retain(|(number, _)| {
             let Some(v) = self
-                .work
+                .work()
                 .snapshot
                 .task(*number)
                 .and_then(|e| e.task.file.document.as_ref())
@@ -96,12 +97,12 @@ impl Workspace {
                 .flatten()
                 .filter_map(|e| serde_json::from_value(e.clone()).ok())
                 .collect();
-            if let Some(entry) = self.work.snapshot.task(*number)
+            if let Some(entry) = self.work().snapshot.task(*number)
                 && let Some(dir) = entry.folder.clone()
                 && entry.task.problems.is_empty()
             {
                 let pull = self
-                    .work
+                    .work()
                     .snapshot
                     .reviews
                     .get(number)
@@ -146,21 +147,21 @@ impl Workspace {
             .detach();
         }
         if seen.is_empty() {
-            self.work.activity.events = recorded;
+            self.work_mut().activity.events = recorded;
             self.show_activity(cx);
             return;
         }
         let write = cx.background_spawn(async move { observe(path, seen) });
-        let work_id = self.work.id;
-        self.work.activity.writing = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().activity.writing = Some(cx.spawn(async move |this, cx| {
             let mut events = write.await;
             events.extend(recorded);
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.activity.writing = None;
-                    this.work.activity.events = events;
+                    this.work_mut().activity.writing = None;
+                    this.work_mut().activity.events = events;
                     this.show_activity(cx);
-                    if std::mem::take(&mut this.work.activity.again) {
+                    if std::mem::take(&mut this.work_mut().activity.again) {
                         this.observe_activity(cx);
                     }
                 })
@@ -170,13 +171,13 @@ impl Workspace {
     }
 
     /// Hands every task panel the events of the task it shows.
-    pub(super) fn show_activity(&mut self, cx: &mut Context<Self>) {
+    fn show_activity(&mut self, cx: &mut Context<Self>) {
         let events = self
-            .work
+            .work()
             .shown
-            .and_then(|n| self.work.activity.events.get(&n).cloned())
+            .and_then(|n| self.work().activity.events.get(&n).cloned())
             .unwrap_or_default();
-        if let Some(entry) = self.work.shown.and_then(|n| self.work.snapshot.task(n))
+        if let Some(entry) = self.work().shown.and_then(|n| self.work().snapshot.task(n))
             && let (Some(dir), Some(v)) = (entry.folder.clone(), entry.task.file.document.as_ref())
             && let Some(at) = events.last().map(|e| e.at)
             && at > v["activity"]["seen"].as_u64().unwrap_or_default()
@@ -193,13 +194,15 @@ impl Workspace {
             })
             .detach();
         }
-        for item in self.work_items::<glint_tabs::items::work::TaskItem>(cx) {
+        for item in self.items_of::<glint_tabs::items::work::TaskItem>(cx) {
             let panel = item.read(cx).panel().clone();
             let events = events.clone();
             panel.update(cx, |panel, cx| panel.set_activity(events, cx));
         }
     }
 }
+
+impl<W: WorkWindow> WorkActivityParts for W {}
 
 /// Takes `seen` into the activity log beside the links file `links`, and gives back each
 /// task's events. A log that cannot be written is said in the log and changes nothing shown.

@@ -88,6 +88,7 @@ mod notices;
 pub mod open_panel;
 pub mod os_notifications;
 pub mod perf_log;
+pub mod task_news;
 pub mod timing;
 pub mod workspace;
 pub mod youtrack;

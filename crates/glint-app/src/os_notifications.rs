@@ -27,6 +27,7 @@ use gpui_kit::{
 };
 
 use crate::attention::News;
+use crate::task_news::TaskNews;
 use glint_base::windows::{ProjectWindow, on_screen};
 
 /// The identity notifications are posted under (Windows' AppUserModelID; the name Linux
@@ -211,23 +212,6 @@ fn tag_of(chat: &Entity<AgentView>) -> SharedString {
     format!("glint-chat-{}", chat.entity_id().as_u64()).into()
 }
 
-/// What a task waits for, as its notification says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TaskNews {
-    /// Its plan waits for approval.
-    PlanReady,
-    /// Its work waits for review.
-    Review,
-    /// Taking it failed: why.
-    Failed(String),
-    /// A template's gate failed and paused its schedule: why.
-    ScheduleFailed(String),
-    /// Its loop stopped by itself: why.
-    LoopStopped(String),
-    /// Its loop's check passed, after this many rounds; the reviewer looks next.
-    LoopPassed(u32),
-}
-
 /// The window that runs a notification's task, and the task.
 type TaskTag = (Rc<dyn ProjectWindow>, Option<AnyWindowHandle>, TaskRef);
 
@@ -241,21 +225,17 @@ struct TaskTags {
 
 impl Global for TaskTags {}
 
-/// Which task a notification is about: its folder's Work host in the window, the folder
-/// (`None`: the window's own), and the task.
+/// Which task a notification is about: the window's Work host, and the task.
 #[derive(Clone, Debug)]
 pub struct TaskRef {
     /// The Work host that posted it.
     pub host: u64,
-    /// The folder of the task; `None` for the window's own.
-    pub folder: Option<std::path::PathBuf>,
     /// The task's number.
     pub number: u32,
 }
 
 /// Posts what `news` says of `task` (`title`, "065 Tasks format"), as
-/// `glint.agents.notifications` says; a click shows the task in the panel of `project`,
-/// its folder in front.
+/// `glint.agents.notifications` says; a click shows the task in the panel of `project`.
 pub fn notify_task(
     project: Rc<dyn ProjectWindow>,
     window: Option<AnyWindowHandle>,
@@ -331,7 +311,7 @@ fn clicked(
             window
                 .update(cx, |_, window, cx| {
                     window.activate_window();
-                    project.show_task(task.folder.as_deref(), task.number, window, cx);
+                    project.show_task(task.number, window, cx);
                 })
                 .ok();
             cx.activate(true);

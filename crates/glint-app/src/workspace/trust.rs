@@ -19,6 +19,7 @@ use std::path::Path;
 use gpui_kit::{Context, Entity};
 
 use super::Workspace;
+use super::work_asks::WorkTasks as _;
 use glint_base::notifications::Notification;
 use glint_base::persistence;
 use glint_project_host::project_host::ProjectHost;

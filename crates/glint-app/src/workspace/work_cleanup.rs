@@ -2,7 +2,7 @@
 //! comes back when the task does.
 //!
 //! - **When.** Every pass of the runner compares the tasks' stages with those of the pass
-//!   before ([`Workspace::clean_up_done`]). A task seen moving to Done is checked with
+//!   before ([`WorkCleanupParts::clean_up_done`]). A task seen moving to Done is checked with
 //!   `glint_tasks::cleanup::verdict`. What was Done when the project was opened is the backlog:
 //!   only "Work: Remove Done Worktrees" removes it.
 //! - **What is safe.** The worktree is read right before its cleanup commands and again right
@@ -29,7 +29,7 @@ use glint_work_ui::worktree_note::kept_reason;
 use glint_work_ui::{Loses, TaskEntry, WorktreeAction, WorktreeNote};
 use gpui_kit::{AppContext as _, AsyncApp, Context, Task, WeakEntity, Window};
 
-use super::Workspace;
+use super::work_asks::*;
 use glint_base::notifications::Notification;
 
 /// The Undo of a removed worktree's notification; its argument is the Work host and the task.
@@ -76,7 +76,7 @@ pub(super) struct Cleanups {
 
 /// A removed worktree that can come back.
 #[derive(Clone)]
-struct Gone {
+pub(super) struct Gone {
     branch: String,
     path: PathBuf,
     record: Option<Record>,
@@ -86,7 +86,7 @@ struct Gone {
 
 /// What a removal was asked to do.
 #[derive(Clone, Debug, Default)]
-struct Request {
+pub(super) struct Request {
     /// The person asked, so `glint.work.removeWorktree` does not matter.
     person: bool,
     /// What they agreed to lose.
@@ -96,7 +96,7 @@ struct Request {
 }
 
 /// How a removal ended.
-enum Outcome {
+pub(super) enum Outcome {
     /// The worktree is gone.
     Removed(Box<Removed>),
     /// It stays, with what a removal would lose.
@@ -110,7 +110,7 @@ enum Outcome {
     Nothing,
 }
 
-struct Removed {
+pub(super) struct Removed {
     branch: Option<String>,
     branch_deleted: bool,
     commits: u32,
@@ -127,7 +127,7 @@ impl Removed {
 }
 
 /// What the UI thread knows of a done task's worktree as its removal starts.
-struct Job {
+pub(super) struct Job {
     root: PathBuf,
     path: PathBuf,
     options: WorktreeOptions,
@@ -260,8 +260,8 @@ fn with_loses(mut state: State, found: &Found, agreed: Option<&Loses>) -> State 
 
 /// Removes the worktree of the done task `number`, or says why it stays. Runs beside the
 /// interface; dropping it stops the cleanup commands.
-async fn remove_one(
-    this: &WeakEntity<Workspace>,
+async fn remove_one<W: WorkWindow>(
+    this: &WeakEntity<W>,
     work_id: u64,
     number: u32,
     request: Request,
@@ -306,7 +306,7 @@ async fn remove_one(
     }
     this.update(cx, |this, cx| {
         this.with_work(work_id, cx, |this, cx| {
-            let cleanup = &mut this.work.runner.cleanup;
+            let cleanup = &mut this.work_mut().runner.cleanup;
             cleanup.notes.insert(number, WorktreeNote::Removing);
             this.run_queue(cx);
         })
@@ -356,20 +356,115 @@ async fn remove_one(
     }
 }
 
-impl Workspace {
+/// What the window asks of Work about the worktrees of done tasks.
+pub trait WorkCleanup: WorkWindow {
+    // ----- when a task moves to Done, and back -----
+
+    // ----- what the Overview says -----
+
+    // ----- Undo and reopening -----
+
+    /// The Undo of a removed worktree's notification.
+    fn undo_worktree_removal(&mut self, argument: Option<&str>, cx: &mut Context<Self>) {
+        let Some((host, number)) = argument
+            .and_then(|argument| argument.split_once(':'))
+            .and_then(|(host, number)| Some((host.parse().ok()?, number.parse().ok()?)))
+        else {
+            return;
+        };
+        self.with_work(host, cx, |this, cx| {
+            if let Some(gone) = this.work().runner.cleanup.removed.get(&number).cloned() {
+                this.bring_back(number, gone, cx);
+            }
+        });
+    }
+
+    // ----- the backlog -----
+
+    /// Show Kept: the tasks the last "Remove Done Worktrees" kept, with why.
+    fn show_kept_worktrees(
+        &mut self,
+        host: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if host.and_then(|host| host.parse().ok()) == Some(self.work().id) {
+            self.open_work_picker(super::work_picker::Pick::KeptWorktree, window, cx);
+        }
+    }
+
+    /// The tasks whose worktree the last "Remove Done Worktrees" kept: number, title, why.
+    fn kept_worktrees(&self) -> Vec<(u32, String, String)> {
+        self.work()
+            .runner
+            .cleanup
+            .kept
+            .iter()
+            .filter_map(|(number, why)| {
+                let entry = self.work().snapshot.task(*number)?;
+                Some((*number, entry.task.title.clone(), why.clone()))
+            })
+            .collect()
+    }
+
+    /// Shows `notes` as the worktrees' of the done tasks, the runner held (glint-shot's scenes).
+    fn show_worktree_notes(&mut self, notes: HashMap<u32, WorktreeNote>, cx: &mut Context<Self>) {
+        self.pause_runner();
+        self.work_mut().snapshot.worktrees = notes;
+        self.sync_task(cx);
+    }
+
+    /// The notification of the removed worktree of `number`, as given (glint-shot's scenes).
+    fn show_worktree_removed(
+        &mut self,
+        number: u32,
+        branch: &str,
+        commits: u32,
+        freed: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let removed = Removed {
+            branch: Some(branch.to_owned()),
+            branch_deleted: false,
+            commits,
+            freed: Some(freed),
+            path: PathBuf::new(),
+            record: None,
+        };
+        self.removed(number, removed, true, cx);
+    }
+
+    /// The backlog's summary, as given (glint-shot's scenes).
+    fn show_worktree_summary(
+        &mut self,
+        removed: usize,
+        freed: u64,
+        kept: Vec<(u32, WorktreeNote)>,
+        cx: &mut Context<Self>,
+    ) {
+        let locale = glint_ui::locale(cx);
+        let kept: Vec<(u32, String)> = kept
+            .into_iter()
+            .map(|(number, note)| (number, kept_reason(&note, locale)))
+            .collect();
+        let said = summary(removed, Some(freed), &kept, self.work().id, locale);
+        self.work_mut().runner.cleanup.kept = kept;
+        self.notify(said, cx);
+    }
+}
+
+impl<W: WorkWindow> WorkCleanup for W {}
+
+/// What Work's own files share of the worktrees of done tasks.
+pub(super) trait WorkCleanupParts: WorkWindow {
     // ----- when a task moves to Done, and back -----
 
     /// Looks at what moved since the last pass: a task that came to Done has its worktree
     /// removed, one that left Done gets it back.
-    pub(super) fn clean_up_done(
-        &mut self,
-        tasks: &[TaskEntry],
-        settings: &Settings,
-        cx: &mut Context<Self>,
-    ) {
+    fn clean_up_done(&mut self, tasks: &[TaskEntry], settings: &Settings, cx: &mut Context<Self>) {
         let when = remove_when(&settings.glint);
         self.end_waits_for_reads();
-        let cleanup = &mut self.work.runner.cleanup;
+        let cleanup = &mut self.work_mut().runner.cleanup;
         let mut reopened = Vec::new();
         for entry in tasks.iter().filter(|entry| !entry.is_template()) {
             let (number, stage) = (entry.number(), entry.stage());
@@ -390,45 +485,45 @@ impl Workspace {
         self.drop_old_notes();
         self.read_kept_again(settings, cx);
 
-        for (number, request) in self.work.runner.cleanup.pending.clone() {
+        for (number, request) in self.work().runner.cleanup.pending.clone() {
             // Its worktree is being made at this moment.
-            if self.work.runner.taking.contains_key(&number)
-                || self.work.runner.cleanup.is_removing(number)
+            if self.work().runner.taking.contains_key(&number)
+                || self.work().runner.cleanup.is_removing(number)
             {
                 continue;
             }
             let Some((entry, path)) = self.done_worktree(number) else {
-                self.work.runner.cleanup.pending.remove(&number);
+                self.work_mut().runner.cleanup.pending.remove(&number);
                 continue;
             };
             match when {
                 _ if request.person => {}
                 RemoveWhen::Never => {
-                    self.work.runner.cleanup.pending.remove(&number);
-                    self.work.runner.cleanup.promise_nothing(number);
+                    self.work_mut().runner.cleanup.pending.remove(&number);
+                    self.work_mut().runner.cleanup.promise_nothing(number);
                     continue;
                 }
                 // The branch may still be merged elsewhere while the window is open.
                 RemoveWhen::OnMerge if !self.is_merged(entry) => {
-                    self.work.runner.cleanup.promise_nothing(number);
+                    self.work_mut().runner.cleanup.promise_nothing(number);
                     continue;
                 }
                 RemoveWhen::OnDone | RemoveWhen::OnMerge => {}
             }
             // Asked of git once; after that only whether what ran in it ended.
             let waits = matches!(
-                self.work.runner.cleanup.notes.get(&number),
+                self.work().runner.cleanup.notes.get(&number),
                 Some(WorktreeNote::Waiting(_))
             );
             if waits && let Some(busy) = self.busy_with(number, &path, cx) {
-                self.work
+                self.work_mut()
                     .runner
                     .cleanup
                     .notes
                     .insert(number, WorktreeNote::Waiting(busy));
                 continue;
             }
-            self.work.runner.cleanup.pending.remove(&number);
+            self.work_mut().runner.cleanup.pending.remove(&number);
             self.start_removal(number, request, cx);
         }
     }
@@ -436,13 +531,13 @@ impl Workspace {
     /// The read of the tasks that will show what was just done to a worktree: the one asked
     /// for next, after any that is under way.
     fn next_read(&self) -> usize {
-        self.work.reads + 1 + usize::from(self.work.reading.is_some())
+        self.work().reads + 1 + usize::from(self.work().reading.is_some())
     }
 
     fn end_waits_for_reads(&mut self) {
-        let reads = self.work.reads;
+        let reads = self.work().reads;
         let back: Vec<u32> = self
-            .work
+            .work()
             .runner
             .cleanup
             .back
@@ -450,7 +545,7 @@ impl Workspace {
             .filter(|(number, read)| {
                 **read <= reads
                     || self
-                        .work
+                        .work()
                         .snapshot
                         .task(**number)
                         .is_some_and(|entry| worktree_of(entry).is_some())
@@ -458,10 +553,10 @@ impl Workspace {
             .map(|(number, _)| *number)
             .collect();
         for number in back {
-            self.work.runner.cleanup.back.remove(&number);
-            self.work.runner.taking.remove(&number);
+            self.work_mut().runner.cleanup.back.remove(&number);
+            self.work_mut().runner.taking.remove(&number);
         }
-        self.work
+        self.work_mut()
             .runner
             .cleanup
             .gone
@@ -471,7 +566,7 @@ impl Workspace {
     /// The done task `number` and its worktree here. A number two tasks share names neither.
     fn done_worktree(&self, number: u32) -> Option<(&TaskEntry, PathBuf)> {
         let mut named = self
-            .work
+            .work()
             .snapshot
             .tasks
             .iter()
@@ -484,12 +579,12 @@ impl Workspace {
     }
 
     fn is_merged(&self, entry: &TaskEntry) -> bool {
-        entry.task.merged || self.work.runner.cleanup.merged.contains(&entry.number())
+        entry.task.merged || self.work().runner.cleanup.merged.contains(&entry.number())
     }
 
     /// What runs in the worktree of `number`: a merge of the task, or any chat's work.
     fn busy_with(&self, number: u32, path: &Path, cx: &Context<Self>) -> Option<Busy> {
-        if self.work.runner.merges.get(&number) == Some(&MergeProgress::Merging) {
+        if self.work().runner.merges.get(&number) == Some(&MergeProgress::Merging) {
             return Some(Busy::Merge);
         }
         removal::busy_in(path, cx)
@@ -504,7 +599,7 @@ impl Workspace {
                 &entry.task.live,
                 Place::Worktree { path: live, .. } if same_folder(live, &path)
             ),
-            shared: self.work.snapshot.tasks.iter().any(|other| {
+            shared: self.work().snapshot.tasks.iter().any(|other| {
                 other.number() != number
                     && other.stage() != Stage::Done
                     && (worktree_of(other).is_some_and(|theirs| same_folder(theirs, &path))
@@ -517,11 +612,8 @@ impl Workspace {
             merged: self.is_merged(entry),
             ..State::default()
         };
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            &settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project().as_ref(), &settings, cx);
         Some(Job {
             root: self.work_root(cx)?,
             path,
@@ -537,16 +629,16 @@ impl Workspace {
     }
 
     fn start_removal(&mut self, number: u32, request: Request, cx: &mut Context<Self>) {
-        if self.work.runner.cleanup.is_removing(number) {
+        if self.work().runner.cleanup.is_removing(number) {
             return;
         }
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let outcome = remove_one(&this, work_id, number, request.clone(), cx).await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
                     if let Outcome::Waiting(_) = &outcome {
-                        let pending = &mut this.work.runner.cleanup.pending;
+                        let pending = &mut this.work_mut().runner.cleanup.pending;
                         pending.insert(number, request.clone());
                     }
                     this.settle(number, outcome, &request, true, cx);
@@ -554,91 +646,41 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.cleanup.running.insert(number, Some(task));
-    }
-
-    /// Takes in how the removal of `number` ended; `alone`: it is not one of the backlog's, so
-    /// it has a notification of its own. Returns what the task's Overview says now.
-    fn settle(
-        &mut self,
-        number: u32,
-        outcome: Outcome,
-        request: &Request,
-        alone: bool,
-        cx: &mut Context<Self>,
-    ) -> Option<WorktreeNote> {
-        let cleanup = &mut self.work.runner.cleanup;
-        // The task that runs this is the one removed here: it has nothing left to await.
-        cleanup.running.remove(&number);
-        let note = match outcome {
-            Outcome::Removed(removed) => {
-                self.removed(number, *removed, alone, cx);
-                None
-            }
-            Outcome::Nothing | Outcome::Kept(Kept::Setting, _) => None,
-            Outcome::Kept(Kept::Uncommitted(_) | Kept::LooseCommits(_), loses)
-                if request.person && alone =>
-            {
-                Some(WorktreeNote::Asking(loses))
-            }
-            Outcome::Kept(why, _) => Some(WorktreeNote::Kept(why)),
-            Outcome::Waiting(busy) => Some(WorktreeNote::Waiting(busy)),
-            Outcome::Failed(why) => Some(WorktreeNote::Failed(why)),
-            Outcome::CleanupFailed(CleanupFailure { why, lines }) => {
-                // Remove Anyway goes on with what was agreed to before the commands ran.
-                if let Some(agreed) = &request.agreed {
-                    self.work
-                        .runner
-                        .cleanup
-                        .agreed
-                        .insert(number, agreed.clone());
-                }
-                Some(WorktreeNote::CleanupFailed { why, lines })
-            }
-        };
-        let notes = &mut self.work.runner.cleanup.notes;
-        match &note {
-            // The backlog does not come back for it: "goes when the agent stops" would be false.
-            Some(WorktreeNote::Waiting(_)) if !alone => notes.remove(&number),
-            Some(note) => notes.insert(number, note.clone()),
-            None => notes.remove(&number),
-        };
-        // Reopened while its worktree was going: it comes back.
-        if self
-            .work
-            .snapshot
-            .task(number)
-            .is_some_and(|entry| entry.stage() != Stage::Done)
-        {
-            self.reopened(number, cx);
-        }
-        self.run_queue(cx);
-        note
+        self.work_mut()
+            .runner
+            .cleanup
+            .running
+            .insert(number, Some(task));
     }
 
     /// The worktree of `number` is gone: its chats are let go, and the person is told.
     fn removed(&mut self, number: u32, removed: Removed, alone: bool, cx: &mut Context<Self>) {
         self.let_go_of_chats(number, cx);
-        let cleanup = &mut self.work.runner.cleanup;
+        let cleanup = &mut self.work_mut().runner.cleanup;
         cleanup.agreed.remove(&number);
         cleanup.merged.remove(&number);
         cleanup.unset.remove(&number);
         let read = self.next_read();
-        self.work.runner.cleanup.gone.insert(number, read);
+        self.work_mut().runner.cleanup.gone.insert(number, read);
         let kept_branch = removed.branch.clone().filter(|_| !removed.branch_deleted);
         let mut notice = None;
-        if alone && let Some(entry) = self.work.snapshot.task(number) {
+        if alone && let Some(entry) = self.work().snapshot.task(number) {
             let task = format!(
                 "{} {}",
                 glint_tasks::format_number(number),
                 entry.task.title
             );
-            let said = removed_card(&task, &removed, number, self.work.id, glint_ui::locale(cx));
-            notice = Some(self.notices.notifications.push(said));
-            cx.notify();
+            let said = removed_card(
+                &task,
+                &removed,
+                number,
+                self.work().id,
+                glint_ui::locale(cx),
+            );
+            notice = Some(self.keep_notice(said, cx));
         }
         if let Some(branch) = kept_branch {
-            self.work.runner.cleanup.removed.insert(
+            self.work_mut().runner.cleanup.removed.insert(
                 number,
                 Gone {
                     branch,
@@ -653,61 +695,36 @@ impl Workspace {
 
     // ----- what the Overview says -----
 
-    /// Where each done task's worktree stands, for the snapshot.
-    pub(super) fn worktree_notes(
-        &self,
-        tasks: &[TaskEntry],
-        settings: &GlintSettings,
-    ) -> HashMap<u32, WorktreeNote> {
-        let cleanup = &self.work.runner.cleanup;
-        let mut notes = cleanup.notes.clone();
-        // With the other two values a worktree that stays is what the person chose.
-        if remove_when(settings) == RemoveWhen::OnDone {
-            for entry in tasks {
-                let number = entry.number();
-                if !notes.contains_key(&number)
-                    && !cleanup.pending.contains_key(&number)
-                    && !cleanup.gone.contains_key(&number)
-                    && !cleanup.is_removing(number)
-                    && self.done_worktree(number).is_some()
-                {
-                    notes.insert(number, WorktreeNote::OnDisk);
-                }
-            }
-        }
-        notes
-    }
-
     /// A note goes with its worktree: removed by hand, from its chat, or its task reopened.
     fn drop_old_notes(&mut self) {
         let old: Vec<u32> = self
-            .work
+            .work()
             .runner
             .cleanup
             .notes
             .keys()
             .copied()
             .filter(|number| {
-                !self.work.runner.cleanup.is_removing(*number)
+                !self.work().runner.cleanup.is_removing(*number)
                     && self.done_worktree(*number).is_none()
             })
             .collect();
         for number in old {
-            self.work.runner.cleanup.notes.remove(&number);
-            self.work.runner.cleanup.agreed.remove(&number);
+            self.work_mut().runner.cleanup.notes.remove(&number);
+            self.work_mut().runner.cleanup.agreed.remove(&number);
         }
     }
 
     /// After each read of the tasks, counts again what keeps the worktrees that stayed: the
     /// person may have committed it.
     fn read_kept_again(&mut self, settings: &Settings, cx: &mut Context<Self>) {
-        let reads = self.work.reads;
-        if self.work.runner.cleanup.refreshed == reads {
+        let reads = self.work().reads;
+        if self.work().runner.cleanup.refreshed == reads {
             return;
         }
-        self.work.runner.cleanup.refreshed = reads;
+        self.work_mut().runner.cleanup.refreshed = reads;
         let kept: Vec<(u32, PathBuf)> = self
-            .work
+            .work()
             .runner
             .cleanup
             .notes
@@ -723,11 +740,8 @@ impl Workspace {
         let Some(root) = self.work_root(cx).filter(|_| !kept.is_empty()) else {
             return;
         };
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project().as_ref(), settings, cx);
         let counted = cx.background_spawn(async move {
             kept.into_iter()
                 .filter_map(|(number, path)| {
@@ -736,12 +750,12 @@ impl Workspace {
                 })
                 .collect::<Vec<_>>()
         });
-        let work_id = self.work.id;
-        self.work.runner.cleanup.refreshing = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().runner.cleanup.refreshing = Some(cx.spawn(async move |this, cx| {
             let counted = counted.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    let notes = &mut this.work.runner.cleanup.notes;
+                    let notes = &mut this.work_mut().runner.cleanup.notes;
                     let mut changed = false;
                     for (number, loses) in counted {
                         // Asked about, removed or reopened meanwhile: that note is newer.
@@ -767,13 +781,8 @@ impl Workspace {
     }
 
     /// A button of the Overview's line or card.
-    pub(super) fn worktree_action(
-        &mut self,
-        number: u32,
-        action: WorktreeAction,
-        cx: &mut Context<Self>,
-    ) {
-        let cleanup = &mut self.work.runner.cleanup;
+    fn worktree_action(&mut self, number: u32, action: WorktreeAction, cx: &mut Context<Self>) {
+        let cleanup = &mut self.work_mut().runner.cleanup;
         let person = Request {
             person: true,
             ..Request::default()
@@ -815,7 +824,7 @@ impl Workspace {
 
     /// The task left Done: nothing of its removal goes on, and a removed worktree comes back.
     fn reopened(&mut self, number: u32, cx: &mut Context<Self>) {
-        let cleanup = &mut self.work.runner.cleanup;
+        let cleanup = &mut self.work_mut().runner.cleanup;
         cleanup.pending.remove(&number);
         if cleanup.is_removing(number) {
             // It ends before git runs, or the worktree comes back once it is gone.
@@ -825,7 +834,7 @@ impl Workspace {
         cleanup.agreed.remove(&number);
         cleanup.merged.remove(&number);
         let gone = cleanup.removed.get(&number).cloned();
-        let Some(entry) = self.work.snapshot.task(number) else {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         if matches!(entry.task.live, Place::Machine { .. }) {
@@ -848,38 +857,20 @@ impl Workspace {
         }
     }
 
-    /// The Undo of a removed worktree's notification.
-    pub(super) fn undo_worktree_removal(&mut self, argument: Option<&str>, cx: &mut Context<Self>) {
-        let Some((host, number)) = argument
-            .and_then(|argument| argument.split_once(':'))
-            .and_then(|(host, number)| Some((host.parse().ok()?, number.parse().ok()?)))
-        else {
-            return;
-        };
-        self.with_work(host, cx, |this, cx| {
-            if let Some(gone) = this.work.runner.cleanup.removed.get(&number).cloned() {
-                this.bring_back(number, gone, cx);
-            }
-        });
-    }
-
     /// Makes the worktree of `number` again on its branch. The runner starts no agent for the
     /// task meanwhile. With the branch gone there is nothing to bring back: the runner takes the
     /// task as a new one.
     fn bring_back(&mut self, number: u32, gone: Gone, cx: &mut Context<Self>) {
-        if self.work.runner.taking.contains_key(&number) {
+        if self.work().runner.taking.contains_key(&number) {
             return;
         }
-        let (Some(root), Some(entry)) = (self.work_root(cx), self.work.snapshot.task(number))
+        let (Some(root), Some(entry)) = (self.work_root(cx), self.work().snapshot.task(number))
         else {
             return;
         };
         let settings = self.work_settings(cx);
-        let (options, _) = glint_tabs::items::tools::worktree_options(
-            self.work_project(cx).as_ref(),
-            &settings,
-            cx,
-        );
+        let (options, _) =
+            glint_tabs::items::tools::worktree_options(self.project().as_ref(), &settings, cx);
         // The folder it had; a task whose worktree went earlier has only its own name.
         let name = gone.path.file_name().map_or_else(
             || entry.task.name.clone(),
@@ -900,7 +891,7 @@ impl Workspace {
             )?;
             Ok::<_, WorktreeError>(read_worktree(&root, &created.cwd, &options.git))
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let made = made.await;
             this.update(cx, |this, cx| {
@@ -909,24 +900,23 @@ impl Workspace {
                         Ok(made) => {
                             if made.is_some() {
                                 let read = this.next_read();
-                                this.work.runner.cleanup.back.insert(number, read);
+                                this.work_mut().runner.cleanup.back.insert(number, read);
                             } else {
-                                this.work.runner.taking.remove(&number);
+                                this.work_mut().runner.taking.remove(&number);
                             }
-                            let gone = this.work.runner.cleanup.removed.remove(&number);
+                            let gone = this.work_mut().runner.cleanup.removed.remove(&number);
                             if let Some(notice) = gone.and_then(|gone| gone.notice) {
-                                this.notices.notifications.remove(notice);
-                                cx.notify();
+                                this.take_back_notice(notice, cx);
                             }
                             if let Some(info) = made
                                 && !removal::worktree_is_back(&[was], &info, cx)
                             {
                                 // No chat of it is open: the task's next one sets it up.
-                                this.work.runner.cleanup.unset.insert(number);
+                                this.work_mut().runner.cleanup.unset.insert(number);
                             }
                         }
                         Err(why) => {
-                            this.work.runner.taking.remove(&number);
+                            this.work_mut().runner.taking.remove(&number);
                             let locale = glint_ui::locale(cx);
                             this.notify(
                                 Notification::error(tr!(
@@ -945,16 +935,16 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.taking.insert(number, task);
+        self.work_mut().runner.taking.insert(number, task);
     }
 
     // ----- the backlog -----
 
     /// "Work: Remove Done Worktrees": every done task's worktree that nothing keeps, one at a
     /// time, then what went and what stayed.
-    pub fn remove_done_worktrees(&mut self, cx: &mut Context<Self>) {
+    fn remove_done_worktrees(&mut self, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
-        if !self.work.read_once {
+        if !self.work().read_once {
             self.notify(
                 Notification::info(tr!(
                     locale,
@@ -964,18 +954,18 @@ impl Workspace {
             );
             return;
         }
-        if self.work.runner.cleanup.backlog.is_some() {
+        if self.work().runner.cleanup.backlog.is_some() {
             return;
         }
         let numbers: Vec<u32> = self
-            .work
+            .work()
             .snapshot
             .tasks
             .iter()
             .map(TaskEntry::number)
             .filter(|number| {
                 self.done_worktree(*number).is_some()
-                    && !self.work.runner.cleanup.is_removing(*number)
+                    && !self.work().runner.cleanup.is_removing(*number)
             })
             .collect();
         if numbers.is_empty() {
@@ -985,23 +975,25 @@ impl Workspace {
             );
             return;
         }
-        let progress = self.notices.notifications.push(Notification::info(trn!(
-            locale,
-            numbers.len(),
-            "Removing {n} worktree…",
-            "Removing {n} worktrees…"
-        )));
-        cx.notify();
+        let progress = self.keep_notice(
+            Notification::info(trn!(
+                locale,
+                numbers.len(),
+                "Removing {n} worktree…",
+                "Removing {n} worktrees…"
+            )),
+            cx,
+        );
         // What a task's own move to Done still waits for is waited for after this as well.
         let mut waits = HashMap::new();
         for number in &numbers {
-            let cleanup = &mut self.work.runner.cleanup;
+            let cleanup = &mut self.work_mut().runner.cleanup;
             if let Some(request) = cleanup.pending.remove(number) {
                 waits.insert(*number, request);
             }
             cleanup.running.insert(*number, None);
         }
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let mut removed = 0;
             let mut freed: Option<u64> = None;
@@ -1025,7 +1017,7 @@ impl Workspace {
                             if let (WorktreeNote::Waiting(_), Some(request)) =
                                 (&note, waits.remove(&number))
                             {
-                                let cleanup = &mut this.work.runner.cleanup;
+                                let cleanup = &mut this.work_mut().runner.cleanup;
                                 cleanup.pending.insert(number, request);
                                 cleanup.notes.insert(number, note);
                                 this.run_queue(cx);
@@ -1036,10 +1028,10 @@ impl Workspace {
                 .ok();
             }
             this.update(cx, |this, cx| {
-                this.notices.notifications.remove(progress);
+                this.take_back_notice(progress, cx);
                 this.with_work(work_id, cx, |this, cx| {
-                    let host = this.work.id;
-                    let cleanup = &mut this.work.runner.cleanup;
+                    let host = this.work().id;
+                    let cleanup = &mut this.work_mut().runner.cleanup;
                     cleanup.backlog = None;
                     cleanup.kept = kept.clone();
                     this.notify(summary(removed, freed, &kept, host, locale), cx);
@@ -1047,84 +1039,95 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.runner.cleanup.backlog = Some(task);
+        self.work_mut().runner.cleanup.backlog = Some(task);
     }
 
-    /// Show Kept: the tasks the last "Remove Done Worktrees" kept, with why.
-    pub(super) fn show_kept_worktrees(
-        &mut self,
-        host: Option<&str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if host.and_then(|host| host.parse().ok()) == Some(self.work.id) {
-            self.open_work_picker(super::work_picker::Pick::KeptWorktree, window, cx);
-        }
-    }
-
-    /// The tasks whose worktree the last "Remove Done Worktrees" kept: number, title, why.
-    pub fn kept_worktrees(&self) -> Vec<(u32, String, String)> {
-        self.work
-            .runner
-            .cleanup
-            .kept
-            .iter()
-            .filter_map(|(number, why)| {
-                let entry = self.work.snapshot.task(*number)?;
-                Some((*number, entry.task.title.clone(), why.clone()))
-            })
-            .collect()
-    }
-
-    /// Shows `notes` as the worktrees' of the done tasks, the runner held (glint-shot's scenes).
-    pub fn show_worktree_notes(
-        &mut self,
-        notes: HashMap<u32, WorktreeNote>,
-        cx: &mut Context<Self>,
-    ) {
-        self.pause_runner();
-        self.work.snapshot.worktrees = notes;
-        self.sync_task(cx);
-    }
-
-    /// The notification of the removed worktree of `number`, as given (glint-shot's scenes).
-    pub fn show_worktree_removed(
+    /// Takes in how the removal of `number` ended; `alone`: it is not one of the backlog's, so
+    /// it has a notification of its own. Returns what the task's Overview says now.
+    fn settle(
         &mut self,
         number: u32,
-        branch: &str,
-        commits: u32,
-        freed: u64,
+        outcome: Outcome,
+        request: &Request,
+        alone: bool,
         cx: &mut Context<Self>,
-    ) {
-        let removed = Removed {
-            branch: Some(branch.to_owned()),
-            branch_deleted: false,
-            commits,
-            freed: Some(freed),
-            path: PathBuf::new(),
-            record: None,
+    ) -> Option<WorktreeNote> {
+        let cleanup = &mut self.work_mut().runner.cleanup;
+        // The task that runs this is the one removed here: it has nothing left to await.
+        cleanup.running.remove(&number);
+        let note = match outcome {
+            Outcome::Removed(removed) => {
+                self.removed(number, *removed, alone, cx);
+                None
+            }
+            Outcome::Nothing | Outcome::Kept(Kept::Setting, _) => None,
+            Outcome::Kept(Kept::Uncommitted(_) | Kept::LooseCommits(_), loses)
+                if request.person && alone =>
+            {
+                Some(WorktreeNote::Asking(loses))
+            }
+            Outcome::Kept(why, _) => Some(WorktreeNote::Kept(why)),
+            Outcome::Waiting(busy) => Some(WorktreeNote::Waiting(busy)),
+            Outcome::Failed(why) => Some(WorktreeNote::Failed(why)),
+            Outcome::CleanupFailed(CleanupFailure { why, lines }) => {
+                // Remove Anyway goes on with what was agreed to before the commands ran.
+                if let Some(agreed) = &request.agreed {
+                    self.work_mut()
+                        .runner
+                        .cleanup
+                        .agreed
+                        .insert(number, agreed.clone());
+                }
+                Some(WorktreeNote::CleanupFailed { why, lines })
+            }
         };
-        self.removed(number, removed, true, cx);
+        let notes = &mut self.work_mut().runner.cleanup.notes;
+        match &note {
+            // The backlog does not come back for it: "goes when the agent stops" would be false.
+            Some(WorktreeNote::Waiting(_)) if !alone => notes.remove(&number),
+            Some(note) => notes.insert(number, note.clone()),
+            None => notes.remove(&number),
+        };
+        // Reopened while its worktree was going: it comes back.
+        if self
+            .work()
+            .snapshot
+            .task(number)
+            .is_some_and(|entry| entry.stage() != Stage::Done)
+        {
+            self.reopened(number, cx);
+        }
+        self.run_queue(cx);
+        note
     }
 
-    /// The backlog's summary, as given (glint-shot's scenes).
-    pub fn show_worktree_summary(
-        &mut self,
-        removed: usize,
-        freed: u64,
-        kept: Vec<(u32, WorktreeNote)>,
-        cx: &mut Context<Self>,
-    ) {
-        let locale = glint_ui::locale(cx);
-        let kept: Vec<(u32, String)> = kept
-            .into_iter()
-            .map(|(number, note)| (number, kept_reason(&note, locale)))
-            .collect();
-        let said = summary(removed, Some(freed), &kept, self.work.id, locale);
-        self.work.runner.cleanup.kept = kept;
-        self.notify(said, cx);
+    /// Where each done task's worktree stands, for the snapshot.
+    fn worktree_notes(
+        &self,
+        tasks: &[TaskEntry],
+        settings: &GlintSettings,
+    ) -> HashMap<u32, WorktreeNote> {
+        let cleanup = &self.work().runner.cleanup;
+        let mut notes = cleanup.notes.clone();
+        // With the other two values a worktree that stays is what the person chose.
+        if remove_when(settings) == RemoveWhen::OnDone {
+            for entry in tasks {
+                let number = entry.number();
+                if !notes.contains_key(&number)
+                    && !cleanup.pending.contains_key(&number)
+                    && !cleanup.gone.contains_key(&number)
+                    && !cleanup.is_removing(number)
+                    && self.done_worktree(number).is_some()
+                {
+                    notes.insert(number, WorktreeNote::OnDisk);
+                }
+            }
+        }
+        notes
     }
 }
+
+impl<W: WorkWindow> WorkCleanupParts for W {}
 
 /// Names the task and the size freed, and says what became of its branch; Undo while the branch
 /// is there.

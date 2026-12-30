@@ -11,6 +11,7 @@ use glint_work_ui::list::chats_of;
 use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use super::Workspace;
+use super::work_asks::WorkTasks as _;
 use glint_base::item::OpenMode;
 use glint_base::notifications::Notification;
 use glint_tabs::items::tools::AgentItem;
@@ -28,7 +29,7 @@ impl Workspace {
     /// The project whose main chat this window has, by its main checkout; `None`: the window
     /// has no folder, or projects have no main chats.
     pub fn main_project(&self) -> Option<&Path> {
-        self.work_window.main_project.as_deref()
+        self.main_project.as_deref()
     }
 
     /// Looks again at which project's main chat the window has.
@@ -37,8 +38,8 @@ impl Workspace {
             .root(cx)
             .filter(|_| main_chat::is_on(cx))
             .map(|root| main_chat::project_of(&root, cx));
-        if self.work_window.main_project != project {
-            self.work_window.main_project = project;
+        if self.main_project != project {
+            self.main_project = project;
             main_chat::windows_changed(cx);
         }
     }
@@ -93,7 +94,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<Entity<AgentView>> {
         self.sync_main_project(cx);
-        let project = self.work_window.main_project.clone()?;
+        let project = self.main_project.clone()?;
         self.show_main_chat_of(&project, None, window, cx)
     }
 
@@ -121,7 +122,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.sync_main_project(cx);
-        let Some(project) = project.or_else(|| self.work_window.main_project.clone()) else {
+        let Some(project) = project.or_else(|| self.main_project.clone()) else {
             return;
         };
         let Some(chat) = self.show_main_chat_of(&project, None, window, cx) else {
@@ -170,7 +171,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.sync_main_project(cx);
-        let Some(project) = project.or_else(|| self.work_window.main_project.clone()) else {
+        let Some(project) = project.or_else(|| self.main_project.clone()) else {
             return;
         };
         let file = glint_agent::main_chat::memory_file(&project);
@@ -226,28 +227,23 @@ impl Workspace {
     /// Reads the tasks of the window's own folder again, following them from now on: the main
     /// chat made or moved one, or waits to hear of those it made.
     pub fn follow_own_work(&mut self, cx: &mut Context<Self>) {
-        let own = self.own_work_id();
-        self.with_work(own, cx, |this, cx| {
-            // Started now, it is being read already.
-            let was = this.work_reads();
-            if this.start_work(cx) && (was > 0 || !this.work.main_chat_asks.is_empty()) {
-                this.read_work(cx);
-            }
-        });
+        // Started now, it is being read already.
+        let was = self.work_reads();
+        if self.start_work(cx) && (was > 0 || !self.main_chat_asks.is_empty()) {
+            self.read_work(cx);
+        }
     }
 
     /// Answers `request`, the main chat's `list_tasks`, once the tasks are read.
     pub(crate) fn list_tasks_for(&mut self, request: Request, cx: &mut Context<Self>) {
-        let own = self.own_work_id();
-        self.with_work(own, cx, |this, _| this.work.main_chat_asks.push(request));
+        self.main_chat_asks.push(request);
         self.follow_own_work(cx);
     }
 
     /// The tasks were read, or their chats changed: the project's main chat hears of those it
     /// made, and its questions are answered after a read (`read`).
     pub(super) fn tell_main_chat(&mut self, read: bool, cx: &mut Context<Self>) {
-        // A guest folder's tasks are told by its own window.
-        if !self.work.read_once || self.work.root.is_some() {
+        if self.work.tasks_read().is_none() {
             return;
         }
         let Some(root) = self.root(cx) else {
@@ -255,15 +251,17 @@ impl Workspace {
         };
         let chats = self.work_chats(cx);
         let links = self.chat_links();
-        let snapshot = &self.work.snapshot;
+        let Some(snapshot) = self.work.tasks_read() else {
+            return;
+        };
         let turn = |entry: &glint_work_ui::TaskEntry| {
             Turn::of(entry, &chats_of(entry.number(), &chats, &links), snapshot)
         };
         // A read that began before the question may lack what was just made: the next one answers.
-        if read && !self.work.again && !self.work.main_chat_asks.is_empty() {
+        if read && !self.work.reads_again() && !self.main_chat_asks.is_empty() {
             let turns: Vec<Turn> = snapshot.tasks.iter().map(turn).collect();
             let listed = main_chat::tasks_text(snapshot, &turns);
-            for request in std::mem::take(&mut self.work.main_chat_asks) {
+            for request in std::mem::take(&mut self.main_chat_asks) {
                 match &listed {
                     Ok(text) => request.answer(text),
                     Err(why) => request.refuse(&why.to_string()),
@@ -271,7 +269,6 @@ impl Workspace {
             }
         }
         // A failed read says nothing of any task.
-        let snapshot = &self.work.snapshot;
         if snapshot.problem.is_some() {
             return;
         }

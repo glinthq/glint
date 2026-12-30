@@ -12,7 +12,7 @@ use gpui_kit::{
     SharedString, Subscription, Task, WeakEntity, Window, div, px,
 };
 
-use super::Workspace;
+use super::work_asks::*;
 
 /// What a picker picks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,8 +60,8 @@ impl Choice {
 }
 
 /// The [`PickerDelegate`] of Link Chat… and Link to Task….
-pub struct WorkPicker {
-    workspace: WeakEntity<Workspace>,
+pub struct WorkPicker<W> {
+    workspace: WeakEntity<W>,
     pick: Pick,
     all: Vec<Choice>,
     rows: Vec<Choice>,
@@ -69,7 +69,7 @@ pub struct WorkPicker {
     locale: glint_l10n::Locale,
 }
 
-impl WorkPicker {
+impl<W: WorkWindow> WorkPicker<W> {
     /// The rows as drawn (tests).
     pub fn row_labels(&self) -> Vec<String> {
         self.rows.iter().map(Choice::label).collect()
@@ -86,7 +86,7 @@ impl WorkPicker {
     }
 }
 
-impl PickerDelegate for WorkPicker {
+impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
     fn placeholder(&self) -> SharedString {
         match self.pick {
             Pick::StageFor(_) => tr!(self.locale, "Set Stage…").into(),
@@ -260,15 +260,41 @@ impl PickerDelegate for WorkPicker {
 }
 
 /// The open picker.
-pub(super) struct WorkPickerState {
-    picker: Entity<Picker<WorkPicker>>,
+pub struct WorkPickerState<W: WorkWindow> {
+    picker: Entity<Picker<WorkPicker<W>>>,
     return_focus: Option<FocusHandle>,
     _subscription: Subscription,
 }
 
-impl Workspace {
+/// What the window asks of Work about the pickers of tasks, chats and stages.
+pub trait WorkPickers: WorkWindow {
+    /// The open picker (tests).
+    fn work_picker(&self) -> Option<&Entity<Picker<WorkPicker<Self>>>> {
+        self.work_popups().work_picker.as_ref().map(|s| &s.picker)
+    }
+
+    /// The open picker of Work over the window.
+    fn render_work_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let picker = self.work_picker()?.clone();
+        let workspace = cx.entity().downgrade();
+        Some(
+            PickerOverlay::new(picker)
+                .on_dismiss(move |window, cx| {
+                    workspace
+                        .update(cx, |this, cx| this.close_work_picker(window, cx))
+                        .ok();
+                })
+                .into_any_element(),
+        )
+    }
+}
+
+impl<W: WorkWindow> WorkPickers for W {}
+
+/// What Work's own files share of the pickers of tasks, chats and stages.
+pub(super) trait WorkPickersParts: WorkWindow {
     /// Opens Link Chat… (`Pick::ChatFor`) or Link to Task… (`Pick::TaskFor`).
-    pub fn open_work_picker(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_work_picker(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
         self.close_work_picker(window, cx);
         self.close_popup(window, cx);
         let all = match &pick {
@@ -322,7 +348,7 @@ impl Workspace {
             locale: glint_ui::locale(cx),
         };
         delegate.rebuild("");
-        let animate = self.options.animate;
+        let animate = self.animates();
         let picker = cx.new(|cx| {
             let picker = Picker::new(delegate, window, cx);
             if animate {
@@ -337,7 +363,7 @@ impl Workspace {
                 this.close_work_picker(window, cx);
             });
         picker.update(cx, |picker, cx| picker.focus(window, cx));
-        self.popups.work_picker = Some(WorkPickerState {
+        self.work_popups_mut().work_picker = Some(WorkPickerState {
             picker,
             return_focus,
             _subscription: subscription,
@@ -346,31 +372,14 @@ impl Workspace {
     }
 
     /// Closes the picker, giving the focus back.
-    pub fn close_work_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(state) = self.popups.work_picker.take() {
+    fn close_work_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(state) = self.work_popups_mut().work_picker.take() {
             if let Some(handle) = state.return_focus {
                 window.focus(&handle, cx);
             }
             cx.notify();
         }
     }
-
-    /// The open picker (tests).
-    pub fn work_picker(&self) -> Option<&Entity<Picker<WorkPicker>>> {
-        self.popups.work_picker.as_ref().map(|s| &s.picker)
-    }
-
-    pub(super) fn render_work_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let picker = self.work_picker()?.clone();
-        let workspace = cx.entity().downgrade();
-        Some(
-            PickerOverlay::new(picker)
-                .on_dismiss(move |window, cx| {
-                    workspace
-                        .update(cx, |this, cx| this.close_work_picker(window, cx))
-                        .ok();
-                })
-                .into_any_element(),
-        )
-    }
 }
+
+impl<W: WorkWindow> WorkPickersParts for W {}

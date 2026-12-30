@@ -56,6 +56,7 @@ mod title_menus;
 mod trust;
 pub(crate) mod work;
 mod work_activity;
+pub mod work_asks;
 mod work_cleanup;
 mod work_fix;
 pub mod work_loop;
@@ -64,6 +65,7 @@ mod work_picker;
 mod work_runner;
 mod work_schedule;
 mod work_send;
+mod work_window;
 mod work_youtrack;
 pub mod youtrack_form;
 pub mod youtrack_picker;
@@ -72,6 +74,7 @@ pub mod windows;
 pub(crate) mod worktrees;
 
 use self::extensions_window::ExtensionsWindow as _;
+use self::work_asks::{WorkTasks as _, WorkYouTrack as _};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -297,9 +300,10 @@ pub struct Workspace {
     pub popup_latencies: Vec<Duration>,
     /// The pickers, dialogs and menus over the window, and what each was opened for.
     popups: state::Popups,
-    /// Work in the window, beside its own folder's (`Workspace::work`, which takes turns with those
-    /// set aside here).
-    work_window: state::WorkWindow,
+    /// The project whose main chat the window has, by its main checkout.
+    main_project: Option<PathBuf>,
+    /// The main chat's `list_tasks`, answered once the tasks are read.
+    main_chat_asks: Vec<glint_agent::children::server::Request>,
     /// What the window has of its folder, and of the folders of the guest tabs.
     folder: state::Folder,
     /// Language tooling: linters, formatters, language servers, links in code.
@@ -563,7 +567,8 @@ impl Workspace {
         lint.shared = host.read(cx).lint.shared.clone();
         let mut workspace = Self {
             popups: state::Popups::default(),
-            work_window: state::WorkWindow::default(),
+            main_project: None,
+            main_chat_asks: Vec::new(),
             tooling: state::Tooling {
                 lint,
                 dev_tools: dev_tools::DevToolsState::default(),
@@ -622,11 +627,7 @@ impl Workspace {
             follow: follow::FollowState::default(),
             extensions_kept: None,
             maximized: None,
-            work: work::WorkHost {
-                id: work::next_work_id(),
-                window: Some(window.window_handle()),
-                ..work::WorkHost::default()
-            },
+            work: work::WorkHost::new(window.window_handle()),
             mcp: mcp::McpState::default(),
             profiles: profiles::ProfilesState::default(),
             next_pane,
@@ -933,8 +934,7 @@ impl Workspace {
                     this.remember_branch(project.read(cx).git().head.clone(), cx);
                     this.refresh_git_views(cx);
                     // A branch may have moved: the tasks' branches and copies with it.
-                    let own = this.own_work_id();
-                    this.with_work(own, cx, |this, cx| this.work_git_changed(cx));
+                    this.work_git_changed(cx);
                     cx.notify();
                 }
                 project::ProjectUpdate::Index(_) => cx.notify(),
@@ -942,8 +942,7 @@ impl Workspace {
                 // Files git ignores: beyond the tree only an open one follows the disk, which
                 // the folder's host does, and a worktree's task file the Work tool follows.
                 project::ProjectUpdate::IgnoredFiles(events) => {
-                    let own = this.own_work_id();
-                    this.with_work(own, cx, |this, cx| this.work_files_changed(events, cx));
+                    this.work_files_changed(events, cx);
                 }
                 project::ProjectUpdate::Repository => this.repository_replaced(cx),
                 // The folder of agent worktrees may be another one, and a change in the
@@ -979,6 +978,8 @@ impl Workspace {
         self.github_project_changed(cx);
         config::set_project_root(Some(&root), cx);
         self.tools_project_changed(cx);
+        // What the last folder's main chat asked is not answered with this one's tasks.
+        self.main_chat_asks.clear();
         self.work_project_changed(cx);
         // Another folder: its own linters and servers, its own trust. A host another window
         // already works with (the Agents window's) keeps its servers and findings.
@@ -4086,7 +4087,7 @@ impl Workspace {
             commands.retain(|entry| entry.id.as_ref() != "glint.agent.stopWorkflow");
         }
         // Compare Runs only for a run of several. The main chat's in a window that has one.
-        if self.work_window.main_project.is_none() {
+        if self.main_project.is_none() {
             commands.retain(|entry| !main_chat::MAIN_CHAT_COMMANDS.contains(&entry.id.as_ref()));
         }
         if !self.runs_chat_in_sight(cx) {

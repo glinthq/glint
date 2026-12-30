@@ -333,7 +333,7 @@ impl Workspace {
         };
         let settings = config::settings(cx);
         let models = &settings.glint.agent_models;
-        let paused = crate::agents::paused(&settings.glint);
+        let paused = glint_base::accounts::paused(&settings.glint);
         let is_paused = |agent: Agent, id: Option<&str>| {
             paused.contains(&glint_agent::switch::Key::new(agent, id))
         };

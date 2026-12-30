@@ -26,7 +26,7 @@ use glint_work_ui::{Check, ScheduleNote, ScheduleState, TaskEntry, schedule::Whe
 use gpui_kit::{AppContext as _, Context, Task};
 use serde::{Deserialize, Serialize};
 
-use super::Workspace;
+use super::work_asks::*;
 use glint_base::notifications::Notification;
 
 /// How often the schedules are looked at while nothing else happens.
@@ -52,7 +52,7 @@ pub(crate) struct Schedules {
 
 /// What this machine keeps of a template (`schedules.json`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-struct Kept {
+pub(super) struct Kept {
     /// The last due time it handled or the time it was first seen or resumed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last: Option<i64>,
@@ -76,7 +76,7 @@ struct KeptCheck {
 
 /// Every project's templates on this machine, by `<project folder>#<number>`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-struct KeptFile {
+pub(super) struct KeptFile {
     #[serde(default)]
     templates: HashMap<String, Kept>,
 }
@@ -91,7 +91,7 @@ fn kept_key(root: &Path, number: u32) -> String {
 
 /// Why a run is made now.
 #[derive(Clone, Copy, Debug)]
-enum Trigger {
+pub(super) enum Trigger {
     /// Its due times passed.
     Due(Due),
     /// Run Now.
@@ -99,7 +99,7 @@ enum Trigger {
 }
 
 /// How making a run ended.
-enum Outcome {
+pub(super) enum Outcome {
     Made,
     NothingToDo,
     Failed(String),
@@ -124,41 +124,38 @@ impl Schedules {
     }
 }
 
-impl Workspace {
+/// What the window asks of Work about the templates' schedules.
+pub trait WorkSchedules: WorkWindow {
     /// Sets the schedules' clock (tests): seconds since 1970, read in UTC. The schedules
     /// are looked at again at once.
-    pub fn set_schedule_clock(&mut self, now: i64, cx: &mut Context<Self>) {
-        self.work.schedules.clock = Some(now);
+    fn set_schedule_clock(&mut self, now: i64, cx: &mut Context<Self>) {
+        self.work_mut().schedules.clock = Some(now);
         self.schedule_pass(cx);
     }
 
     /// Whether a template's gate or run is being made, or an empty run closed (tests).
-    pub fn schedules_busy(&self) -> bool {
-        !self.work.schedules.busy.is_empty() || self.work.schedules.closing()
+    fn schedules_busy(&self) -> bool {
+        !self.work().schedules.busy.is_empty() || self.work().schedules.closing()
     }
+}
 
+impl<W: WorkWindow> WorkSchedules for W {}
+
+/// What Work's own files share of the templates' schedules.
+pub(super) trait WorkSchedulesParts: WorkWindow {
     fn schedule_now(&mut self, cx: &gpui_kit::App) -> i64 {
-        if self.work.schedules.clock.is_none() {
-            self.work.schedules.clock = cx.try_global::<StartClock>().map(|c| c.0);
+        if self.work().schedules.clock.is_none() {
+            self.work_mut().schedules.clock = cx.try_global::<StartClock>().map(|c| c.0);
         }
-        self.work.schedules.clock.unwrap_or_else(schedule::now)
+        self.work().schedules.clock.unwrap_or_else(schedule::now)
     }
 
     fn schedule_zone(&self) -> Box<dyn Zone> {
-        if self.work.schedules.clock.is_some() {
+        if self.work().schedules.clock.is_some() {
             Box::new(FixedZone(0))
         } else {
             Box::new(LocalZone)
         }
-    }
-
-    fn kept(&mut self) -> &mut KeptFile {
-        self.work.schedules.kept.get_or_insert_with(|| {
-            kept_path()
-                .and_then(|path| std::fs::read_to_string(path).ok())
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default()
-        })
     }
 
     fn kept_of(&mut self, root: &Path, number: u32) -> Kept {
@@ -169,60 +166,22 @@ impl Workspace {
             .unwrap_or_default()
     }
 
-    fn set_kept(&mut self, root: &Path, number: u32, change: impl FnOnce(&mut Kept)) {
-        let key = kept_key(root, number);
-        let file = self.kept();
-        let kept = file.templates.entry(key.clone()).or_default();
-        let before = kept.clone();
-        change(kept);
-        if *kept == before {
-            return;
-        }
-        let kept = kept.clone();
-        let Some(path) = kept_path() else {
-            return;
-        };
-        // Another window (or another Glint) keeps its own projects in the same file: read
-        // it afresh and change only this template's entry, so theirs are not written over.
-        let mut fresh: KeptFile = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
-        fresh.templates.insert(key, kept);
-        *file = fresh.clone();
-        let file = fresh;
-        {
-            let written = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| {
-                    std::fs::write(
-                        &path,
-                        serde_json::to_string_pretty(&file).unwrap_or_default(),
-                    )
-                });
-            if let Err(err) = written {
-                log::warn!("could not keep the schedules in {}: {err}", path.display());
-            }
-        }
-    }
-
     /// Looks at every template: makes the runs that are due and says where each schedule
     /// stands.
-    pub(super) fn schedule_pass(&mut self, cx: &mut Context<Self>) {
-        if !self.work.read_once {
+    fn schedule_pass(&mut self, cx: &mut Context<Self>) {
+        if !self.work().read_once {
             return;
         }
         let Some(root) = self.work_root(cx) else {
             return;
         };
         self.start_schedule_ticker(cx);
-        let acting = !self.work.runner.is_paused() && self.claims_runner(&root, cx);
+        let acting = !self.work().runner.is_paused() && self.claims_runner(&root, cx);
         let on = self.work_settings(cx).glint.work_schedules;
         let now = self.schedule_now(cx);
         let zone = self.schedule_zone();
         let templates: Vec<TaskEntry> = self
-            .work
+            .work()
             .snapshot
             .tasks
             .iter()
@@ -273,7 +232,7 @@ impl Workspace {
                 }
                 Some(last) => match every.due(last, now, zone.as_ref()) {
                     Some(passed) => {
-                        if acting && !self.work.schedules.busy.contains_key(&number) {
+                        if acting && !self.work().schedules.busy.contains_key(&number) {
                             due.push((number, passed));
                         }
                         every.next_after(passed.at, zone.as_ref())
@@ -286,8 +245,8 @@ impl Workspace {
                 note(ScheduleState::Next(When::of(next, now, zone.as_ref()))),
             );
         }
-        if self.work.snapshot.schedules != notes {
-            self.work.snapshot.schedules = notes;
+        if self.work().snapshot.schedules != notes {
+            self.work_mut().snapshot.schedules = notes;
             let settings = &self.work_settings(cx).glint;
             self.push_work_snapshot(settings, cx);
             self.sync_task_with(settings, cx);
@@ -304,11 +263,11 @@ impl Workspace {
     }
 
     fn start_schedule_ticker(&mut self, cx: &mut Context<Self>) {
-        if self.work.schedules.ticker.is_some() {
+        if self.work().schedules.ticker.is_some() {
             return;
         }
-        let work_id = self.work.id;
-        self.work.schedules.ticker = Some(cx.spawn(async move |this, cx| {
+        let work_id = self.work().id;
+        self.work_mut().schedules.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this
@@ -324,10 +283,10 @@ impl Workspace {
     }
 
     /// Run Now on the template `number`: the open-run check and the gate included.
-    pub fn run_template_now(&mut self, number: u32, cx: &mut Context<Self>) {
+    fn run_template_now(&mut self, number: u32, cx: &mut Context<Self>) {
         // A failed step that runs again is a new round of its fixer.
-        self.work.runner.fixes.ran_again(number);
-        let Some(entry) = self.work.snapshot.task(number) else {
+        self.work_mut().runner.fixes.ran_again(number);
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         if !entry.is_template() {
@@ -347,7 +306,7 @@ impl Workspace {
 
     /// Run Now, Pause, Resume and Make Recurring… from the palette: on the task shown in the
     /// panel, or on one picked.
-    pub(super) fn schedule_command(
+    fn schedule_command(
         &mut self,
         id: &str,
         window: &mut gpui_kit::Window,
@@ -359,16 +318,18 @@ impl Workspace {
             "glint.work.resumeSchedule" => "glint.work.resumeSchedule",
             _ => "glint.work.makeRecurring",
         };
-        let shown = self.task_in_front(cx).or(self.work.picked.map(|(n, _)| n));
+        let shown = self
+            .task_in_front(cx)
+            .or(self.work().picked.map(|(n, _)| n));
         let fits = |entry: &TaskEntry| (id == "glint.work.makeRecurring") != entry.is_template();
-        match shown.filter(|n| self.work.snapshot.task(*n).is_some_and(fits)) {
+        match shown.filter(|n| self.work().snapshot.task(*n).is_some_and(fits)) {
             Some(number) => self.schedule_command_on(id, number, window, cx),
             None => self.open_work_picker(super::work_picker::Pick::ForCommand(id), window, cx),
         }
     }
 
     /// A schedule command on the task `number`.
-    pub(super) fn schedule_command_on(
+    fn schedule_command_on(
         &mut self,
         id: &str,
         number: u32,
@@ -380,10 +341,10 @@ impl Workspace {
             "glint.work.pauseSchedule" => self.pause_schedule(number, true, cx),
             "glint.work.resumeSchedule" => self.pause_schedule(number, false, cx),
             _ => {
-                self.work.picked = Some((number, self.front_item_id(cx)));
+                self.work_mut().picked = Some((number, self.front_item_id(cx)));
                 self.focus_tool(glint_base::tools::ToolId::Task, window, cx);
                 self.sync_task(cx);
-                for item in self.work_items::<glint_tabs::items::work::TaskItem>(cx) {
+                for item in self.items_of::<glint_tabs::items::work::TaskItem>(cx) {
                     let panel = item.read(cx).panel().clone();
                     panel.update(cx, |panel, cx| panel.make_recurring(window, cx));
                 }
@@ -393,7 +354,7 @@ impl Workspace {
 
     /// Pause (`true`) or Resume the template `number`. A resumed template is next due at
     /// its next time from now, and its error is forgotten.
-    pub fn pause_schedule(&mut self, number: u32, pause: bool, cx: &mut Context<Self>) {
+    fn pause_schedule(&mut self, number: u32, pause: bool, cx: &mut Context<Self>) {
         let Some(root) = self.work_root(cx) else {
             return;
         };
@@ -416,11 +377,11 @@ impl Workspace {
 
     /// Writes a template's `every:` (or takes it out). A task that becomes a template is
     /// due at its next time from now.
-    pub(super) fn set_every(&mut self, number: u32, every: Option<String>, cx: &mut Context<Self>) {
+    fn set_every(&mut self, number: u32, every: Option<String>, cx: &mut Context<Self>) {
         let change = match every {
             Some(every) => {
                 let was = self
-                    .work
+                    .work()
                     .snapshot
                     .task(number)
                     .is_some_and(TaskEntry::is_template);
@@ -436,7 +397,7 @@ impl Workspace {
     }
 
     /// Writes a template's `gate:` (or takes it out).
-    pub(super) fn set_gate(&mut self, number: u32, gate: Option<String>, cx: &mut Context<Self>) {
+    fn set_gate(&mut self, number: u32, gate: Option<String>, cx: &mut Context<Self>) {
         let change = match gate {
             Some(gate) => Change::Field("gate".into(), FieldValue::Text(gate)),
             None => Change::Remove("gate".into()),
@@ -448,13 +409,13 @@ impl Workspace {
     /// Returns whether it only noted an open run, so the caller looks at the schedules again
     /// to show it.
     fn make_run(&mut self, number: u32, trigger: Trigger, cx: &mut Context<Self>) -> bool {
-        if self.work.schedules.busy.contains_key(&number) {
+        if self.work().schedules.busy.contains_key(&number) {
             return false;
         }
         let Some(root) = self.work_root(cx) else {
             return false;
         };
-        let Some(entry) = self.work.snapshot.task(number).cloned() else {
+        let Some(entry) = self.work().snapshot.task(number).cloned() else {
             return false;
         };
         let now = self.schedule_now(cx);
@@ -465,7 +426,7 @@ impl Workspace {
         };
         let clock = schedule::format_clock(at, zone.as_ref());
         // 1. An open run waits; the next due time moves on.
-        let open = self.work.snapshot.tasks.iter().find(|t| {
+        let open = self.work().snapshot.tasks.iter().find(|t| {
             t.task.file.fields.from == Some(number) && t.stage() != Stage::Done && !t.task.merged
         });
         if let Some(open) = open {
@@ -558,18 +519,18 @@ impl Workspace {
                 Err(err) => Outcome::Error(err.to_string()),
             }
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let outcome = work.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.schedules.busy.remove(&number);
+                    this.work_mut().schedules.busy.remove(&number);
                     this.run_made(&root, number, trigger, at, clock, outcome, cx);
                 })
             })
             .ok();
         });
-        self.work.schedules.busy.insert(number, task);
+        self.work_mut().schedules.busy.insert(number, task);
         false
     }
 
@@ -607,7 +568,7 @@ impl Workspace {
             Outcome::Failed(why) => {
                 // Its schedule is paused: one fixer until the person resumes it.
                 let gate = self
-                    .work
+                    .work()
                     .snapshot
                     .task(number)
                     .and_then(|t| t.task.file.fields.gate.clone())
@@ -651,7 +612,7 @@ impl Workspace {
     }
 
     fn notify_schedule_failed(&mut self, number: u32, why: String, cx: &mut Context<Self>) {
-        let Some(entry) = self.work.snapshot.task(number) else {
+        let Some(entry) = self.work().snapshot.task(number) else {
             return;
         };
         let title = format!(
@@ -659,31 +620,15 @@ impl Workspace {
             glint_tasks::format_number(number),
             entry.task.title
         );
-        let task = crate::os_notifications::TaskRef {
-            host: self.work.id,
-            folder: self.work.root.clone(),
-            number,
-        };
-        crate::os_notifications::notify_task(
-            std::rc::Rc::new(super::windows::WorkspaceWindow(cx.entity().downgrade())),
-            self.work.window,
-            task,
-            &title,
-            crate::os_notifications::TaskNews::ScheduleFailed(why),
-            cx,
-        );
+        self.post_task_news(number, &title, TaskNews::ScheduleFailed(why), cx);
     }
 
     /// The runs in review that wait before their review: their changes are not read yet, or they
     /// changed nothing outside their own folder and are being closed. Starts closing the empty
     /// ones.
-    pub(super) fn hold_empty_runs(
-        &mut self,
-        tasks: &[TaskEntry],
-        cx: &mut Context<Self>,
-    ) -> HashSet<u32> {
+    fn hold_empty_runs(&mut self, tasks: &[TaskEntry], cx: &mut Context<Self>) -> HashSet<u32> {
         let mut held = HashSet::new();
-        let folder = self.work.snapshot.folder.clone();
+        let folder = self.work().snapshot.folder.clone();
         for entry in tasks {
             let fields = &entry.task.file.fields;
             let (Some(template), Stage::Review) = (fields.from, entry.stage()) else {
@@ -693,10 +638,10 @@ impl Workspace {
                 continue;
             }
             let number = entry.number();
-            if self.work.schedules.kept_open.contains(&number) {
+            if self.work().schedules.kept_open.contains(&number) {
                 continue;
             }
-            if self.work.schedules.closing.contains_key(&number) {
+            if self.work().schedules.closing.contains_key(&number) {
                 held.insert(number);
                 continue;
             }
@@ -714,7 +659,7 @@ impl Workspace {
                 continue;
             }
             held.insert(number);
-            if !self.work.runner.is_paused() {
+            if !self.work().runner.is_paused() {
                 self.close_empty_run(entry, template, cx);
             }
         }
@@ -730,17 +675,17 @@ impl Workspace {
         let worktree = entry.branch.as_ref().and_then(|b| b.worktree.clone());
         let branch = entry.branch.as_ref().map(|b| b.name.clone());
         let base = entry.branch.as_ref().and_then(|b| b.base.clone());
-        let own = self.work.snapshot.folder.join(&entry.task.name);
+        let own = self.work().snapshot.folder.join(&entry.task.name);
         let run_dir = entry.folder.clone();
         let json = entry.is_json();
         let decision = entry.task.file.decisions.last().cloned();
         let template_file = self
-            .work
+            .work()
             .snapshot
             .task(template)
             .map(|t| t.task.file.clone());
         // The runner's chats of the run end with it.
-        self.work.runner.forget_task(number);
+        self.work_mut().runner.forget_task(number);
         let git = config.git.clone();
         let work = cx.background_spawn(async move {
             let repo = glint_project::git::Repository::discover_with(&root, git)
@@ -816,16 +761,16 @@ impl Workspace {
             }
             Ok::<(), Closing>(())
         });
-        let work_id = self.work.id;
+        let work_id = self.work().id;
         let task = cx.spawn(async move |this, cx| {
             let result = work.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
-                    this.work.schedules.closing.remove(&number);
+                    this.work_mut().schedules.closing.remove(&number);
                     // A run that could not be closed goes to review instead of being tried
                     // again on every pass.
                     if result.is_err() {
-                        this.work.schedules.kept_open.insert(number);
+                        this.work_mut().schedules.kept_open.insert(number);
                     }
                     if let Err(Closing::Failed(why)) = result {
                         this.notify(
@@ -842,9 +787,58 @@ impl Workspace {
             })
             .ok();
         });
-        self.work.schedules.closing.insert(number, task);
+        self.work_mut().schedules.closing.insert(number, task);
+    }
+
+    fn kept(&mut self) -> &mut KeptFile {
+        self.work_mut().schedules.kept.get_or_insert_with(|| {
+            kept_path()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .and_then(|text| serde_json::from_str(&text).ok())
+                .unwrap_or_default()
+        })
+    }
+
+    fn set_kept(&mut self, root: &Path, number: u32, change: impl FnOnce(&mut Kept)) {
+        let key = kept_key(root, number);
+        let file = self.kept();
+        let kept = file.templates.entry(key.clone()).or_default();
+        let before = kept.clone();
+        change(kept);
+        if *kept == before {
+            return;
+        }
+        let kept = kept.clone();
+        let Some(path) = kept_path() else {
+            return;
+        };
+        // Another window (or another Glint) keeps its own projects in the same file: read
+        // it afresh and change only this template's entry, so theirs are not written over.
+        let mut fresh: KeptFile = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        fresh.templates.insert(key, kept);
+        *file = fresh.clone();
+        let file = fresh;
+        {
+            let written = path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| {
+                    std::fs::write(
+                        &path,
+                        serde_json::to_string_pretty(&file).unwrap_or_default(),
+                    )
+                });
+            if let Err(err) = written {
+                log::warn!("could not keep the schedules in {}: {err}", path.display());
+            }
+        }
     }
 }
+
+impl<W: WorkWindow> WorkSchedulesParts for W {}
 
 /// Why an empty run was not closed.
 enum Closing {
