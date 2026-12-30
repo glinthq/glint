@@ -1492,10 +1492,12 @@ fn the_pull_request_waits_for_the_reviewer(cx: &mut TestAppContext) {
 /// A new Work file must follow the same rule. Worktrees outside Work have their own options.
 #[test]
 fn work_reads_its_folders_settings() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../glint-work/src/host");
+    let work = concat!(env!("CARGO_MANIFEST_DIR"), "/../glint-work/src/host");
+    let window = concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace");
     let mut problems = Vec::new();
     let mut fallback = false;
-    for entry in std::fs::read_dir(dir).expect("workspace sources") {
+    let sources = [work, window].map(|dir| std::fs::read_dir(dir).expect("Work's sources"));
+    for entry in sources.into_iter().flatten() {
         let path = entry.expect("a source file").path();
         let name = path.file_name().expect("a file name").to_string_lossy();
         if name != "work.rs" && !(name.starts_with("work_") && name.ends_with(".rs")) {

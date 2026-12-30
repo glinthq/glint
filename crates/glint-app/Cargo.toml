@@ -49,7 +49,6 @@ thiserror.workspace = true
 log.workspace = true
 env_logger.workspace = true
 dirs.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true
 image.workspace = true
