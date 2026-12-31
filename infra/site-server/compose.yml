@@ -3,7 +3,7 @@
 # It is installed as /etc/glint-site/compose.yml, root's. glint-site-start is the only thing that
 # uses it, and it gives it one value: GLINT_SITE_NODE, the live release's Node.
 #
-# The release is the standalone build in /opt/glint-site-app/current (site/deploy.sh puts it there
+# The release is the standalone build in /opt/glint-site-app/current (site/scripts/deploy.sh puts it there
 # through glint-site-deploy). It is mounted read-only. No port is published: the server's front door
 # (the one Caddy, set up outside this repository) reaches the site as glint-site:3000 on the network
 # tryglint, which the door makes. On it are the door, the site and Umami (glint-stats), and no other

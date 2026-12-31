@@ -2,7 +2,8 @@
 // questions and the sources. The words are in content/guides/.
 import { strings } from "@/lib/content";
 import type { Guide, Part, Shot } from "@/lib/guide-texts";
-import { downloadButton, pagePath, type Lang, type System } from "@/lib/os";
+import { pagePath, type Lang } from "@/lib/langs";
+import { downloadButton, type System } from "@/lib/os";
 import { shot } from "@/lib/shots";
 import { rich, type Context } from "@/lib/strings";
 import { CopyButton } from "./copy-button";

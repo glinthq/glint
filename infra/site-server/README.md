@@ -1,7 +1,7 @@
 # The server's side of tryglint.dev's deploy
 
 A push to main that changes the site runs `.github/workflows/site.yml` on GitHub's runner. That
-workflow runs `site/deploy.sh`, and every call `deploy.sh` makes on the server goes through the
+workflow runs `site/scripts/deploy.sh`, and every call `deploy.sh` makes on the server goes through the
 wrapper in this folder.
 
 | File | Installed as | What |
@@ -58,7 +58,7 @@ The site is away for a few seconds, and the front door holds requests meanwhile.
 checkout:
 
 ```bash
-python3 site/check_live.py https://tryglint.dev
+python3 site/scripts/check_live.py https://tryglint.dev
 ```
 
 ## Checking it later
@@ -67,5 +67,5 @@ python3 site/check_live.py https://tryglint.dev
 ssh glint-deploy@<server> glint-site-deploy status
 ```
 
-When GitHub's runners are down, `site/deploy.sh` from a maintainer's Mac works through the same
+When GitHub's runners are down, `site/scripts/deploy.sh` from a maintainer's Mac works through the same
 wrapper and the same lock ([site/README.md](../../site/README.md), "Deploying").

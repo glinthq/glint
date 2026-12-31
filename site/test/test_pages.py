@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The pages of tryglint.dev as the server gives them, before any browser:
 
-    python3 site/test_site.py pages          # or one test: python3 site/test_pages.py Pages.test_the_routes
+    python3 site/test/test_site.py pages          # or one test: python3 site/test/test_pages.py Pages.test_the_routes
 """
 
 import copy
@@ -16,12 +16,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import build
 from harness import (
-    ALL_PAGES, CATALOG, CATALOG_LANGS, CATALOG_PAGES, CHANGELOG, CSP, EXTENSION_PAGES, GUIDE_PAGES, GUIDES, INDEXNOW_KEY, KEY_FILE, LANG_INFO, LANGS, MARKDOWN, OTHER_LANGS,
-    PAGES, REPO, REPOSITORY, SECURITY, SITE, STORE, TAG, FakeSource, FakeStore, Node, Page, SiteTest, base_of, fetch, lang_of, langs_of, plain,
+    ALL_PAGES, CATALOG, CATALOG_LANGS, CATALOG_PAGES, CHANGELOG, EXTENSION_PAGES, GUIDE_PAGES, GUIDES, INDEXNOW_KEY, KEY_FILE, LANG_INFO, LANGS, MARKDOWN, OTHER_LANGS,
+    PAGES, REPOSITORY, SITE, STORE, TAG, FakeSource, FakeStore, SiteTest, base_of, fetch, lang_of, langs_of, plain,
     prefix, release_of, strings,
 )
+# harness.py puts scripts/ on the path.
+from assets import brand, fonts, languages as syntax, themes
+from page import CSP, SECURITY, Page
 
 ALLOWED_HOSTS = {"tryglint.dev", "dl.tryglint.dev", "static.cloudflareinsights.com"}
 # Not on the site: other domains and accounts of GitHub's, Fleet (its IDE is gone), startup times (not
@@ -98,8 +100,8 @@ def median(runs):
 
 class Preview(unittest.TestCase):
     def test_uncached_preview_runs_the_glint_shot_crate(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(build, "CACHE", Path(folder)):
-            image = Path(folder) / "shots" / f"{build.PREVIEW_SCENE}-light.png"
+        with tempfile.TemporaryDirectory() as folder, patch.object(brand, "CACHE", Path(folder)):
+            image = Path(folder) / "shots" / f"{brand.PREVIEW_SCENE}-light.png"
 
             def render(args, **kwargs):
                 # Cargo only sees the arguments before the scene arguments.
@@ -107,9 +109,9 @@ class Preview(unittest.TestCase):
                 self.assertEqual(cargo[cargo.index("-p") + 1], "glint-shot")
                 image.touch()
 
-            with patch.object(build.subprocess, "run", side_effect=render) as run:
-                self.assertEqual(build.render_preview(), image)
-                self.assertEqual(build.render_preview(), image)
+            with patch.object(brand.subprocess, "run", side_effect=render) as run:
+                self.assertEqual(brand.render_preview(), image)
+                self.assertEqual(brand.render_preview(), image)
                 run.assert_called_once()
 
 
@@ -592,9 +594,9 @@ class Pages(SiteTest):
                 body = self.get(path).text
                 for pattern in RETIRED:
                     self.assertIsNone(re.search(pattern, body, re.IGNORECASE), f"{path}: {pattern}")
-        names, highlighted = build.languages()
+        names, highlighted = syntax.languages()
         languages = json.loads((SITE / "content" / "languages.json").read_text())
-        self.assertEqual(languages, {"recognized": len(names), "highlighted": highlighted}, "run build.py assets")
+        self.assertEqual(languages, {"recognized": len(names), "highlighted": highlighted}, "run build_assets.py assets")
         self.assertEqual([chip.text() for chip in self.page("/").find(".chips").find_all("li")], highlighted)
         for lang in LANGS:
             self.assertEqual(strings(lang)["stat3_value"], str(len(highlighted)))
@@ -770,7 +772,7 @@ class Pages(SiteTest):
     def test_the_install_script(self):
         """Linux's install command gets the script whole; one cut short on its way runs nothing."""
         served = self.get("/install.sh").text
-        self.assertEqual(served, (SITE / "install.sh").read_text())
+        self.assertEqual(served, (SITE / "app" / "install.sh" / "install.sh").read_text())
         self.assertTrue(served.startswith("#!/usr/bin/env sh\n"))
         # It says where its download comes from.
         self.assertIn('url="${GLINT_DOWNLOAD_URL:-https://dl.tryglint.dev/download/linux?from=script}"', served)
@@ -940,10 +942,10 @@ class Pages(SiteTest):
             self.assertIn("⇧⌘X", page.find("kbd").text())
         self.assertIn("Ctrl+Shift+X", self.page(CATALOG, system="windows").find("kbd").text())
         # The sheet has a class for each theme, made from the list.
-        self.assertEqual((SITE / "app" / "themes.css").read_text(encoding="utf-8"), build.theme_sheet(THEMES),
-                         "run build.py themes")
+        self.assertEqual((SITE / "app" / "themes.css").read_text(encoding="utf-8"), themes.theme_sheet(THEMES),
+                         "run build_assets.py themes")
         ids = json.loads((SITE / "content" / "language-ids.json").read_text(encoding="utf-8"))
-        self.assertEqual(ids, build.language_ids(), "run build.py assets")
+        self.assertEqual(ids, syntax.language_ids(), "run build_assets.py assets")
         self.assertEqual(list(CATALOG_TEXTS["en"]), list(CATALOG_TEXTS["ru"]))
         for key, value in CATALOG_TEXTS["en"].items():
             marks = r"</?(?:kbd|b)>|\{\w+\}"
@@ -1089,12 +1091,12 @@ class Pages(SiteTest):
                            and not any(low <= ord(c) <= high for low, high in SYSTEM_SCRIPTS)})
 
         glyphs = {file.name: set(TTFont(file).getBestCmap()) for file in (SITE / "app" / "fonts").glob("*.woff2")}
-        self.assertEqual(sorted(glyphs), sorted(face for face, _, _, _ in build.FONTS))
+        self.assertEqual(sorted(glyphs), sorted(face for face, _, _, _ in fonts.FONTS))
         content = "".join(file.read_text(encoding="utf-8") for file in (SITE / "content").rglob("*.json"))
         for face in ("jetbrains-mono-400.woff2", "jetbrains-mono-500.woff2", "inter.woff2"):
             self.assertEqual(missing(face, content), [], face)
         # Russian has a cut of the serif with its letters. Every other language sets its Latin in the cut
-        # without them. The italic carries only what is set in it (build.py, italic_unicodes).
+        # without them. The italic carries only what is set in it (assets/fonts.py, italic_unicodes).
         for path in ALL_PAGES:
             page = self.page(path)
             face = "glint-serif-cyrillic.woff2" if lang_of(path) == "ru" else "glint-serif-latin.woff2"

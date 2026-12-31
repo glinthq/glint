@@ -1,6 +1,7 @@
 import "../../catalog.css";
 import "../../themes.css";
-import { catalogMeta, CatalogRoute } from "@/components/catalog-route";
+
+import { catalogMeta, CatalogRoute } from "@/components/routes/catalog";
 
 export function generateMetadata() {
   return catalogMeta("ru");

@@ -1,20 +1,11 @@
 import "../../pages.css";
-import { NumbersPage } from "@/components/pages";
-import { Shell } from "@/components/shell";
-import { strings } from "@/lib/content";
-import { meta } from "@/lib/meta";
-import { visit } from "@/lib/request";
+
+import { numbersMeta, NumbersRoute } from "@/components/routes/numbers";
 
 export function generateMetadata() {
-  const s = strings("en");
-  return meta("en", "/numbers/", s.numbers_title, s.numbers_description);
+  return numbersMeta("en");
 }
 
-export default async function Page() {
-  const v = await visit("en");
-  return (
-    <Shell lang="en" system={v.system} look={v.look} where="other" path="/numbers/">
-      <NumbersPage lang="en" system={v.system} />
-    </Shell>
-  );
+export default function Page() {
+  return <NumbersRoute lang="en" />;
 }

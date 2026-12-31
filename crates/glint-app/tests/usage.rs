@@ -239,8 +239,8 @@ fn the_meter_shows_the_tightest_window(cx: &mut TestAppContext) {
     }
 }
 
-/// The popover lists each agent's limits, those used the most first, with when they reset and where
-/// the numbers are from.
+/// The popover lists each agent's limits, Claude Code's first, in an order that their numbers do not
+/// change, with when they reset and where the numbers are from.
 #[gpui_kit::test]
 fn the_popover_lists_every_window(cx: &mut TestAppContext) {
     let resets = in_an_hour();
@@ -266,27 +266,24 @@ fn the_popover_lists_every_window(cx: &mut TestAppContext) {
         rows,
         [
             (
+                Agent::Claude,
+                vec![
+                    ("5-hour", "30%", Tone::Normal),
+                    ("Weekly, Opus", "55%", Tone::Normal)
+                ]
+            ),
+            (
                 Agent::Codex,
                 vec![
                     ("5-hour", "90%", Tone::Amber),
                     ("Weekly", "20%", Tone::Normal)
                 ]
             ),
-            (
-                Agent::Claude,
-                vec![
-                    ("Weekly, Opus", "55%", Tone::Normal),
-                    ("5-hour", "30%", Tone::Normal)
-                ]
-            ),
         ]
     );
-    let reset = agents[1].windows[0].reset.as_deref();
-    assert!(
-        matches!(reset, Some("resets in 1h" | "resets in 59m")),
-        "{reset:?}"
-    );
-    assert_eq!(agents[1].source, "From the last turn, just now");
+    let reset = agents[0].windows[0].reset.as_deref();
+    assert!(matches!(reset, Some("in 1h" | "in 59m")), "{reset:?}");
+    assert_eq!(agents[0].source, "From the last turn, just now");
 
     run("glint.agent.showUsage", &chat.workspace, cx);
     // Every account, not only the chat's own.
@@ -298,6 +295,14 @@ fn the_popover_lists_every_window(cx: &mut TestAppContext) {
     ] {
         assert!(drawn(part, cx), "{part}");
     }
+    // The foot is one: Agent Profiles…, then the way to numbers between turns.
+    let [codex, profiles, ask] = [
+        "agent-usage-account-codex-default",
+        "agent-usage-profiles",
+        "agent-usage-ask",
+    ]
+    .map(|part| bounds(part, cx).expect(part));
+    assert!(codex.bottom() < profiles.top() && profiles.bottom() < ask.top());
 }
 
 /// Where a limit stopped the turn a card says when it resets, in place of Claude Code's error. Its
@@ -534,7 +539,7 @@ fn the_red_meter_keeps_its_line(cx: &mut TestAppContext) {
 /// Claude Code's profile `work` and Codex's profile `team`.
 const PROFILES: &str = r#"{ "glint.agent.codexPath": "/nonexistent/codex",
     "glint.agent.profiles": [
-        { "id": "work", "name": "Work", "agent": "claude" },
+        { "id": "work", "name": "Claude · work", "agent": "claude" },
         { "id": "team", "name": "Team", "agent": "codex" }
     ] }"#;
 
@@ -564,9 +569,9 @@ fn record(
     cx.run_until_parked();
 }
 
-/// The status bar has an item for every account with a number, Claude Code's before Codex's. An
-/// item has a name where its agent has two. A narrow window drops their bars,
-/// `workbench.statusBar.usage` all of them.
+/// The status bar has an item for every account with a number, Claude Code's before Codex's: its
+/// agent's mark, an added account's name, and one number, which says of which limit it is once that
+/// is near. The hover says it all. `workbench.statusBar.usage` hides them.
 #[gpui_kit::test]
 fn the_bar_has_an_item_per_account(cx: &mut TestAppContext) {
     let project = Project::rust();
@@ -574,17 +579,23 @@ fn the_bar_has_an_item_per_account(cx: &mut TestAppContext) {
     settings(PROFILES, cx);
     assert!(!drawn("status-usage", cx), "no account has a number");
     let resets = in_an_hour();
-    let used_up = format!("resets {}", clock(resets));
+    let used_up = format!("until {}", clock(resets));
     let codex = ("status-usage-codex-default", None, "12%", Tone::Normal);
     let claude = "status-usage-claude-code-default";
-    let work = "status-usage-claude-code-work";
-    let of_two = (work, Some("Work"), "72%", Tone::Normal);
+    // An added account has its name also when it is alone: a mark alone is the default one.
+    let work = (
+        "status-usage-claude-code-work",
+        Some("work"),
+        "72%",
+        Tone::Normal,
+    );
     #[rustfmt::skip]
     let numbers = [
         (Agent::Codex, None, 0.12, vec![codex]),
-        (Agent::Claude, Some("work"), 0.72, vec![(work, None, "72%", Tone::Normal), codex]),
-        (Agent::Claude, None, 0.85, vec![(claude, Some("Default"), "85%", Tone::Amber), of_two, codex]),
-        (Agent::Claude, None, 1.0, vec![(claude, Some("Default"), &used_up, Tone::Red), of_two, codex]),
+        (Agent::Claude, Some("work"), 0.72, vec![work, codex]),
+        (Agent::Claude, None, 0.4, vec![(claude, None, "40%", Tone::Normal), work, codex]),
+        (Agent::Claude, None, 0.85, vec![(claude, None, "85% 5h", Tone::Amber), work, codex]),
+        (Agent::Claude, None, 1.0, vec![(claude, None, &used_up, Tone::Red), work, codex]),
     ];
     for (agent, profile, used, expected) in numbers {
         record(agent, profile, WindowKind::FiveHour, used, resets, cx);
@@ -600,7 +611,7 @@ fn the_bar_has_an_item_per_account(cx: &mut TestAppContext) {
         });
         let said: Vec<_> = items
             .iter()
-            .map(|item| (item.name.as_deref(), &*item.meter.text, item.meter.tone))
+            .map(|item| (item.name.as_deref(), &*item.text, item.meter.tone))
             .collect();
         let expected_words = expected
             .iter()
@@ -610,16 +621,15 @@ fn the_bar_has_an_item_per_account(cx: &mut TestAppContext) {
             assert!(drawn(selector, cx), "{selector} of {said:?}");
         }
         for item in items.iter().filter(|item| item.profile.is_some()) {
-            let words = "Claude Code · Work: 72% of the 5-hour limit used";
+            let words = "Claude Code · work: 72% of the 5-hour limit used";
             assert!(item.meter.tooltip.starts_with(words), "{item:?}");
         }
     }
     assert!(!drawn("status-usage-codex-team", cx), "it has no number");
 
-    for (width, bars) in [(1200., true), (560., false)] {
+    for width in [1200., 560.] {
         cx.simulate_resize(size(px(width), px(800.)));
-        assert_eq!(drawn("status-usage-bar", cx), bars, "{width}");
-        for item in [claude, work, codex.0] {
+        for item in [claude, work.0, codex.0] {
             let item = bounds(item, cx).expect(item);
             assert!(item.size.width > px(20.), "{width}: {item:?}");
         }

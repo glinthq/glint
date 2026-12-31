@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { createSource, parseRelease, versionOf } from "../lib/release.ts";
+import { parseRelease, versionOf } from "../lib/release.ts";
+import { createSource } from "../lib/remote.ts";
 
 const MIN = 60 * 1000;
 const sha = (c: string) => c.repeat(64);

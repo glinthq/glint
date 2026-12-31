@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use glint_agent::Agent;
 use glint_agent::usage::{
     ANTHROPIC_USAGE_URL, Asker, CONTEXT_AMBER_FROM, CONTEXT_NEARLY_FULL, ContextFill, LocalTime,
-    Mode, Source, Tone, Usage, Window,
+    Mode, Source, Tone, Usage, Window, WindowKind,
 };
 use glint_kit::popover::{Popover, PopoverContent};
 use glint_kit::tooltip::TooltipTrigger as _;
@@ -266,12 +266,22 @@ fn run_round(cx: &mut App) {
 
 /// A window's name ("5-hour", "Weekly, Opus").
 pub fn window_name(window: &Window, locale: Locale) -> String {
-    use glint_agent::usage::WindowKind;
     match &window.kind {
         WindowKind::FiveHour => tr!(locale, "5-hour").to_string(),
         WindowKind::Weekly => tr!(locale, "Weekly").to_string(),
         WindowKind::WeeklyOpus => tr!(locale, "Weekly, Opus").to_string(),
         WindowKind::WeeklySonnet => tr!(locale, "Weekly, Sonnet").to_string(),
+        WindowKind::Other(name) => name.clone(),
+    }
+}
+
+/// A window's name where there is little room ("5h", "wk", "Opus").
+pub fn short_name(kind: &WindowKind, locale: Locale) -> String {
+    match kind {
+        WindowKind::FiveHour => tr!(locale, "5h").to_string(),
+        WindowKind::Weekly => tr!(locale, "wk").to_string(),
+        WindowKind::WeeklyOpus => "Opus".to_string(),
+        WindowKind::WeeklySonnet => "Sonnet".to_string(),
         WindowKind::Other(name) => name.clone(),
     }
 }
@@ -309,21 +319,21 @@ pub fn when(at: SystemTime, now: SystemTime, locale: Locale) -> String {
     }
 }
 
-/// How long until `at`: "2h 48m", "35m", "less than a minute"; the day and time past 24
-/// hours.
-pub fn until(at: SystemTime, now: SystemTime, locale: Locale) -> String {
+/// How long until `at`, in a column that says what it is of: "in 2h 48m", "in 35m", "now"; the day
+/// and time past 24 hours.
+pub fn left(at: SystemTime, now: SystemTime, locale: Locale) -> String {
     let away = at.duration_since(now).unwrap_or_default();
     if away >= Duration::from_secs(24 * 3600) {
-        return tr!(locale, "resets {time}", time = when(at, now, locale));
+        return when(at, now, locale);
     }
     let minutes = away.as_secs().div_ceil(60);
     let text = match (minutes / 60, minutes % 60) {
-        (0, 0) => return tr!(locale, "resets in less than a minute").to_string(),
+        (0, 0) => return tr!(locale, "now").to_string(),
         (0, m) => tr!(locale, "{m}m", m = m),
         (h, 0) => tr!(locale, "{h}h", h = h),
         (h, m) => tr!(locale, "{h}h {m}m", h = h, m = m),
     };
-    tr!(locale, "resets in {time}", time = text)
+    tr!(locale, "in {time}", time = text)
 }
 
 /// How long ago `then` was: "just now", "12 min ago", "3 h ago".
@@ -443,6 +453,34 @@ fn meter_labelled(
     })
 }
 
+/// Where an account stands wherever several are listed: Claude Code's before Codex's, and of an
+/// agent the default one, then its `profiles` in their order, then those the settings no longer
+/// have, by their ids. An account never moves when its numbers change.
+pub fn place(
+    agent: Agent,
+    profile: Option<&str>,
+    profiles: &[glint_agent::Profile],
+) -> (bool, usize, String) {
+    let (at, id) = match profile {
+        None => (0, String::new()),
+        Some(id) => match profiles.iter().position(|profile| profile.id == id) {
+            Some(at) => (at + 1, String::new()),
+            None => (usize::MAX, id.to_owned()),
+        },
+    };
+    (agent != Agent::Claude, at, id)
+}
+
+/// An added account's name beside its agent's mark, which says the agent already: "Claude · work"
+/// is "work".
+fn beside_mark(agent: Agent, name: &str) -> &str {
+    [agent.product(), agent.label()]
+        .into_iter()
+        .find_map(|own| name.strip_prefix(own)?.strip_prefix(" · "))
+        .filter(|rest| !rest.trim().is_empty())
+        .unwrap_or(name)
+}
+
 /// One account's item in the status bar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BarItem {
@@ -450,17 +488,30 @@ pub struct BarItem {
     pub agent: Agent,
     /// Its profile's id (`None`: the agent's default profile).
     pub profile: Option<String>,
-    /// The profile's name after the percent, only when its agent has two or more items.
+    /// An added profile's name, without its agent's ("work"). A mark alone means the agent's
+    /// default account.
     pub name: Option<String>,
-    /// The tightest window, as the chat's meter reads it: share, tone, "38%" or
-    /// "resets 18:40", and the hover.
+    /// The tightest window in as few words as say it: "38%"; near the limit which one it is,
+    /// "84% wk"; used up, until when, "until 18:40".
+    pub text: String,
+    /// The same window as the chat's meter reads it: its tone, and the hover that says it all.
     pub meter: Meter,
 }
 
-/// The status bar's items: one per account with a number, in a fixed order — Claude Code's default
-/// profile, then its `profiles` in their order, then Codex's the same way — so an item never moves
-/// when numbers change. None with `off`. `default_names`: the names given to agents' default
-/// profiles ("Default" without one).
+/// What an item says of `window`, its account's tightest.
+fn bar_text(window: &Window, now: SystemTime, locale: Locale) -> String {
+    match (window.tone(), window.percent(), window.resets_at) {
+        (Tone::Red, _, Some(at)) => tr!(locale, "until {time}", time = when(at, now, locale)),
+        (Tone::Red, _, None) | (_, None, _) => tr!(locale, "Limit reached").to_string(),
+        (Tone::Amber, Some(percent), _) => {
+            format!("{percent}% {}", short_name(&window.kind, locale))
+        }
+        (Tone::Normal, Some(percent), _) => format!("{percent}%"),
+    }
+}
+
+/// The status bar's items: one per account with a number, in the order of [`place`]. None with
+/// `off`. `default_names`: the names given to agents' default profiles, for their hovers.
 pub fn bar_items(
     usage: &Usage,
     profiles: &[glint_agent::Profile],
@@ -471,43 +522,34 @@ pub fn bar_items(
 ) -> Vec<BarItem> {
     let mut items = Vec::new();
     for agent in [Agent::Claude, Agent::Codex] {
-        let given = default_names
+        let default = default_names
             .iter()
             .find(|(of, _)| *of == agent)
-            .map(|(_, name)| name.clone());
-        let default = given
-            .clone()
-            .unwrap_or_else(|| tr!(locale, "Default").to_string());
-        let accounts = std::iter::once((None, default)).chain(
-            profiles
-                .iter()
-                .filter(|profile| profile.agent == agent)
-                .map(|profile| (Some(profile.id.as_str()), profile.name.clone())),
-        );
-        let mut of_agent: Vec<BarItem> = accounts
-            .filter_map(|(profile, name)| {
-                let label = format!("{} · {name}", agent.product());
-                let label = match (profile, &given) {
-                    (Some(_), _) => label.as_str(),
-                    (None, Some(given)) => given.as_str(),
-                    (None, None) => agent.product(),
-                };
-                let meter = meter_labelled(agent, profile, label, usage, mode, now, locale)?;
-                Some(BarItem {
-                    agent,
-                    profile: profile.map(str::to_string),
-                    name: Some(name),
-                    meter,
-                })
-            })
-            .collect();
-        // One account of an agent: its mark says whose it is.
-        if of_agent.len() < 2 {
-            for item in &mut of_agent {
-                item.name = None;
-            }
+            .map_or(agent.product(), |(_, name)| name);
+        let added = profiles
+            .iter()
+            .filter(|profile| profile.agent == agent)
+            .map(|profile| (Some(profile.id.as_str()), profile.name.as_str()));
+        for (profile, name) in std::iter::once((None, default)).chain(added) {
+            let label = match profile {
+                Some(_) => format!("{} · {}", agent.product(), beside_mark(agent, name)),
+                None => name.to_string(),
+            };
+            let meter = meter_labelled(agent, profile, &label, usage, mode, now, locale);
+            let window = usage
+                .of_profile(agent, profile)
+                .and_then(|limits| limits.tightest(now));
+            let (Some(meter), Some(window)) = (meter, window) else {
+                continue;
+            };
+            items.push(BarItem {
+                agent,
+                profile: profile.map(str::to_string),
+                name: profile.map(|_| beside_mark(agent, name).to_string()),
+                text: bar_text(window, now, locale),
+                meter,
+            });
         }
-        items.extend(of_agent);
     }
     items
 }
@@ -558,83 +600,102 @@ pub fn nearly_full(fill: Option<ContextFill>, mode: Mode) -> bool {
             .is_some_and(|share| share >= CONTEXT_NEARLY_FULL)
 }
 
-/// One window's row in the popover.
+/// One limit's row, in the popover and in Agent Profiles.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowRow {
+    /// Which of the plan's windows.
+    pub kind: WindowKind,
     /// "5-hour", "Weekly".
     pub name: String,
-    /// 0–1 for the bar.
-    pub share: f32,
+    /// 0–1 for the bar; `None`: the service said no share, and there is no bar.
+    pub share: Option<f32>,
     /// "62%", or the status alone ("Near the limit", "Limit reached").
     pub used: String,
     /// Plain, amber or red.
     pub tone: Tone,
-    /// "resets in 2h 48m".
+    /// "in 2h 48m", "Mon 09:00".
     pub reset: Option<String>,
 }
 
-/// One agent in the popover.
+/// One account in the popover.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentRows {
     /// Claude Code or Codex.
     pub agent: Agent,
     /// Its profile's id (`None`: its default profile).
     pub profile: Option<String>,
-    /// Its windows, tightest first.
+    /// Its windows: the 5-hour one, the weekly one, a model's weekly one, then any other.
     pub windows: Vec<WindowRow>,
     /// "From the last turn, 12 min ago" or "From Anthropic, 3 min ago".
     pub source: String,
+    /// How old its newest number is: "3 min ago".
+    pub age: String,
+    /// When its newest number was seen.
+    pub seen: Option<SystemTime>,
 }
 
-/// The popover's rows: each agent with numbers, tightest first, and its windows
-/// tightest first. Empty with `off`.
-pub fn popover(usage: &Usage, mode: Mode, now: SystemTime, locale: Locale) -> Vec<AgentRows> {
+impl AgentRows {
+    /// Its age, where its numbers are a minute or more older than `newest`, the newest shown: the
+    /// popover's foot says only that one.
+    pub fn own_age(&self, newest: SystemTime) -> Option<&str> {
+        let older = newest.duration_since(self.seen?).unwrap_or_default();
+        (older >= Duration::from_secs(60)).then_some(&*self.age)
+    }
+}
+
+/// The popover's rows: each account with numbers in the order of [`place`], and its windows in
+/// theirs, so that a row stays where it was when a number changes. Empty with `off`.
+pub fn popover(
+    usage: &Usage,
+    profiles: &[glint_agent::Profile],
+    mode: Mode,
+    now: SystemTime,
+    locale: Locale,
+) -> Vec<AgentRows> {
     if mode == Mode::Off {
         return Vec::new();
     }
-    usage
-        .accounts(now)
+    let mut accounts = usage.accounts(now);
+    accounts.sort_by_key(|(agent, profile, _)| place(*agent, *profile, profiles));
+    accounts
         .into_iter()
-        .map(|(agent, profile, limits)| AgentRows {
-            agent,
-            profile: profile.map(str::to_string),
-            windows: limits
-                .windows(now)
-                .into_iter()
-                .map(|window| WindowRow {
-                    name: window_name(window, locale),
-                    share: window
-                        .used
-                        .unwrap_or(if window.over() { 1. } else { 0. })
-                        .clamp(0., 1.),
-                    used: match window.percent() {
-                        Some(percent) => format!("{percent}%"),
-                        None if window.over() => tr!(locale, "Limit reached").to_string(),
-                        None if window.tone() == Tone::Amber => {
-                            tr!(locale, "Near the limit").to_string()
-                        }
-                        None => tr!(locale, "Within the limit").to_string(),
-                    },
-                    tone: window.tone(),
-                    reset: window.resets_at.map(|at| until(at, now, locale)),
-                })
-                .collect(),
-            source: match limits.freshest() {
-                Some((Source::Anthropic, at)) => {
-                    tr!(locale, "From Anthropic, {ago}", ago = ago(at, now, locale))
-                }
-                Some((Source::Codex, at)) => {
-                    tr!(locale, "From Codex, {ago}", ago = ago(at, now, locale))
-                }
-                Some((Source::Chat, at)) => {
-                    tr!(
-                        locale,
-                        "From the last turn, {ago}",
-                        ago = ago(at, now, locale)
-                    )
-                }
-                None => String::new(),
-            },
+        .map(|(agent, profile, limits)| {
+            let mut windows = limits.windows(now);
+            windows.sort_by_key(|window| &window.kind);
+            let newest = limits.freshest();
+            let age = newest.map_or_else(String::new, |(_, at)| ago(at, now, locale));
+            AgentRows {
+                agent,
+                profile: profile.map(str::to_string),
+                windows: windows
+                    .into_iter()
+                    .map(|window| WindowRow {
+                        kind: window.kind.clone(),
+                        name: window_name(window, locale),
+                        share: window.used.map(|used| used.clamp(0., 1.)),
+                        used: match window.percent() {
+                            Some(percent) => format!("{percent}%"),
+                            None if window.over() => tr!(locale, "Limit reached").to_string(),
+                            None if window.tone() == Tone::Amber => {
+                                tr!(locale, "Near the limit").to_string()
+                            }
+                            None => tr!(locale, "Within the limit").to_string(),
+                        },
+                        tone: window.tone(),
+                        reset: window.resets_at.map(|at| left(at, now, locale)),
+                    })
+                    .collect(),
+                source: match newest {
+                    Some((Source::Anthropic, _)) => {
+                        tr!(locale, "From Anthropic, {ago}", ago = age)
+                    }
+                    Some((Source::Codex, _)) => tr!(locale, "From Codex, {ago}", ago = age),
+                    Some((Source::Chat, _)) => tr!(locale, "From the last turn, {ago}", ago = age),
+                    None => String::new(),
+                },
+                age,
+                seen: newest.map(|(_, at)| at),
+            }
         })
         .collect()
 }
@@ -708,18 +769,118 @@ pub fn ring_element(
     glint_ui::ProgressRing::new(id, share, color, px(12.))
 }
 
-/// The kit's bar, `share` full, for a window's row.
-pub fn bar_element(
-    id: impl Into<gpui_kit::ElementId>,
-    share: f32,
-    color: Hsla,
-) -> impl IntoElement {
-    glint_kit::progress::Progress::new(id)
-        .value(share.clamp(0., 1.) * 100.)
-        .color(color)
+/// The room between the columns of a limit's row.
+const COLUMN_GAP: Pixels = px(10.);
+
+/// How wide the last column of a limit's row is: the longest time that is left, "in 23h 59m".
+fn reset_width(locale: Locale) -> Pixels {
+    match locale {
+        Locale::Ru => px(118.),
+        _ => px(84.),
+    }
 }
 
-/// Below this window width the status bar's items drop their bars.
+/// The color of a limit's bar and of its number near the limit.
+pub fn limit_color(tone: Tone, t: &glint_theme::Theme) -> Hsla {
+    match tone {
+        Tone::Normal => t.accent.primary,
+        tone => tone_color(tone, t),
+    }
+}
+
+/// A limit's bar: `share` of it, up to 1. The kit's own track is the fill of a selected row and of the
+/// details in Agent Profiles, where it would not be seen, so this one has a color of its own.
+pub fn limit_bar(
+    id: impl Into<SharedString>,
+    row: &WindowRow,
+    share: f32,
+    t: &glint_theme::Theme,
+) -> impl IntoElement {
+    glint_kit::progress::Progress::new(id.into())
+        .accessibility_label(row.name.clone())
+        .value(share * 100.)
+        .color(limit_color(row.tone, t))
+        .track(t.text.faint.opacity(0.35))
+}
+
+/// A limit on one line, the same in the popover and in Agent Profiles: its name, the kit's bar, the
+/// percent used and when it starts over. The service's words stand in place of a bar and a percent
+/// that it did not give.
+pub fn limit_row(
+    id: impl Into<SharedString>,
+    row: &WindowRow,
+    locale: Locale,
+    t: &glint_theme::Theme,
+) -> impl IntoElement {
+    let color = limit_color(row.tone, t);
+    let used = div()
+        .flex()
+        .flex_none()
+        .justify_end()
+        .whitespace_nowrap()
+        .text_color(if row.tone == Tone::Normal {
+            t.text.primary
+        } else {
+            color
+        })
+        .child(row.used.clone());
+    let line = div()
+        .flex()
+        .items_center()
+        .gap(COLUMN_GAP)
+        .text_size(t.font.ui_size_sm)
+        .child(
+            div()
+                .w(px(100.))
+                .flex_none()
+                .truncate()
+                .text_color(t.text.muted)
+                .child(row.name.clone()),
+        );
+    let line = match row.share {
+        Some(share) => line
+            .child(div().flex_1().min_w_0().child(limit_bar(id, row, share, t)))
+            .child(used.w(px(36.))),
+        None => line.child(used.flex_1()),
+    };
+    line.child(
+        div()
+            .w(reset_width(locale))
+            .flex()
+            .flex_none()
+            .justify_end()
+            .whitespace_nowrap()
+            .text_color(if row.tone == Tone::Red {
+                color
+            } else {
+                t.text.faint
+            })
+            .children(row.reset.clone()),
+    )
+}
+
+/// What the last two columns of [`limit_row`] are, over the first of them.
+pub fn limit_heads(locale: Locale, t: &glint_theme::Theme) -> impl IntoElement {
+    let head = |text: &'static str| {
+        div()
+            .flex()
+            .flex_none()
+            .justify_end()
+            .whitespace_nowrap()
+            .child(text)
+    };
+    div()
+        .flex()
+        .flex_none()
+        .gap(COLUMN_GAP)
+        .text_size(t.font.ui_size_xs)
+        .text_color(t.text.faint)
+        .child(head(tr!(locale, "used", in "limits")))
+        .child(head(tr!(locale, "resets", in "limits")).w(reset_width(locale)))
+}
+
+/// Below this window width a click on a status bar's item opens every account's limits: the items are
+/// squeezed there.
 pub const BAR_ITEMS_NARROW_BELOW: f32 = 640.;
 
 /// What the status bar's usage popover shows.
@@ -744,8 +905,7 @@ impl Shown {
 }
 
 /// The status bar's usage items with the popover they open: one button per account, the agent's
-/// mark, a 48px bar (left out when `narrow`), the percent or reset time, and the profile's name
-/// when the agent has several. A click on an item shows that account alone, under the item; in a
+/// mark, an added profile's name, and one number. A click on an item shows that account alone, under the item; in a
 /// `narrow` window it shows every account. `open` and `on_open_change` are the host's (`None`:
 /// closed); `on_profiles` is Agent Profiles….
 pub fn status_bar_usage(
@@ -794,10 +954,6 @@ pub fn status_bar_usage(
         .gap(px(2.))
         .child(popover("status-usage-popover".into(), Shown::All));
     for item in items {
-        let color = match item.meter.tone {
-            Tone::Normal => t.accent.primary,
-            tone => tone_color(tone, &t),
-        };
         let mark = match item.agent {
             Agent::Codex => glint_ui::AgentMark::OpenAi,
             _ => glint_ui::AgentMark::Claude,
@@ -808,10 +964,6 @@ pub fn status_bar_usage(
             item.profile.as_deref().unwrap_or("default")
         );
         let selector = format!("status-usage-{}", key.replace(' ', "-").to_lowercase());
-        let text = match &item.name {
-            Some(name) => format!("{} {name}", item.meter.text),
-            None => item.meter.text.clone(),
-        };
         let shown = if narrow {
             Shown::All
         } else {
@@ -846,29 +998,20 @@ pub fn status_bar_usage(
                             .justify_center()
                             .child(mark.render(px(12.), t.appearance)),
                     )
-                    .when(!narrow, |this| {
-                        this.child(
-                            div()
-                                .debug_selector(|| "status-usage-bar".into())
-                                .w(px(48.))
-                                .flex_none()
-                                .child(bar_element(
-                                    SharedString::from(format!("status-usage-bar-{key}")),
-                                    item.meter.share,
-                                    color,
-                                )),
-                        )
-                    })
+                    .text_size(t.font.ui_size_sm)
+                    // A long name is cut, not the breadcrumbs beside it; the hover has it whole.
+                    .children(item.name.clone().map(|name| {
+                        div()
+                            .max_w(px(120.))
+                            .truncate()
+                            .text_color(t.text.secondary)
+                            .child(name)
+                    }))
                     .child(
                         div()
                             .whitespace_nowrap()
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(if item.meter.tone == Tone::Normal {
-                                t.text.muted
-                            } else {
-                                color
-                            })
-                            .child(text),
+                            .text_color(tone_color(item.meter.tone, &t))
+                            .child(item.text.clone()),
                     ),
             );
         row = row.child(
@@ -915,17 +1058,168 @@ mod tests {
     }
 
     #[test]
-    fn until_reads_hours_and_minutes() {
+    fn what_is_left_in_hours_and_minutes() {
         let now = UNIX_EPOCH;
         let at = |s: u64| UNIX_EPOCH + Duration::from_secs(s);
-        assert_eq!(
-            until(at(2 * 3600 + 48 * 60), now, Locale::En),
-            "resets in 2h 48m"
+        for (seconds, said) in [
+            (2 * 3600 + 48 * 60, "in 2h 48m"),
+            (35 * 60, "in 35m"),
+            (3600, "in 1h"),
+            (10, "in 1m"),
+            (0, "now"),
+        ] {
+            assert_eq!(left(at(seconds), now, Locale::En), said);
+        }
+        let days = at(3 * 86400);
+        assert_eq!(left(days, now, Locale::En), when(days, now, Locale::En));
+        assert_eq!(left(at(35 * 60), now, Locale::Ru), "через 35 мин");
+    }
+
+    /// An item is a number alone until its limit is near; then it says which limit, and used up,
+    /// until when.
+    #[test]
+    fn the_bars_words() {
+        let now = UNIX_EPOCH;
+        let reset = LocalTime::of(UNIX_EPOCH + Duration::from_secs(10_000)).clock();
+        let until = format!("until {reset}");
+        let (allowed, warning, rejected) = (
+            LimitStatus::Allowed,
+            LimitStatus::Warning,
+            LimitStatus::Rejected,
         );
-        assert_eq!(until(at(35 * 60), now, Locale::En), "resets in 35m");
-        assert_eq!(until(at(3600), now, Locale::En), "resets in 1h");
-        assert_eq!(until(at(10), now, Locale::En), "resets in 1m");
-        assert!(until(at(3 * 86400), now, Locale::En).starts_with("resets "));
+        let other = || WindowKind::Other("30 days".into());
+        #[rustfmt::skip]
+        let said = [
+            (WindowKind::FiveHour, Some(0.79), allowed, "79%"),
+            (WindowKind::FiveHour, Some(0.8), allowed, "80% 5h"),
+            (WindowKind::Weekly, Some(0.84), allowed, "84% wk"),
+            (WindowKind::Weekly, Some(0.6), warning, "60% wk"),
+            (WindowKind::WeeklyOpus, Some(0.9), allowed, "90% Opus"),
+            (WindowKind::WeeklySonnet, Some(0.9), allowed, "90% Sonnet"),
+            (other(), Some(0.9), allowed, "90% 30 days"),
+            (WindowKind::Weekly, Some(1.), allowed, &until),
+            (WindowKind::Weekly, None, rejected, &until),
+        ];
+        for (kind, used, status, text) in said {
+            let window = window(kind, used, status);
+            assert_eq!(bar_text(&window, now, Locale::En), text, "{window:?}");
+        }
+        let mut no_time = window(WindowKind::Weekly, None, rejected);
+        no_time.resets_at = None;
+        assert_eq!(bar_text(&no_time, now, Locale::En), "Limit reached");
+
+        for (agent, name, beside) in [
+            (Agent::Claude, "Claude · work", "work"),
+            (Agent::Claude, "Claude Code · work", "work"),
+            (Agent::Claude, "Work", "Work"),
+            (Agent::Claude, "Claudette", "Claudette"),
+            (Agent::Claude, "Claude · ", "Claude · "),
+            (Agent::Codex, "Codex · team", "team"),
+            (Agent::Codex, "Claude · team", "Claude · team"),
+        ] {
+            assert_eq!(beside_mark(agent, name), beside);
+        }
+    }
+
+    fn profile(id: &str, agent: Agent) -> glint_agent::Profile {
+        glint_agent::Profile {
+            id: id.into(),
+            name: id.into(),
+            agent,
+            folder: id.into(),
+            model: None,
+        }
+    }
+
+    /// Accounts and their limits stand in one order, whichever is used the most, and the bar's
+    /// items in the same.
+    #[test]
+    fn limits_keep_one_order() {
+        let profiles = [
+            profile("team", Agent::Codex),
+            profile("work", Agent::Claude),
+            profile("home", Agent::Claude),
+        ];
+        let now = UNIX_EPOCH;
+        let kinds = [
+            WindowKind::FiveHour,
+            WindowKind::Weekly,
+            WindowKind::WeeklyOpus,
+        ];
+        let accounts = [
+            (Agent::Claude, None),
+            (Agent::Claude, Some("work")),
+            (Agent::Claude, Some("home")),
+            (Agent::Codex, None),
+            (Agent::Codex, Some("team")),
+        ];
+        // The first account the fullest, then the last; the same of an account's limits.
+        for last_first in [false, true] {
+            let mut usage = Usage::default();
+            for (n, (agent, profile)) in (1_u8..).zip(accounts) {
+                for (m, kind) in (1_u8..).zip(kinds.clone()) {
+                    let rank = f32::from(n * 4 + m) / 40.;
+                    let used = if last_first { rank } else { 1. - rank };
+                    let window = window(kind, Some(used), LimitStatus::Allowed);
+                    usage.record_as(agent, profile, window);
+                }
+            }
+            let rows = popover(&usage, &profiles, Mode::Ask, now, Locale::En);
+            let listed = rows
+                .iter()
+                .map(|rows| (rows.agent, rows.profile.as_deref()));
+            assert_eq!(listed.collect::<Vec<_>>(), accounts);
+            for rows in &rows {
+                let listed = rows.windows.iter().map(|row| row.kind.clone());
+                assert_eq!(listed.collect::<Vec<_>>(), kinds);
+            }
+            let items = bar_items(&usage, &profiles, &[], Mode::Ask, now, Locale::En);
+            let items = items
+                .iter()
+                .map(|item| (item.agent, item.profile.as_deref()));
+            assert_eq!(items.collect::<Vec<_>>(), accounts);
+        }
+        // Accounts the settings no longer have are after the others of their agent, and keep their
+        // order too.
+        for shares in [[0.2, 0.6], [0.6, 0.2]] {
+            let mut usage = Usage::default();
+            for (agent, profile, share) in [
+                (Agent::Codex, None, 0.5),
+                (Agent::Claude, Some("gone"), shares[0]),
+                (Agent::Claude, Some("left"), shares[1]),
+                (Agent::Claude, Some("home"), 0.5),
+            ] {
+                let window = window(WindowKind::Weekly, Some(share), LimitStatus::Allowed);
+                usage.record_as(agent, profile, window);
+            }
+            let rows = popover(&usage, &profiles, Mode::Ask, now, Locale::En);
+            let listed: Vec<_> = rows.iter().map(|rows| rows.profile.as_deref()).collect();
+            assert_eq!(listed, [Some("home"), Some("gone"), Some("left"), None]);
+        }
+        // A limit without a share has the service's words, and no bar.
+        let mut usage = Usage::default();
+        let near = window(WindowKind::Weekly, None, LimitStatus::Warning);
+        usage.record_as(Agent::Claude, None, near);
+        let row = &popover(&usage, &[], Mode::Ask, now, Locale::En)[0].windows[0];
+        assert_eq!((row.share, &*row.used), (None, "Near the limit"));
+    }
+
+    /// Numbers a minute older than the newest shown say their own age.
+    #[test]
+    fn an_older_account_says_its_age() {
+        let at = |s: u64| UNIX_EPOCH + Duration::from_secs(s);
+        let mut usage = Usage::default();
+        for (profile, seen) in [(None, 7_200), (Some("a"), 7_141), (Some("b"), 3_600)] {
+            let mut window = window(WindowKind::Weekly, Some(0.5), LimitStatus::Allowed);
+            (window.seen_at, window.source) = (at(seen), Source::Anthropic);
+            usage.record_as(Agent::Claude, profile, window);
+        }
+        let profiles = [profile("a", Agent::Claude), profile("b", Agent::Claude)];
+        let rows = popover(&usage, &profiles, Mode::Ask, at(7_380), Locale::En);
+        let ages: Vec<_> = rows.iter().map(|rows| rows.own_age(at(7_200))).collect();
+        assert_eq!(ages, [None, None, Some("1 h ago")]);
+        assert_eq!(rows[0].age, "3 min ago");
+        assert_eq!(rows[0].source, "From Anthropic, 3 min ago");
     }
 
     #[test]
@@ -1078,6 +1372,7 @@ impl AgentView {
     pub fn usage_rows(&self, cx: &App) -> Vec<AgentRows> {
         popover(
             &self.known_usage(cx),
+            &glint_tools::agents::profiles(cx),
             mode(cx),
             SystemTime::now(),
             glint_ui::locale(cx),
@@ -1639,12 +1934,11 @@ impl AgentView {
     }
 }
 
-/// The popover: a block per agent, a row per window, the source line, and for Claude
-/// Code under `fromChats` the way to `ask`.
 /// What the popover's Agent Profiles… does: the chat's event, or the status bar's command.
 pub type OpenProfiles = Rc<dyn Fn(&mut gpui_kit::Window, &mut App)>;
 
-/// The usage popover's content (with its header). `view`: the chat it opened from, whose foot
+/// The usage popover's content: a block per account with a row per limit, and a foot with Agent
+/// Profiles…, how old the numbers are, and Refresh or the way to `ask`. `view`: the chat it opened from, whose foot
 /// offers `ask`; `None` from the status bar. `usage`: whose limits, the app's or those of a chat on
 /// another machine. `shown`: every account, or the one whose status bar item was clicked.
 pub fn popover_content(
@@ -1658,7 +1952,8 @@ pub fn popover_content(
     let t = glint_theme::theme(cx).clone();
     let locale = glint_ui::locale(cx);
     let mode = mode(cx);
-    let mut rows = popover(usage, mode, SystemTime::now(), locale);
+    let profiles = glint_tools::agents::profiles(cx);
+    let mut rows = popover(usage, &profiles, mode, SystemTime::now(), locale);
     rows.retain(|rows| shown.keeps(rows));
     // Refresh (with `ask`; it spins while a round runs) and Agent Profiles….
     let spinning = asking(cx);
@@ -1678,34 +1973,21 @@ pub fn popover_content(
                 .into_any_element()
         }
     });
-    let header = div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(6.))
-        .child(
-            Button::new("agent-usage-profiles")
-                .link()
-                // As every link of Glint: the accent is too dark for words on a dark theme.
-                .text_color(t.text.secondary)
-                .underline()
-                .small()
-                .child(
-                    div()
-                        .debug_selector(|| "agent-usage-profiles".into())
-                        .child(tr!(locale, "Agent Profiles…")),
-                )
-                .on_click(move |_, window, cx| on_profiles(window, cx)),
-        )
-        .children(refresh);
     let mut column = PopoverContent::new()
         .debug_selector(|| "agent-usage-popover".into())
-        // Wider than the kit's own (DESIGN.md): a row holds a window's name, its share and the
-        // time of its reset.
-        .w(px(280.))
-        .gap(px(12.))
-        .child(header);
-    for agent_rows in &rows {
+        // Wider than the kit's own (DESIGN.md): a limit's row holds its name, a bar, its share and
+        // the time of its reset, which is longer in Russian.
+        .w(match locale {
+            Locale::Ru => px(404.),
+            _ => px(372.),
+        })
+        .gap(px(14.));
+    let newest = rows.iter().filter_map(|rows| rows.seen).max();
+    let own_age = |rows: &AgentRows| {
+        let age = rows.own_age(newest?)?;
+        Some(SharedString::from(age.to_string()))
+    };
+    for (ix, agent_rows) in rows.iter().enumerate() {
         // A profile's block is named by the profile.
         let title =
             glint_tools::agents::account_name(agent_rows.agent, agent_rows.profile.as_deref(), cx);
@@ -1743,53 +2025,28 @@ pub fn popover_content(
                             .overflow_hidden()
                             .children(mark.map(|mark| mark.render(px(14.), t.appearance))),
                     )
-                    .child(title.clone()),
-            );
-        for row in &agent_rows.windows {
-            let color = match row.tone {
-                Tone::Normal => t.accent.primary,
-                tone => tone_color(tone, &t),
-            };
-            block = block.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
+                    .child(div().min_w_0().truncate().child(title.clone()))
+                    .children(own_age(agent_rows).map(|age| {
                         div()
-                            .flex()
-                            .justify_between()
-                            .text_size(t.font.ui_size_sm)
-                            .child(div().text_color(t.text.muted).child(row.name.clone()))
-                            .child(
-                                div()
-                                    .text_color(if row.tone == Tone::Normal {
-                                        t.text.primary
-                                    } else {
-                                        color
-                                    })
-                                    .child(row.used.clone()),
-                            ),
-                    )
-                    .child(bar_element(
-                        SharedString::from(format!("agent-usage-bar-{title}-{}", row.name)),
-                        row.share,
-                        color,
-                    ))
-                    .children(row.reset.clone().map(|reset| {
-                        div()
+                            .id(("agent-usage-own-age", ix))
+                            .flex_none()
                             .text_size(t.font.ui_size_xs)
                             .text_color(t.text.faint)
-                            .child(reset)
-                    })),
+                            .says(agent_rows.source.clone())
+                            .child(age)
+                    }))
+                    .when(ix == 0, |line| {
+                        line.child(div().flex_1()).child(limit_heads(locale, &t))
+                    }),
             );
+        for row in &agent_rows.windows {
+            block = block.child(limit_row(
+                format!("agent-usage-bar-{title}-{}", row.name),
+                row,
+                locale,
+                &t,
+            ));
         }
-        block = block.child(
-            div()
-                .text_size(t.font.ui_size_xs)
-                .text_color(t.text.faint)
-                .child(agent_rows.source.clone()),
-        );
         column = column.child(block);
     }
     if rows.is_empty() {
@@ -1808,9 +2065,10 @@ pub fn popover_content(
         .and_then(WeakEntity::upgrade)
         .is_some_and(|view| view.read(cx).session.agent() == Agent::Claude)
         || rows.iter().any(|row| row.agent == Agent::Claude);
-    // The foot needs the chat it opened from; the status bar's popover has none.
-    if let Some(view) = view.filter(|_| mode == Mode::FromChats && claude_in_view) {
-        let foot = if confirming {
+    // It needs the chat it opened from; the status bar's popover has none.
+    let ask = view.filter(|_| mode == Mode::FromChats && claude_in_view);
+    let ask = ask.map(|view| {
+        if confirming {
             let ok = view.clone();
             let cancel = view;
             div()
@@ -1871,14 +2129,58 @@ pub fn popover_content(
                     ask.update(cx, |this, cx| this.ask_between_turns(cx)).ok();
                 })
                 .into_any_element()
-        };
-        column = column.child(
-            div()
-                .pt(px(8.))
-                .border_t_1()
-                .border_color(t.border.subtle)
-                .child(foot),
-        );
+        }
+    });
+    // How old the newest numbers are; where they are from is in its hover, once for each
+    // source and age.
+    let mut sources: Vec<&str> = Vec::new();
+    for rows in rows.iter().filter(|rows| own_age(rows).is_none()) {
+        if !rows.source.is_empty() && !sources.contains(&&*rows.source) {
+            sources.push(&rows.source);
+        }
     }
-    column
+    let age = rows
+        .iter()
+        .find(|rows| rows.seen.is_some() && rows.seen == newest)
+        .map(|rows| rows.age.clone());
+    column.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .pt(px(8.))
+            .border_t_1()
+            .border_color(t.border.subtle)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(
+                        Button::new("agent-usage-profiles")
+                            .ghost()
+                            .xsmall()
+                            // Its words start where the names of the limits do.
+                            .ml(px(-8.))
+                            .child(
+                                div()
+                                    .debug_selector(|| "agent-usage-profiles".into())
+                                    .text_color(t.text.secondary)
+                                    .child(tr!(locale, "Agent Profiles…")),
+                            )
+                            .on_click(move |_, window, cx| on_profiles(window, cx)),
+                    )
+                    .child(div().flex_1())
+                    .children(age.map(|age| {
+                        div()
+                            .id("agent-usage-age")
+                            .text_size(t.font.ui_size_xs)
+                            .text_color(t.text.faint)
+                            .says(sources.join("\n"))
+                            .child(age)
+                    }))
+                    .children(refresh),
+            )
+            .children(ask),
+    )
 }

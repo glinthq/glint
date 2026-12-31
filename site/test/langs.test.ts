@@ -5,9 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { formatDate } from "../lib/changelog.ts";
-import { LANGS, langOfPath, pathInLang } from "../lib/langs.ts";
+import { LANGS, langOfPath, pagePath, pathInLang } from "../lib/langs.ts";
 import { keystrokeTime, openTime, run, type Numbers } from "../lib/numbers.ts";
-import { pagePath } from "../lib/os.ts";
 
 test("the language of a path", () => {
   // A path, its language, and the path without the language's prefix.

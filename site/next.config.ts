@@ -5,6 +5,9 @@ import { join } from "node:path";
 
 import type { NextConfig } from "next";
 
+import { LANGS, ROUTED } from "./lib/langs.ts";
+import { SECURITY_HEADERS } from "./lib/security.ts";
+
 const SITE = process.cwd();
 
 /**
@@ -31,8 +34,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: SITE,
   outputFileTracingIncludes: {
-    "/install.sh": ["./install.sh"],
-    "/mcp/client.json": ["./mcp/client.json"],
+    "/install.sh": ["./app/install.sh/install.sh"],
+    "/mcp/client.json": ["./app/mcp/client.json/client.json"],
     "/favicon.ico": ["./brand/favicon.ico"],
   },
   trailingSlash: true,
@@ -45,7 +48,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: "/download/", destination: "/install/", permanent: true },
-      { source: "/:lang(ru|zh|hi|es|ar|fr|bn|pt|id)/download/", destination: "/:lang/install/", permanent: true },
+      { source: `/:lang(${LANGS.slice(1).join("|")})/download/`, destination: "/:lang/install/", permanent: true },
     ];
   },
   // Every language but English and Russian is one set of pages, app/lang/[lang]/: /zh/install/ is
@@ -53,23 +56,13 @@ const nextConfig: NextConfig = {
   // root would take every unknown path before the 404 page.
   async rewrites() {
     return {
-      beforeFiles: [{ source: "/:lang(zh|hi|es|ar|fr|bn|pt|id)/:path*", destination: "/lang/:lang/:path*" }],
+      beforeFiles: [{ source: `/:lang(${ROUTED.join("|")})/:path*`, destination: "/lang/:lang/:path*" }],
       afterFiles: [],
       fallback: [],
     };
   },
   async headers() {
-    return [
-      {
-        source: "/:path*",
-        headers: [
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-          { key: "Strict-Transport-Security", value: "max-age=31536000" },
-        ],
-      },
-    ];
+    return [{ source: "/:path*", headers: Object.entries(SECURITY_HEADERS).map(([key, value]) => ({ key, value })) }];
   },
 };
 

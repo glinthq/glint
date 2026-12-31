@@ -1,10 +1,7 @@
-// The languages app/lang/[lang]/ answers: every one but English, at the root, and Russian, which
-// has its own folder for its own serif. next.config.ts sends /zh/… there.
+// The language of a page of app/lang/[lang]/, where next.config.ts sends /zh/… and the like.
 import { headers } from "next/headers";
 
-import { isLang, LANGS, type Lang } from "./langs.ts";
-
-export const ROUTED: readonly Lang[] = LANGS.filter((lang) => lang !== "en" && lang !== "ru");
+import { isLang, ROUTED, type Lang } from "./langs.ts";
 
 export type LangParams = { params: Promise<{ lang: string }> };
 

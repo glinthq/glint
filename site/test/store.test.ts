@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 
 import { sentences, systemFor } from "../lib/permissions.ts";
-import { createSource } from "../lib/release.ts";
+import { createSource } from "../lib/remote.ts";
 import { parseIndex, PUBLIC_KEY, type Extension, type Index } from "../lib/store.ts";
 
 const MIN = 60 * 1000;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the live tryglint.dev after a deploy:
 
-    python3 site/check_live.py https://tryglint.dev
+    python3 site/scripts/check_live.py https://tryglint.dev
 
 One CSP with a fresh nonce on every page, the right button for each system, the old download
 page's redirect to the install page, the release the update worker names, install.sh byte for
@@ -21,10 +21,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SITE = Path(__file__).resolve().parent
-sys.path.insert(0, str(SITE))
+from page import CSP, SECURITY, UA, Page
 
-from harness import CSP, SECURITY, UA, Page  # noqa: E402
+SITE = Path(__file__).resolve().parent.parent
 
 DL = "https://dl.tryglint.dev"
 # Where the site reads its release; a local run against a test server points it elsewhere.
@@ -179,7 +178,7 @@ def main():
             check(windows["file"] in text, f"the page names {windows['file']}")
 
         status, headers, body = fetch(origin + "/install.sh")
-        check(status == 200 and body == (SITE / "install.sh").read_bytes(), "install.sh byte for byte")
+        check(status == 200 and body == (SITE / "app" / "install.sh" / "install.sh").read_bytes(), "install.sh byte for byte")
         check(headers.get("Content-Type") == "text/plain; charset=utf-8", "install.sh is text")
         check(headers.get("Cache-Control") == "public, max-age=300", "install.sh: five minutes")
         for path in ("/robots.txt", "/sitemap.xml", "/llms.txt", "/index.md", "/ru/index.md", "/zh/index.md"):

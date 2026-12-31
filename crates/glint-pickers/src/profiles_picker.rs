@@ -1,22 +1,31 @@
 //! "Agent Profiles": the palette's popup that lists the accounts of Claude Code and Codex.
 //!
-//! - **A row** per profile: each agent's default profile first (the account its CLI uses),
-//!   then the profiles of `glint.agent.profiles`. Its agent's mark, its name, the agent and
-//!   its model, and at the right the account it is signed in to, or "Not signed in".
+//! - **A row** per profile: Claude Code's before Codex's, each agent's default one first (the
+//!   account its CLI uses), then those of `glint.agent.profiles`. Its agent's mark, its name, the
+//!   account it is signed in to, and at the right its limits as small bars in two columns, or "Not
+//!   signed in" with Sign In.
 //! - **↵** signs a signed-out profile in. **⌘↵** removes an added one, after asking.
-//! - **Under the list**, the selected profile: its account, model, usage and folder, and its
-//!   actions (Sign In, Sign Out, Rename… or Rename to the query, Model, Remove). **The foot**: + Claude
-//!   Profile and + Codex Profile, named by what the query holds.
+//! - **Under the list**, the selected profile: a row per limit, the model of its new chats, whether
+//!   a chat goes on there when another account runs out, its folder, and its actions (Sign In, Sign
+//!   Out, Rename… or Rename to the query, Remove). **The foot**: + Claude Profile and + Codex
+//!   Profile, named by what the query holds.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use glint_agent::Agent;
+use glint_agent::usage::{AMBER_FROM, Tone, WindowKind};
+use glint_agent_ui::agent::usage::{
+    WindowRow, limit_bar, limit_color, limit_heads, limit_row, short_name,
+};
 use glint_kit::button::Button;
+use glint_kit::scroll_area::ScrollArea;
 use glint_kit::select::{Select, SelectOption, SelectSize};
+use glint_kit::switch::Switch;
 use glint_l10n::{Locale, tr};
 use glint_ui::HighlightedLabel;
 use glint_ui::picker::{KeyHint, Picker, PickerDelegate, PickerRow};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, DismissEvent, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement, SharedString, Styled, Task, Window, div, px,
@@ -39,8 +48,9 @@ pub struct ProfileEntry {
     pub model: Option<String>,
     /// Its account.
     pub account: Account,
-    /// Its 5-hour and weekly use ("5-hour 40% · Weekly 12%"); `None` until a chat of it ran.
-    pub usage: Option<String>,
+    /// Its limits, in the popover's order: none until a chat of it ran or its service was asked.
+    /// `None`: `glint.agent.usageLimits` is `off`, and nothing is said of them.
+    pub limits: Option<Vec<WindowRow>>,
     /// Paused: a switch on a usage limit never goes on with it.
     pub paused: bool,
 }
@@ -53,26 +63,69 @@ impl ProfileEntry {
             .unwrap_or_else(|| self.agent.as_str().to_owned())
     }
 
-    /// What the row says under its name: its agent and its model.
+    /// What stands beside its name: that a switch on a usage limit passes it over, first so that a
+    /// long address cannot push it out, and the account.
     pub fn detail_in(&self, locale: Locale) -> String {
-        let model = self
-            .model
-            .clone()
-            .unwrap_or_else(|| tr!(locale, "default model").to_owned());
-        match &self.id {
-            None => format!("{} · {model}", tr!(locale, "Default profile")),
-            Some(_) => format!("{} · {model}", self.agent.product()),
-        }
+        let account = match self.account {
+            // The row's end says it, with the button that signs it in.
+            Account::SignedOut => None,
+            _ => Some(account_text(&self.account, locale)),
+        };
+        let passed_over = self.paused.then(|| tr!(locale, "by hand only").to_owned());
+        let parts: Vec<String> = passed_over.into_iter().chain(account).collect();
+        parts.join(" · ")
     }
 
-    /// What the row says at its right: the account.
+    /// The two limits of its row: the 5-hour one, and the fullest of the others. One the service
+    /// warned of without a number counts from where a warning begins.
+    pub fn columns(&self) -> [Option<&WindowRow>; 2] {
+        let limits = self.limits.as_deref().unwrap_or_default();
+        let fullness = |row: &WindowRow| (row.tone == Tone::Red, row.share.unwrap_or(AMBER_FROM));
+        let fullest = limits
+            .iter()
+            .filter(|row| row.kind != WindowKind::FiveHour)
+            // Of two as full, the first: a plan's whole week before a model's.
+            .reduce(|first, row| {
+                if fullness(row) > fullness(first) {
+                    row
+                } else {
+                    first
+                }
+            });
+        [
+            limits.iter().find(|row| row.kind == WindowKind::FiveHour),
+            fullest,
+        ]
+    }
+
+    /// What the row's end says: "5h 40% · wk 12%", "Not signed in", or that there is no number yet.
     pub fn end_in(&self, locale: Locale) -> String {
-        match &self.account {
-            Account::Checking => tr!(locale, "Checking…").to_owned(),
-            Account::SignedOut => tr!(locale, "Not signed in").to_owned(),
-            Account::SignedIn(who) => who.clone(),
-            Account::Unknown => tr!(locale, "Not installed").to_owned(),
+        if self.account == Account::SignedOut {
+            return account_text(&self.account, locale);
         }
+        let limits: Vec<String> = self
+            .columns()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                let name = short_name(&row.kind, locale);
+                format!("{name} {}", column_text(row, locale))
+            })
+            .collect();
+        if limits.is_empty() && self.limits.is_some() && self.account != Account::Unknown {
+            return tr!(locale, "no numbers yet").to_owned();
+        }
+        limits.join(" · ")
+    }
+}
+
+/// What a column of a row says of its limit: the percent, or, when the service gave none, that it is
+/// used up or near it.
+fn column_text(row: &WindowRow, locale: Locale) -> String {
+    match row.share {
+        Some(_) => row.used.clone(),
+        None if row.tone == Tone::Red => tr!(locale, "used up").to_owned(),
+        None => tr!(locale, "near limit").to_owned(),
     }
 }
 
@@ -115,6 +168,9 @@ pub struct ProfilesPicker {
     removing: Option<String>,
     /// The models a profile's menu offers, by agent.
     models: Vec<(Agent, Vec<String>)>,
+    /// Whether a chat goes on with another account on a usage limit at all
+    /// (`glint.agent.switchOnLimit` is not `off`).
+    switching: bool,
     locale: Locale,
 }
 
@@ -129,6 +185,7 @@ impl ProfilesPicker {
             selected: 0,
             removing: None,
             models: Vec::new(),
+            switching: true,
             locale: Locale::default(),
         };
         picker.rebuild("");
@@ -152,6 +209,11 @@ impl ProfilesPicker {
         self.models = models;
     }
 
+    /// Whether a chat goes on with another account on a usage limit at all.
+    pub fn set_switching(&mut self, switching: bool) {
+        self.switching = switching;
+    }
+
     /// Takes the rows again (something changed), keeping the selected profile.
     pub fn set_entries(&mut self, entries: Vec<ProfileEntry>) {
         let selected = self.selected_entry().map(ProfileEntry::key);
@@ -163,8 +225,8 @@ impl ProfilesPicker {
         }
     }
 
-    /// The rows as drawn: each profile's name, what its right end says, and its usage
-    /// ("—" before any chat of it ran) (tests).
+    /// The rows as drawn: each profile's name, what stands beside it, and what its end says
+    /// (tests).
     pub fn rows(&self) -> Vec<(String, String, String)> {
         self.rows
             .iter()
@@ -172,8 +234,8 @@ impl ProfilesPicker {
                 let entry = &self.entries[*ix];
                 (
                     entry.name.clone(),
+                    entry.detail_in(self.locale),
                     entry.end_in(self.locale),
-                    entry.usage.clone().unwrap_or_else(|| "—".to_owned()),
                 )
             })
             .collect()
@@ -218,19 +280,9 @@ impl ProfilesPicker {
         let key = entry.key();
         let mut out = Vec::new();
         match entry.account {
-            Account::SignedIn(_) => {
-                out.push(("Sign Out".to_owned(), ProfileOutcome::SignOut(key.clone())))
-            }
-            Account::SignedOut => {
-                out.push(("Sign In".to_owned(), ProfileOutcome::SignIn(key.clone())))
-            }
+            Account::SignedIn(_) => out.push(("Sign Out".to_owned(), ProfileOutcome::SignOut(key))),
+            Account::SignedOut => out.push(("Sign In".to_owned(), ProfileOutcome::SignIn(key))),
             Account::Checking | Account::Unknown => {}
-        }
-        // A switch on a usage limit passes over a paused profile.
-        if entry.paused {
-            out.push(("Resume".to_owned(), ProfileOutcome::Pause(key, false)));
-        } else {
-            out.push(("Pause".to_owned(), ProfileOutcome::Pause(key, true)));
         }
         // Every profile can be named, an agent's default one too.
         let name = self.query.trim();
@@ -342,6 +394,16 @@ pub fn act(
     picker.delegate.run(outcome, window, cx)
 }
 
+/// What a row says of an account, in `locale`.
+fn account_text(account: &Account, locale: Locale) -> String {
+    match account {
+        Account::Checking => tr!(locale, "Checking…").to_owned(),
+        Account::SignedOut => tr!(locale, "Not signed in").to_owned(),
+        Account::SignedIn(who) => who.clone(),
+        Account::Unknown => tr!(locale, "Not installed").to_owned(),
+    }
+}
+
 /// The words of an action's button in `locale`.
 fn shown(label: &str, outcome: &ProfileOutcome, locale: Locale) -> String {
     match outcome {
@@ -350,13 +412,60 @@ fn shown(label: &str, outcome: &ProfileOutcome, locale: Locale) -> String {
         ProfileOutcome::Rename(_, name) => tr!(locale, "Rename to “{name}”", name = name.clone()),
         ProfileOutcome::BeginRename(_) => tr!(locale, "Rename…").to_owned(),
         ProfileOutcome::Remove(_) => tr!(locale, "Remove…").to_owned(),
-        ProfileOutcome::Pause(_, true) => tr!(locale, "Pause").to_owned(),
-        ProfileOutcome::Pause(_, false) => tr!(locale, "Resume").to_owned(),
         ProfileOutcome::Add(agent, _) => {
             tr!(locale, "{agent} Profile", agent = agent.label())
         }
         _ => label.to_owned(),
     }
+}
+
+/// A column of a row's limits: the short name, a bar and the percent. It is as wide without a limit,
+/// so the columns stand under each other whatever an account's plan has. `key`: the profile's.
+fn column(
+    key: &str,
+    row: Option<&WindowRow>,
+    locale: Locale,
+    t: &glint_theme::Theme,
+) -> AnyElement {
+    let cell = div().w(px(146.)).flex().items_center().gap(px(6.));
+    let Some(row) = row else {
+        return cell.into_any_element();
+    };
+    let color = limit_color(row.tone, t);
+    let text = div()
+        .whitespace_nowrap()
+        .text_color(if row.tone == Tone::Normal {
+            t.text.muted
+        } else {
+            color
+        })
+        .child(column_text(row, locale));
+    cell.child(
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .justify_end()
+            .text_color(t.text.faint)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(short_name(&row.kind, locale)),
+            ),
+    )
+    .map(|cell| match row.share {
+        Some(share) => cell
+            .child(div().w(px(48.)).flex_none().child(limit_bar(
+                format!("profile-{key}-{}", row.name),
+                row,
+                share,
+                t,
+            )))
+            .child(text.w(px(34.)).flex_none().flex().justify_end()),
+        None => cell.child(text.w(px(88.)).flex_none().flex().justify_end()),
+    })
+    .into_any_element()
 }
 
 impl PickerDelegate for ProfilesPicker {
@@ -404,38 +513,42 @@ impl PickerDelegate for ProfilesPicker {
         let Some(entry) = self.rows.get(ix).map(|ix| &self.entries[*ix]) else {
             return div().into_any_element();
         };
-        let end = entry.end_in(self.locale);
-        let signed_out = matches!(entry.account, Account::SignedOut);
-        // A paused profile says so after its name.
-        let name = if entry.paused {
-            format!("{} · {}", entry.name, tr!(self.locale, "paused"))
+        let end = div().flex().items_center().text_size(t.font.ui_size_sm);
+        let end = if entry.account == Account::SignedOut {
+            let key = entry.key();
+            end.gap(px(10.))
+                .child(
+                    div()
+                        .text_color(t.status.warning)
+                        .child(entry.end_in(self.locale)),
+                )
+                .child(
+                    Button::new(("profile-sign-in", ix))
+                        .outline()
+                        .xsmall()
+                        .label(tr!(self.locale, "Sign In"))
+                        .on_click(cx.listener(move |picker, _, window, cx| {
+                            // The row's click, which does the same, is not meant too.
+                            cx.stop_propagation();
+                            let sign_in = ProfileOutcome::SignIn(key.clone());
+                            picker.delegate.run(sign_in, window, cx);
+                        })),
+                )
+        } else if entry.columns().iter().any(Option::is_some) {
+            let key = entry.key();
+            end.children(
+                entry
+                    .columns()
+                    .map(|row| column(&key, row, self.locale, &t)),
+            )
         } else {
-            entry.name.clone()
+            end.text_color(t.text.faint)
+                .child(entry.end_in(self.locale))
         };
-        PickerRow::new(HighlightedLabel::new(name, Vec::new()))
+        PickerRow::new(HighlightedLabel::new(entry.name.clone(), Vec::new()))
             .leading(mark(entry.agent, &t))
             .detail(entry.detail_in(self.locale))
-            .trailing(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .text_size(t.font.ui_size_sm)
-                    .child(
-                        div()
-                            .text_color(t.text.faint)
-                            .child(entry.usage.clone().unwrap_or_else(|| "—".to_owned())),
-                    )
-                    .child(
-                        div()
-                            .text_color(if signed_out {
-                                t.status.warning
-                            } else {
-                                t.text.muted
-                            })
-                            .child(end),
-                    ),
-            )
+            .trailing(end)
             .into_any_element()
     }
 
@@ -446,32 +559,36 @@ impl PickerDelegate for ProfilesPicker {
     }
 
     fn preview_scrolls_to(&self) -> Option<gpui_kit::Pixels> {
-        Some(px(320.))
+        Some(px(360.))
     }
 
     fn render_preview(&self, _: &mut Window, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
         let t = glint_theme::theme(cx).clone();
         let locale = self.locale;
-        let foot =
-            div()
-                .flex()
-                .gap(px(6.))
-                .pt(px(4.))
-                .children(
-                    self.adds()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(ix, (label, outcome))| {
-                            Button::new(("profiles-add", ix))
-                                .outline()
-                                .small()
-                                .icon(glint_ui::IconName::Plus)
-                                .label(shown(&label, &outcome, locale))
-                                .on_click(cx.listener(move |picker, _, window, cx| {
-                                    picker.delegate.run(outcome.clone(), window, cx)
-                                }))
-                        }),
-                );
+        let foot = div()
+            .flex()
+            .flex_none()
+            .gap(px(6.))
+            .mx(px(12.))
+            .mt(px(10.))
+            .pt(px(8.))
+            .border_t_1()
+            .border_color(t.border.subtle)
+            .children(
+                self.adds()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(ix, (label, outcome))| {
+                        Button::new(("profiles-add", ix))
+                            .outline()
+                            .small()
+                            .icon(glint_ui::IconName::Plus)
+                            .label(shown(&label, &outcome, locale))
+                            .on_click(cx.listener(move |picker, _, window, cx| {
+                                picker.delegate.run(outcome.clone(), window, cx)
+                            }))
+                    }),
+            );
         let entry = self.selected_entry().cloned()?;
         let line = |label: String, value: String| {
             div()
@@ -536,8 +653,7 @@ impl PickerDelegate for ProfilesPicker {
                     .into_any_element(),
             ]
         } else {
-            let mut buttons: Vec<AnyElement> = self
-                .actions()
+            self.actions()
                 .into_iter()
                 .enumerate()
                 .map(|(ix, (label, outcome))| {
@@ -551,73 +667,136 @@ impl PickerDelegate for ProfilesPicker {
                         }));
                     if primary { button.primary() } else { button }.into_any_element()
                 })
-                .collect();
-            // The model a new chat of it starts with, picked from the agent's.
-            if let Some(id) = entry.id.clone() {
+                .collect()
+        };
+        // A setting of the profile: what it is at the left, and what changes it at the right.
+        let setting = |label: AnyElement, control: AnyElement| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .min_h(px(28.))
+                .text_size(t.font.ui_size_sm)
+                .text_color(t.text.secondary)
+                .child(label)
+                .child(control)
+        };
+        let models = tr!(locale, "Model of new chats");
+        let default_model = || tr!(locale, "Default model").to_owned();
+        let model = match entry.id.clone() {
+            // An agent's own account starts with the model its chats had last.
+            None => entry
+                .model
+                .clone()
+                .unwrap_or_else(default_model)
+                .into_any_element(),
+            Some(id) => {
                 let mut choices: Vec<Option<String>> = vec![None];
                 choices.extend(self.models_of(entry.agent).into_iter().map(Some));
-                let name = |model: &Option<String>| {
-                    model
-                        .clone()
-                        .unwrap_or_else(|| tr!(locale, "Default model").to_owned())
-                };
-                buttons.push(
-                    Select::new("profiles-model")
-                        .size(SelectSize::Sm)
-                        .accessibility_label(tr!(locale, "Model"))
-                        // A model the agent no longer lists is still the profile's.
-                        .value(name(&entry.model))
-                        .options(choices.iter().map(|model| SelectOption::new(name(model))))
-                        .selected(choices.iter().position(|model| *model == entry.model))
-                        .on_change(cx.listener(move |picker, ix: &usize, window, cx| {
-                            if let Some(model) = choices.get(*ix) {
-                                let outcome = ProfileOutcome::Model(id.clone(), model.clone());
-                                picker.delegate.run(outcome, window, cx);
-                            }
-                        }))
-                        .into_any_element(),
-                );
+                let name = |model: &Option<String>| model.clone().unwrap_or_else(default_model);
+                Select::new("profiles-model")
+                    .size(SelectSize::Sm)
+                    .accessibility_label(models)
+                    // A model the agent no longer lists is still the profile's.
+                    .value(name(&entry.model))
+                    .options(choices.iter().map(|model| SelectOption::new(name(model))))
+                    .selected(choices.iter().position(|model| *model == entry.model))
+                    .on_change(cx.listener(move |picker, ix: &usize, window, cx| {
+                        if let Some(model) = choices.get(*ix) {
+                            let outcome = ProfileOutcome::Model(id.clone(), model.clone());
+                            picker.delegate.run(outcome, window, cx);
+                        }
+                    }))
+                    .into_any_element()
             }
-            buttons
         };
+        let switches = tr!(locale, "Switch here when another account runs out");
+        let key = entry.key();
+        let switch = Switch::new("profiles-switch")
+            .small()
+            .accessibility_label(switches)
+            .checked(self.switching && !entry.paused)
+            .disabled(!self.switching)
+            .on_change(cx.listener(move |picker, on: &bool, window, cx| {
+                let outcome = ProfileOutcome::Pause(key.clone(), !on);
+                picker.delegate.run(outcome, window, cx);
+            }));
+        let switches =
+            div()
+                .flex()
+                .flex_col()
+                .min_w_0()
+                .child(switches)
+                .when(!self.switching, |words| {
+                    words.child(
+                        div()
+                            .debug_selector(|| "agent-profiles-switching-off".into())
+                            .text_size(t.font.ui_size_xs)
+                            .text_color(t.text.faint)
+                            .child(tr!(
+                                locale,
+                                "Off for every account: glint.agent.switchOnLimit in the settings"
+                            )),
+                    )
+                });
+        let limits = entry.limits.clone().unwrap_or_default();
+        let details = div()
+            .px(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(t.text.primary)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(entry.name.clone()),
+                    )
+                    .when(!limits.is_empty(), |line| {
+                        line.child(limit_heads(locale, &t))
+                    }),
+            )
+            .when(!limits.is_empty(), |details| {
+                details.child(div().flex().flex_col().gap(px(6.)).pb(px(6.)).children(
+                    limits.iter().map(|row| {
+                        let id = format!("profiles-limit-{}-{}", entry.key(), row.name);
+                        limit_row(id, row, locale, &t)
+                    }),
+                ))
+            })
+            .child(setting(models.into_any_element(), model))
+            .child(setting(
+                switches.into_any_element(),
+                switch.into_any_element(),
+            ))
+            .child(line(tr!(locale, "Folder").to_owned(), folder))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .pt(px(2.))
+                    .children(buttons),
+            );
+        // The details scroll when the window is too low for them, each profile's from its top. The
+        // foot is not in them: nothing else adds a profile.
+        let id = SharedString::from(format!("agent-profiles-scroll-{}", entry.key()));
         Some(
             div()
                 .debug_selector(|| "agent-profiles-detail".into())
-                .px(px(12.))
+                .min_h_0()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .text_color(t.text.primary)
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(entry.name.clone()),
-                )
-                .child(line(
-                    tr!(locale, "Account").to_owned(),
-                    entry.end_in(locale),
-                ))
-                .child(line(
-                    tr!(locale, "Model").to_owned(),
-                    entry
-                        .model
-                        .clone()
-                        .unwrap_or_else(|| tr!(locale, "Default model").to_owned()),
-                ))
-                .child(line(
-                    tr!(locale, "Usage").to_owned(),
-                    entry.usage.unwrap_or_else(|| "—".to_owned()),
-                ))
-                .child(line(tr!(locale, "Folder").to_owned(), folder))
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.))
-                        .pt(px(2.))
-                        .children(buttons),
-                )
+                .child(ScrollArea::new(id).child(details))
                 .child(foot)
                 .into_any_element(),
         )
@@ -654,7 +833,7 @@ mod tests {
             folder: id.map(|id| PathBuf::from(format!("/p/{id}"))),
             model: None,
             account,
-            usage: None,
+            limits: Some(Vec::new()),
             paused: false,
         }
     }
@@ -686,19 +865,19 @@ mod tests {
                 (
                     "Claude Code".to_owned(),
                     "me@home.dev · max".to_owned(),
-                    "—".to_owned()
+                    "no numbers yet".to_owned()
                 ),
                 (
                     "Claude · work".to_owned(),
-                    "Not signed in".to_owned(),
-                    "—".to_owned()
+                    String::new(),
+                    "Not signed in".to_owned()
                 ),
             ]
         );
         assert_eq!(picker.outcome(false), None);
         assert_eq!(picker.outcome(true), None, "a default profile stays");
         let labels: Vec<String> = picker.actions().into_iter().map(|(l, _)| l).collect();
-        assert_eq!(labels, ["Sign Out", "Pause", "Rename…"]);
+        assert_eq!(labels, ["Sign Out", "Rename…"]);
         picker.select("work");
         assert_eq!(
             picker.outcome(false),
@@ -709,16 +888,16 @@ mod tests {
             Some(ProfileOutcome::Remove("work".into()))
         );
         let labels: Vec<String> = picker.actions().into_iter().map(|(l, _)| l).collect();
-        assert_eq!(labels, ["Sign In", "Pause", "Rename…", "Remove…"]);
+        assert_eq!(labels, ["Sign In", "Rename…", "Remove…"]);
         assert_eq!(
-            picker.actions()[2].1,
+            picker.actions()[1].1,
             ProfileOutcome::BeginRename("Claude · work".into())
         );
         picker.rebuild("Claude · office");
         let labels: Vec<String> = picker.actions().into_iter().map(|(l, _)| l).collect();
         assert_eq!(
             labels,
-            ["Sign In", "Pause", "Rename to “Claude · office”", "Remove…"]
+            ["Sign In", "Rename to “Claude · office”", "Remove…"]
         );
         assert_eq!(
             picker.adds()[1].1,
@@ -729,5 +908,68 @@ mod tests {
             picker.adds()[0].1,
             ProfileOutcome::Add(Agent::Claude, "Claude · 2".into())
         );
+    }
+
+    /// A row has the 5-hour limit and the fullest of the others, each in its own column; one the
+    /// service only warns of, with no percent, says so and counts from where a warning begins. It says what it knows of the account, and nothing
+    /// of the limits when they are off.
+    #[test]
+    fn a_row_shows_two_limits() {
+        let limit = |kind: WindowKind, share: Option<f32>, tone| WindowRow {
+            name: kind.label().to_owned(),
+            kind,
+            share,
+            used: share.map_or("Near the limit".into(), |share| {
+                format!("{:.0}%", share * 100.)
+            }),
+            tone,
+            reset: None,
+        };
+        let row = |limits: Vec<WindowRow>| {
+            let signed_in = Account::SignedIn("me@home.dev".into());
+            let mut row = entry(None, Agent::Claude, "Claude Code", signed_in);
+            row.limits = Some(limits);
+            row
+        };
+        let five = || limit(WindowKind::FiveHour, Some(0.4), Tone::Normal);
+        // A limit is listed without a percent only when the service warned of it.
+        let week = |share: Option<f32>| {
+            let tone = share.map_or(Tone::Amber, |_| Tone::Normal);
+            limit(WindowKind::Weekly, share, tone)
+        };
+        let opus = |share, tone| limit(WindowKind::WeeklyOpus, share, tone);
+        #[rustfmt::skip]
+        let rows = [
+            (vec![five(), week(Some(0.12))], "5h 40% · wk 12%"),
+            (vec![five()], "5h 40%"),
+            (vec![week(Some(0.5)), opus(Some(0.5), Tone::Normal)], "wk 50%"),
+            (vec![week(Some(0.5)), opus(Some(0.9), Tone::Amber)], "Opus 90%"),
+            (vec![week(Some(0.99)), opus(None, Tone::Red)], "Opus used up"),
+            (vec![five(), week(None)], "5h 40% · wk near limit"),
+            (vec![week(None), opus(Some(0.7), Tone::Normal)], "wk near limit"),
+            (vec![week(None), opus(Some(0.9), Tone::Amber)], "Opus 90%"),
+            (vec![], "no numbers yet"),
+        ];
+        for (limits, said) in rows {
+            let row = row(limits);
+            assert_eq!(row.end_in(Locale::En), said, "{:?}", row.limits);
+            let five_hour = |row: &&WindowRow| row.kind == WindowKind::FiveHour;
+            let [first, second] = row.columns();
+            assert!(first.iter().all(five_hour) && !second.iter().any(five_hour));
+        }
+
+        let mut paused = row(vec![five()]);
+        paused.paused = true;
+        assert_eq!(paused.detail_in(Locale::En), "by hand only · me@home.dev");
+        paused.account = Account::SignedOut;
+        assert_eq!(paused.detail_in(Locale::En), "by hand only");
+        assert_eq!(paused.end_in(Locale::En), "Not signed in");
+        let mut off = row(Vec::new());
+        off.limits = None;
+        assert_eq!(off.end_in(Locale::En), "");
+        let mut missing = row(Vec::new());
+        missing.account = Account::Unknown;
+        assert_eq!(missing.detail_in(Locale::En), "Not installed");
+        assert_eq!(missing.end_in(Locale::En), "");
     }
 }

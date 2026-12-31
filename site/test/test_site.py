@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of tryglint.dev: python3 site/test_site.py (not -m unittest site/…: Python has a module
+"""Tests of tryglint.dev: python3 site/test/test_site.py (not -m unittest site/…: Python has a module
 `site`). They all run, or only the parts that are named, with unittest's own flags (-k, -v,
 --durations 9):
 

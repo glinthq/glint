@@ -299,7 +299,7 @@ def check_the_deploy_of_the_site(test, workflow):
 
     steps = workflow["jobs"]["deploy"]["steps"]
     checkout, _, key, deploy = order = [index(steps, text) for text in (
-        "actions/checkout", "python3 site/test_deploy.py", "$KEY", "site/deploy.sh\n")]
+        "actions/checkout", "python3 site/test/test_deploy.py", "$KEY", "site/scripts/deploy.sh\n")]
     test.assertEqual(order, sorted(order))
     # The whole history: without it deploy.sh cannot see that a commit is older than the live one.
     test.assertEqual(steps[checkout]["with"]["fetch-depth"], 0)
@@ -321,9 +321,9 @@ def check_the_deploy_of_the_site(test, workflow):
                      {"key": "the key\n", "known_hosts": "the host's key\n"})
     test.assertEqual([oct(path.stat().st_mode & 0o777) for path in (folder, folder / "key")], ["0o700", "0o600"])
     test.assertEqual(list(machine.home.iterdir()), [])
-    (machine.folder / "site").mkdir()
+    (machine.folder / "site" / "scripts").mkdir(parents=True)
     machine.program("deploy.sh", 'echo "$GLINT_SITE_SSH"')
-    (machine.bin / "deploy.sh").rename(machine.folder / "site" / "deploy.sh")
+    (machine.bin / "deploy.sh").rename(machine.folder / "site" / "scripts" / "deploy.sh")
     ssh = shlex.split(machine.run(steps[deploy]).stdout)
     # The runner's own configuration of ssh has no say, the server must be the one that is known, and a
     # question would wait for an answer until the job's time is up.

@@ -3,7 +3,7 @@
 on, and what the server's own checks say of both. test/stats.test.ts has the proxy's cases one by
 one.
 
-    python3 site/test_site.py stats          # or one test: python3 site/test_stats.py Stats.test_the_tracker
+    python3 site/test/test_site.py stats          # or one test: python3 site/test/test_stats.py Stats.test_the_tracker
 """
 
 import copy
@@ -14,7 +14,8 @@ import sys
 import time
 import unittest
 
-from harness import ALL_PAGES, REPO, SECURITY, SITE, STATS_ID, STORE, STATS_KEY, TRACKER, UA, FakeStore, Page, SiteTest, fetch, site
+from harness import ALL_PAGES, REPO, SITE, STATS_ID, STORE, STATS_KEY, TRACKER, UA, FakeStore, SiteTest, fetch, site
+from page import SECURITY, Page
 
 
 def trackers(text):
@@ -195,13 +196,13 @@ class Stats(SiteTest):
                                   env=dict(os.environ, GLINT_RELEASE_SOURCE=self.source.url, **store.env()))
 
         def check(why, port):
-            done = run(site().store, "check_live.py", f"http://127.0.0.1:{port}")
+            done = run(site().store, "scripts/check_live.py", f"http://127.0.0.1:{port}")
             self.assertEqual(done.returncode, 0, f"{why}\n{done.stdout}{done.stderr}")
             self.assertIn("/ru/extensions/ lists the store's 14 extensions", done.stdout, why)
 
         def catalog(why, port, store, says, good=True):
             # Its part about the catalog alone: the rest was just checked.
-            done = run(store, "-c", f"import check_live; check_live.check_catalog('http://127.0.0.1:{port}')")
+            done = run(store, "-c", f"import sys; sys.path.insert(0, 'scripts'); import check_live; check_live.check_catalog('http://127.0.0.1:{port}')")
             self.assertEqual(done.returncode == 0, good, f"{why}\n{done.stdout}{done.stderr}")
             self.assertIn(says, done.stdout + done.stderr, why)
 

@@ -257,8 +257,8 @@ class Check(unittest.TestCase):
         scripts = {str(path.relative_to(ROOT)) for folder in ("infra", "scripts", "site")
                    for path in (ROOT / folder).rglob("test_*.py")
                    if not {"open-source", "node_modules"} & set(path.parts)}
-        parts = re.search(r"^PARTS = \((.*)\)$", (ROOT / "site" / "test_site.py").read_text(), re.M)[1]
-        scripts -= {f"site/test_{part}.py" for part in re.findall(r"\w+", parts)}
+        parts = re.search(r"^PARTS = \((.*)\)$", (ROOT / "site" / "test" / "test_site.py").read_text(), re.M)[1]
+        scripts -= {f"site/test/test_{part}.py" for part in re.findall(r"\w+", parts)}
         self.assertEqual({call[len("python3 "):] for call in calls if call.startswith("python3 ")}, scripts)
         packages = [ROOT / "site", *(ROOT / "infra").glob("*-worker")]
         self.assertEqual(sorted(call for call in calls if call.startswith("npm ") and call.endswith(" test")),

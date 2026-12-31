@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The pages of tryglint.dev as a browser draws them, at rest:
 
-    python3 site/test_site.py look          # or one test: python3 site/test_look.py Look.test_one_scale
+    python3 site/test/test_site.py look          # or one test: python3 site/test/test_look.py Look.test_one_scale
 """
 
 import gzip

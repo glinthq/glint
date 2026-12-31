@@ -23,7 +23,7 @@ Visual and UX rules: **docs/DESIGN.md** and `docs/design/mockups/*.dc.html`. Rel
 | Workspace-level UI scenes | `QA_SANDBOX=<dir> cargo run -p glint-app --example qa_ux -- <out> [filter]` |
 | Speed, apart from the tests (hyperfine on the PATH): run, save, compare | `cargo perf-test -p <crate> [-- --json=<name>]`, `cargo perf-compare <new> <old>` |
 | Feed broken input to a format Glint reads (cargo-fuzz): one target; build all | `fuzz/run.sh <target> [seconds]`; `scripts/check.sh fuzz` |
-| Site tests | `python3 site/test_site.py` |
+| Site tests | `python3 site/test/test_site.py` |
 | Commit messages: this branch's, a pull request's title, each before its commit is made (once in a clone) | `scripts/commitlint.sh`, `--title "<title>"`, `--install` |
 | Free disk: build output nothing used for 3 days, in every checkout | `scripts/sweep-target.sh` (`--dry-run`, `--days N`, `--max-gb N`) |
 | The same on a Mac by itself, every 3 hours, and down to 6 hours old while `target/` is over 50 GB | `scripts/install-sweep-agent.sh` (`--uninstall`) |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Screenshots of tryglint.dev to judge its look by:
 
-    python3 site/shots.py <dir outside the repository> [--no-build]
+    python3 site/test/shots.py <dir outside the repository> [--no-build]
 
 Every page in English and Russian, 1440 and 390 px wide, in dark and in light, as a macOS
 visitor sees it with a release; the landing page at 820 px and in Arabic; and the landing page and the release notes as a Windows
@@ -10,21 +10,15 @@ and motion reduced, so each picture shows the page at rest. Full pages, every la
 loaded.
 """
 
-import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-SITE = Path(__file__).resolve().parent
-sys.path.insert(0, str(SITE))
-
-import chrome  # noqa: E402
-from harness import (  # noqa: E402
-    CATALOG_PAGES, CHANGELOG, GUIDE_PAGES, RELEASED, UA, FakeSource, FakeStore, Server, release_of,
+import chrome
+from harness import (
+    CATALOG_PAGES, CHANGELOG, GUIDE_PAGES, PAGES, RELEASED, SITE, UA, FakeSource, FakeStore, Server, release_of,
 )
-
-PAGES = ["/", "/install/", "/changelog/", "/numbers/"]
 
 
 def name(path, width, scheme, system, look=None):

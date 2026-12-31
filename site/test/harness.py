@@ -2,8 +2,7 @@
 
 The Next.js app is built in place and its standalone server started on a free port, with a stand-in
 for the update worker, which names the release, one for the extension store and one for Umami: once
-for all the files of tests in a run. A page is read with its <script> elements set apart, since
-Next.js's inline scripts repeat the page's strings.
+for all the files of tests in a run. A page is read with scripts/page.py.
 """
 
 import atexit
@@ -12,7 +11,6 @@ import contextlib
 import copy
 import functools
 import html
-import html.parser
 import http.client
 import http.server
 import json
@@ -20,6 +18,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -28,32 +27,14 @@ from pathlib import Path
 
 import chrome
 
-SITE = Path(__file__).resolve().parent
+SITE = Path(__file__).resolve().parent.parent
 REPO = SITE.parent
+sys.path.insert(0, str(SITE / "scripts"))
+
+from page import UA, Page  # noqa: E402
+
 # Where Glint's code is. Every page links it, and names no other address of GitHub's.
 REPOSITORY = "https://github.com/glinthq/glint"
-
-CSP = (
-    "default-src 'none'; script-src 'self' 'nonce-{nonce}' 'strict-dynamic'; style-src 'self'; "
-    "img-src 'self'; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
-SECURITY = {
-    "x-content-type-options": "nosniff",
-    "referrer-policy": "strict-origin-when-cross-origin",
-    "permissions-policy": "camera=(), microphone=(), geolocation=()",
-    "strict-transport-security": "max-age=31536000",
-}
-UA = {
-    "mac": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
-           "Safari/605.1.15",
-    "windows": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 "
-               "Safari/537.36",
-    "linux": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
-    "iphone": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
-    "android": "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36",
-    "none": "",
-}
 
 # ----------------------------------------------------------------- the site's addresses
 
@@ -135,7 +116,7 @@ STATS_KEY = "test-stats-key-" + "5" * 49
 # else. It reads its tag's two attributes, sends a page view on load, and gives `umami.track`, which
 # posts to the host's /api/send without holding the page (keepalive), as Umami's does. The dash is
 # there so "byte for byte" covers more than ASCII.
-TRACKER = """// A stand-in for Umami's tracker — site/harness.py.
+TRACKER = """// A stand-in for Umami's tracker — site/test/harness.py.
 (() => {
   const tag = document.currentScript;
   const website = tag.getAttribute("data-website-id");
@@ -322,7 +303,7 @@ class Server:
     """The standalone build, started as the server starts it: `node server.js`. The stats are what
     `stats` says, never what this shell happens to have. Before a test asks anything, each path of
     `ready` says its words: what the server fetches itself a page waits for only so long, then goes
-    without it (lib/release.ts), and on a busy machine the first answer can come later than that.
+    without it (lib/remote.ts), and on a busy machine the first answer can come later than that.
     What has come once is kept."""
 
     def __init__(self, source, stats=None, ready=(), store=None):
@@ -405,116 +386,6 @@ def fetch(port, path, system="mac", hint=None, cookie=None, method="GET", extra=
         headers_out.setdefault(name.lower(), []).append(value)
     connection.close()
     return Response(response.status, headers_out, body)
-
-
-# ----------------------------------------------------------------- a page
-
-VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
-
-
-class Node:
-    def __init__(self, tag, attrs, parent):
-        self.tag = tag
-        self.attrs = attrs
-        self.parent = parent
-        self.children = []
-
-    def classes(self):
-        return (self.attrs.get("class") or "").split()
-
-    def walk(self):
-        for child in self.children:
-            if isinstance(child, Node):
-                yield child
-                yield from child.walk()
-
-    def find_all(self, test):
-        """What `test` holds for: a tag's name, a class with its dot, an id with its #, or a function."""
-        if isinstance(test, str):
-            name = test
-            if name[0] == ".":
-                def test(node): return name[1:] in node.classes()
-            elif name[0] == "#":
-                def test(node): return node.attrs.get("id") == name[1:]
-            else:
-                def test(node): return node.tag == name
-        return [node for node in self.walk() if test(node)]
-
-    def find(self, test):
-        found = self.find_all(test)
-        return found[0] if found else None
-
-    def text(self, between=""):
-        """The text without scripts, its spaces as a browser draws them; `between` stands at every element's edge."""
-        parts = []
-
-        def add(node):
-            for child in node.children:
-                if not isinstance(child, Node):
-                    parts.append(child)
-                elif child.tag not in ("script", "style"):
-                    parts.append(between)
-                    add(child)
-                    parts.append(between)
-
-        add(self)
-        return " ".join("".join(parts).split())
-
-    def ancestors(self):
-        node = self.parent
-        while node is not None:
-            yield node
-            node = node.parent
-
-
-class Page(Node):
-    """A page as a tree, and apart from it its scripts and its comments."""
-
-    def __init__(self, text):
-        super().__init__("#document", {}, None)
-        self.scripts = []
-        self.comments = []
-        reader = Reader(self)
-        reader.feed(text)
-        reader.close()
-
-    def head(self):
-        """The page's title, and its meta tags by name or property."""
-        head = self.find("head")
-        return head.find("title").text(), {n.attrs.get("property") or n.attrs.get("name"): n.attrs.get("content")
-                                           for n in head.find_all("meta")}
-
-
-class Reader(html.parser.HTMLParser):
-    def __init__(self, page):
-        super().__init__(convert_charrefs=True)
-        self.page = page
-        self.stack = [page]
-
-    def handle_starttag(self, tag, attrs):
-        node = Node(tag, dict(attrs), self.stack[-1])
-        self.stack[-1].children.append(node)
-        if tag == "script":
-            self.page.scripts.append(node)
-        if tag not in VOID:
-            self.stack.append(node)
-
-    def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs)
-        if tag not in VOID:
-            self.stack.pop()
-
-    def handle_endtag(self, tag):
-        for i in range(len(self.stack) - 1, 0, -1):
-            if self.stack[i].tag == tag:
-                del self.stack[i:]
-                return
-
-    def handle_data(self, data):
-        self.stack[-1].children.append(data)
-
-    def handle_comment(self, data):
-        self.page.comments.append(data)
 
 
 # ----------------------------------------------------------------- what the site says

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds, tests and deploys tryglint.dev (site/README.md).
 #
-#   site/deploy.sh              build the committed tree, test it, copy it, start it, check live,
+#   site/scripts/deploy.sh              build the committed tree, test it, copy it, start it, check live,
 #                               tell Bing and Yandex what changed, test the landing page's motion
-#   site/deploy.sh --dry-run    build and test only: nothing on the server, nothing read under
+#   site/scripts/deploy.sh --dry-run    build and test only: nothing on the server, nothing read under
 #                               ~/.config/glint-release
-#   site/deploy.sh --rollback   point the server at the release before the live one, start it,
+#   site/scripts/deploy.sh --rollback   point the server at the release before the live one, start it,
 #                               check live
 #
 # The same script runs on a maintainer's Mac and on GitHub's runner (.github/workflows/site.yml):
@@ -22,13 +22,13 @@
 #   - glint-site-start makes the glint-site container anew on the Node of the release;
 #   - a lock keeps two deploys apart.
 #
-# Bash 3.2 is enough: macOS's bash runs it, and so do the tests (site/test_deploy.py).
+# Bash 3.2 is enough: macOS's bash runs it, and so do the tests (site/test/test_deploy.py).
 set -euo pipefail
 
-SITE="$(cd "$(dirname "$0")" && pwd)"
+SITE="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$SITE/.." && pwd)"
 # What the build and its tests read. .github/workflows/site.yml deploys on a push that changes
-# one of these; site/test_deploy.py keeps the two lists equal.
+# one of these; site/test/test_deploy.py keeps the two lists equal.
 ARCHIVE=(
   site
   CHANGELOG.md
@@ -46,7 +46,7 @@ case "${1:-}" in
   "") ;;
   --dry-run) mode="dry-run" ;;
   --rollback) mode="rollback" ;;
-  *) echo "usage: site/deploy.sh [--dry-run | --rollback]" >&2; exit 2 ;;
+  *) echo "usage: site/scripts/deploy.sh [--dry-run | --rollback]" >&2; exit 2 ;;
 esac
 
 on_runner=0
@@ -95,7 +95,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-live_check() { python3 "$SITE/check_live.py" "$LIVE_URL"; }
+live_check() { python3 "$SITE/scripts/check_live.py" "$LIVE_URL"; }
 
 # The last step, with the release live and checked. A rollback need not wait for it, so the server
 # has its lock back first. The site is up whatever the engines answer: a failure is said and changes
@@ -103,13 +103,13 @@ live_check() { python3 "$SITE/check_live.py" "$LIVE_URL"; }
 tell_search_engines() {
   unlock
   echo "==> tell Bing and Yandex what changed"
-  python3 "$SITE/indexnow.py" "$LIVE_URL" || echo "The site is live all the same. The next deploy tells them." >&2
+  python3 "$SITE/scripts/indexnow.py" "$LIVE_URL" || echo "The site is live all the same. The next deploy tells them." >&2
 }
 
-# The tests of the build, by their parts (site/test_site.py). A skipped one fails the run: a deploy
+# The tests of the build, by their parts (site/test/test_site.py). A skipped one fails the run: a deploy
 # checks everything.
 site_tests() {
-  (cd "$work/site" && GLINT_SITE_SKIP_BUILD=1 GLINT_SITE_NO_SKIP=1 python3 test_site.py "$@")
+  (cd "$work/site" && GLINT_SITE_SKIP_BUILD=1 GLINT_SITE_NO_SKIP=1 python3 test/test_site.py "$@")
 }
 
 # The landing page's motion comes last: it takes a browser and time, and a page whose entrance
@@ -344,7 +344,7 @@ if [[ "$live_commit" != - && "$live_commit" != "$head_commit" ]] \
   && git -C "$REPO" cat-file -e "$live_commit^{commit}" 2>/dev/null \
   && git -C "$REPO" merge-base --is-ancestor "$head_commit" "$live_commit"; then
   echo "The live release ($live_id) is of $live_commit, which is newer than this $head_commit." >&2
-  echo "To go back on purpose: site/deploy.sh --rollback, or git revert and push." >&2
+  echo "To go back on purpose: site/scripts/deploy.sh --rollback, or git revert and push." >&2
   exit 1
 fi
 

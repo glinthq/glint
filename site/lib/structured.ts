@@ -1,7 +1,7 @@
 // What a home page tells a search engine about Glint, as schema.org data.
-import { ORIGIN, SITE_NAME, strings } from "./content.ts";
-import { LANG_INFO } from "./langs.ts";
-import { pagePath, REPOSITORY, type Lang } from "./os.ts";
+import { ORIGIN, REPOSITORY } from "./addresses.ts";
+import { SITE_NAME, strings } from "./content.ts";
+import { LANG_INFO, pagePath, type Lang } from "./langs.ts";
 import { versionOf, type Release } from "./release.ts";
 
 const CONTEXT = { "@context": "https://schema.org" };

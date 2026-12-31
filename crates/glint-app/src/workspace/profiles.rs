@@ -3,15 +3,15 @@
 //! to `glint.agent.profiles` in the user's settings.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use glint_agent::{Agent, Profile};
 use glint_agent_ui::agent::usage as chat_usage;
-use glint_platform::num::saturate;
-use glint_settings::settings::{AgentProfileSettings, ProfileAgent};
+use glint_settings::settings::{AgentProfileSettings, ProfileAgent, SwitchOnLimit};
 use glint_tools::agents::Pick;
 use glint_ui::picker::Picker;
 use gpui_kit::{
-    App, AppContext as _, Context, DismissEvent, Entity, FocusHandle, Subscription, Window,
+    App, AppContext as _, Context, DismissEvent, Entity, FocusHandle, Subscription, Task, Window,
 };
 
 use super::Workspace;
@@ -46,6 +46,9 @@ const KEY: &str = "glint.agent.profiles";
 /// agent's own default and what the profile already names.
 const CLAUDE_MODELS: &[&str] = &["opus", "sonnet", "haiku"];
 
+/// How often an open page says anew what is left of the limits: it counts in minutes.
+const MINUTE: Duration = Duration::from_secs(60);
+
 /// The page of a workspace.
 #[derive(Default)]
 pub(crate) struct ProfilesState {
@@ -59,6 +62,8 @@ pub(crate) struct ProfilesState {
     /// The accounts are a scene's, not asked of the agents (glint-shot).
     stood_in: bool,
     _watch: Vec<Subscription>,
+    /// Says anew every minute what is left of the limits, while the page is open.
+    _clock: Option<Task<()>>,
 }
 
 /// The listeners of the page's commands on the workspace's root.
@@ -115,7 +120,7 @@ fn entry_of<'a>(
 
 /// Pauses (`true`) or resumes the profile `key` among `entries`: an added profile gets
 /// `"paused": true` or loses it; an agent's default profile (`claude`, `codex`) gets an entry of
-/// its id with `"paused": true`, which Resume takes out again.
+/// its id with `"paused": true`, which turning its switch on again takes out.
 pub fn pause_entry(entries: &mut Vec<serde_json::Value>, key: &str, paused: bool) {
     set_field(entries, key, "paused", paused.then(|| true.into()));
 }
@@ -230,7 +235,9 @@ impl Workspace {
                 })
                 .ok();
         });
-        let delegate = ProfilesPicker::new(Some(host), self.profile_entries(cx))
+        let mut delegate = ProfilesPicker::new(Some(host), self.profile_entries(cx));
+        delegate.set_switching(Self::switches_accounts(cx));
+        let delegate = delegate
             .with_locale(glint_ui::locale(cx))
             .with_models(self.profile_models(cx));
         let animate = self.options.animate;
@@ -257,6 +264,17 @@ impl Workspace {
                 this.refill_profiles(window, cx)
             }),
         ];
+        self.profiles._clock = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(MINUTE).await;
+                let filled = this.update_in(cx, |this, window, cx| {
+                    this.refill_profiles(window, cx);
+                });
+                if filled.is_err() {
+                    break;
+                }
+            }
+        }));
         self.check_accounts(None, window, cx);
         cx.notify();
     }
@@ -265,6 +283,7 @@ impl Workspace {
     pub fn close_profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((_, return_focus, _)) = self.profiles.picker.take() {
             self.profiles._watch.clear();
+            self.profiles._clock = None;
             match return_focus {
                 Some(handle) => window.focus(&handle, cx),
                 None => self.focus_editor(window, cx),
@@ -281,59 +300,63 @@ impl Workspace {
             .map(|(picker, _, _)| picker.clone())
     }
 
-    /// The page's rows: Claude Code's and Codex's default profiles, then the added ones.
+    /// The page's rows, in the status bar's order: Claude Code's default profile, its added ones,
+    /// then Codex's.
     fn profile_entries(&self, cx: &App) -> Vec<ProfileEntry> {
-        let usage = chat_usage::usage(cx);
-        let locale = glint_ui::locale(cx);
-        let now = std::time::SystemTime::now();
-        let used = |agent: Agent, profile: Option<&str>| {
-            let limits = usage.of_profile(agent, profile)?;
-            let windows: Vec<String> = limits
-                .windows(now)
-                .into_iter()
-                .filter_map(|window| {
-                    let share = window.used?;
-                    Some(format!(
-                        "{} {}%",
-                        chat_usage::window_name(window, locale),
-                        saturate::<i64>((share * 100.0).round())
-                    ))
-                })
-                .collect();
-            (!windows.is_empty()).then(|| windows.join(" · "))
+        let profiles = glint_tools::agents::profiles(cx);
+        let mode = chat_usage::mode(cx);
+        let rows = chat_usage::popover(
+            &chat_usage::usage(cx),
+            &profiles,
+            mode,
+            std::time::SystemTime::now(),
+            glint_ui::locale(cx),
+        );
+        let limits = |agent: Agent, profile: Option<&str>| {
+            (mode != glint_agent::usage::Mode::Off).then(|| {
+                rows.iter()
+                    .find(|rows| rows.agent == agent && rows.profile.as_deref() == profile)
+                    .map(|rows| rows.windows.clone())
+                    .unwrap_or_default()
+            })
         };
         let settings = config::settings(cx);
-        let models = &settings.glint.agent_models;
         let paused = glint_base::accounts::paused(&settings.glint);
         let is_paused = |agent: Agent, id: Option<&str>| {
             paused.contains(&glint_agent::switch::Key::new(agent, id))
         };
-        let mut entries: Vec<ProfileEntry> = [Agent::Claude, Agent::Codex]
-            .into_iter()
-            .map(|agent| ProfileEntry {
-                id: None,
-                agent,
-                name: glint_tools::agents::account_name(agent, None, cx),
-                folder: None,
-                model: models.get(agent.as_str()).cloned(),
-                account: self.account_here(agent.as_str()),
-                usage: used(agent, None),
-                paused: is_paused(agent, None),
-            })
-            .collect();
-        for profile in glint_tools::agents::profiles(cx) {
-            entries.push(ProfileEntry {
-                id: Some(profile.id.clone()),
-                agent: profile.agent,
-                name: profile.name.clone(),
-                folder: Some(profile.folder.clone()),
-                model: profile.model.clone(),
-                account: self.account_here(&profile.id),
-                usage: used(profile.agent, Some(&profile.id)),
-                paused: is_paused(profile.agent, Some(&profile.id)),
-            });
-        }
+        let own = [
+            (Agent::Claude, &settings.glint.agent_claude_model),
+            (Agent::Codex, &settings.glint.agent_codex_model),
+        ];
+        let own = own.map(|(agent, model)| ProfileEntry {
+            id: None,
+            agent,
+            name: glint_tools::agents::account_name(agent, None, cx),
+            folder: None,
+            model: model.clone(),
+            account: self.account_here(agent.as_str()),
+            limits: limits(agent, None),
+            paused: is_paused(agent, None),
+        });
+        let added = profiles.iter().map(|profile| ProfileEntry {
+            id: Some(profile.id.clone()),
+            agent: profile.agent,
+            name: profile.name.clone(),
+            folder: Some(profile.folder.clone()),
+            model: profile.model.clone(),
+            account: self.account_here(&profile.id),
+            limits: limits(profile.agent, Some(&profile.id)),
+            paused: is_paused(profile.agent, Some(&profile.id)),
+        });
+        let mut entries: Vec<ProfileEntry> = own.into_iter().chain(added).collect();
+        entries.sort_by_key(|entry| chat_usage::place(entry.agent, entry.id.as_deref(), &profiles));
         entries
+    }
+
+    /// Whether `glint.agent.switchOnLimit` lets a chat go on with another account.
+    fn switches_accounts(cx: &App) -> bool {
+        config::settings(cx).glint.agent_switch_on_limit != SwitchOnLimit::Off
     }
 
     /// The models each agent's Model menu offers.
@@ -372,7 +395,9 @@ impl Workspace {
         };
         let entries = self.profile_entries(cx);
         let models = self.profile_models(cx);
+        let switching = Self::switches_accounts(cx);
         picker.update(cx, |picker, cx| {
+            picker.delegate.set_switching(switching);
             picker.delegate.set_entries(entries);
             picker.delegate.set_models(models);
             picker.matches_updated(window, cx);
