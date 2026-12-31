@@ -360,15 +360,24 @@ impl ProjectHost {
         }
     }
 
-    /// The old recommendation must not compete with an install for the same language.
+    /// The old recommendation must not compete with an install for the same language. A file that
+    /// waits for a pack asks for no server, whatever its suffix says.
     pub(super) fn language_install_in_progress(&self, id: &str, cx: &App) -> bool {
-        shop::peek(cx).is_some_and(|shop| shop.installing.contains_key(id))
-            || self
-                .language_pending
-                .iter()
-                .filter_map(|request| request.doc.upgrade())
-                .filter_map(|d| d.read(cx).language())
-                .any(|language| shop::offered_for(language.as_str()) == Some(id))
+        if shop::peek(cx).is_some_and(|shop| shop.installing.contains_key(id)) {
+            return true;
+        }
+        if self.language_pending.is_empty() {
+            return false;
+        }
+        let profile = self.language_settings(cx);
+        self.language_pending
+            .iter()
+            .filter_map(|request| request.doc.upgrade())
+            .filter_map(|doc| Self::language_need(&doc, &profile.settings, cx))
+            .any(|(need, _)| {
+                matches!(need, LanguageNeed::Server(language)
+                    if shop::offered_for(language.as_str()) == Some(id))
+            })
     }
 }
 

@@ -291,6 +291,7 @@ fn automatic_language_leaves_a_project_with_its_own_server_alone(cx: &mut TestAp
 #[gpui_kit::test]
 fn automatic_language_keeps_waiting_for_a_pack_beside_a_found_server(cx: &mut TestAppContext) {
     let root = glint_platform::temp::run_dir("pack-and-server");
+    cx.executor().allow_parking();
     program(
         &root.join("node_modules/.bin"),
         "typescript-language-server",
@@ -314,7 +315,10 @@ fn automatic_language_keeps_waiting_for_a_pack_beside_a_found_server(cx: &mut Te
     let docs = ["one.page.ts", "two.ts"].map(|name| {
         let doc = cx.new(|cx| Document::new("text", None, cx));
         doc.update(cx, |doc, cx| doc.set_path(root.join(name), cx));
-        host.update(cx, |host, cx| host.language_opened(&doc, cx));
+        host.update(cx, |host, cx| {
+            host.language_opened(&doc, cx);
+            host.lsp_open(&doc, cx);
+        });
         cx.run_until_parked();
         doc
     });
@@ -325,6 +329,8 @@ fn automatic_language_keeps_waiting_for_a_pack_beside_a_found_server(cx: &mut Te
             .map(|r| r.doc.clone())
             .collect();
         assert_eq!(waiting, [docs[0].downgrade()]);
+        // The other file has its server without waiting for the store.
+        assert!(host.lsp.docs.contains_key(&docs[1].entity_id()));
     });
     std::fs::remove_dir_all(root).unwrap();
 }
