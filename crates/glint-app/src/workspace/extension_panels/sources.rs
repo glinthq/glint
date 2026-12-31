@@ -104,6 +104,7 @@ pub(super) struct Sources {
     // remains open in a second window. A new Work host means a new folder.
     pub windows: HashMap<AnyWindowHandle, u64>,
     pub partial: bool,
+    pub loading: bool,
     bytes: usize,
 }
 
@@ -146,7 +147,7 @@ impl Sources {
         let mut windows = windows::open_windows(cx);
         // Prefer the window which has read the folder over another view
         // which has not started Work yet.
-        windows.sort_by_key(|(_, ws)| ws.read(cx).work.tasks_read().is_none());
+        windows.sort_by_key(|(_, ws)| ws.read(cx).work.panel_snapshot().is_none());
         for (window, ws) in windows {
             let workspace = ws.read(cx);
             if !allowed(workspace, extension, cx) {
@@ -162,7 +163,7 @@ impl Sources {
             let task_links = workspace.chat_links();
             if let Some(snapshot) = workspace
                 .work
-                .tasks_read()
+                .panel_snapshot()
                 .filter(|s| s.project.as_deref() == Some(root.as_path()))
             {
                 let rows = workspace.work_chats(cx);
@@ -221,6 +222,9 @@ impl Sources {
                     );
                 }
                 out.partial |= snapshot.tasks.len() > 512;
+            } else {
+                out.loading = true;
+                out.partial = true;
             }
             if read_chats {
                 links.insert(root, task_links);
@@ -340,6 +344,7 @@ impl Sources {
         self.chats == other.chats
             && self.tasks == other.tasks
             && self.partial == other.partial
+            && self.loading == other.loading
             && self.windows == other.windows
             && self.targets.len() == other.targets.len()
             && self

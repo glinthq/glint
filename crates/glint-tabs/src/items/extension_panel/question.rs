@@ -5,10 +5,11 @@ use super::{Interaction, PanelItem};
 use glint_agent_ui::agent::panel::{Answer, Question};
 use glint_kit::questionnaire::{
     Questionnaire, QuestionnaireActions, QuestionnaireChoice, QuestionnaireChoiceDefinition,
-    QuestionnaireChoiceDescription, QuestionnaireChoices, QuestionnaireEvent, QuestionnaireInput,
-    QuestionnaireInputDefinition, QuestionnaireItem, QuestionnaireItemDefinition,
-    QuestionnaireProgress, QuestionnaireShortcutMode, QuestionnaireState, QuestionnaireTitle,
-    questionnaire_next, questionnaire_previous, questionnaire_skip, questionnaire_submit,
+    QuestionnaireChoiceDescription, QuestionnaireChoices, QuestionnaireError, QuestionnaireEvent,
+    QuestionnaireInput, QuestionnaireInputDefinition, QuestionnaireItem,
+    QuestionnaireItemDefinition, QuestionnaireProgress, QuestionnaireShortcutMode,
+    QuestionnaireState, QuestionnaireTitle, questionnaire_next, questionnaire_previous,
+    questionnaire_skip, questionnaire_submit,
 };
 use glint_l10n::tr;
 use gpui_kit::{
@@ -46,8 +47,20 @@ impl Form {
                 if question.accepts_text {
                     let label = tr!(glint_ui::locale(cx), "Your answer");
                     let state = cx.new(|cx| InputState::new(window, cx).placeholder(label));
-                    definition =
-                        definition.with_input(QuestionnaireInputDefinition::new(state, label));
+                    let limit = tr!(glint_ui::locale(cx), "Use at most 4096 bytes per answer.");
+                    definition = definition
+                        .with_input(QuestionnaireInputDefinition::new(state, label))
+                        .with_validator(move |item| {
+                            if item
+                                .answer()
+                                .freeform()
+                                .is_some_and(|text| text.len() > 4096)
+                            {
+                                Err(limit.into())
+                            } else {
+                                Ok(())
+                            }
+                        });
                 }
                 definition
             })
@@ -150,6 +163,13 @@ impl Form {
             QuestionnaireItem::new(state, name.clone())
                 .title(QuestionnaireTitle::new().child(SharedString::from(item.text.clone())))
                 .child(QuestionnaireChoices::new().children(answers))
+                .when(state.read(cx).error(&name).is_some(), |it| {
+                    it.child(
+                        QuestionnaireError::new()
+                            .debug_selector(|| "panel-text-too-long".into())
+                            .child(tr!(locale, "Use at most 4096 bytes per answer.")),
+                    )
+                })
                 .when(self.question.accepts_text, |it| {
                     it.child(
                         QuestionnaireInput::new(state, name)

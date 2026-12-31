@@ -109,6 +109,30 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Workspace>) -> Subscri
 }
 
 impl Workspace {
+    pub(super) fn keep_panel_commands(
+        &self,
+        entries: &mut Vec<glint_pickers::popup::CommandEntry>,
+        cx: &App,
+    ) {
+        let focused = self
+            .island_pane(self.last_island)
+            .and_then(|pane| {
+                let item = pane.read(cx).active_item()?;
+                item.to_any_entity().downcast::<PanelItem>().ok()
+            })
+            .filter(|tab| self.is_in_sight(tab.entity_id(), cx));
+        entries.retain(|entry| {
+            !matches!(
+                entry.id.as_ref(),
+                "glint.extensions.refreshPanel"
+                    | "glint.extensions.undoPanelReply"
+                    | "glint.extensions.openPanelSource"
+            ) || focused
+                .as_ref()
+                .is_some_and(|tab| tab.read(cx).offers(&entry.id, cx))
+        });
+    }
+
     pub(super) fn check_panel_settings_files(
         &mut self,
         events: &[glint_project::ProjectEvent],
@@ -144,6 +168,9 @@ impl Workspace {
             }
         }
         if self.tooling.panel_extensions != allowed {
+            if allowed.is_empty() {
+                self.work.clear_panel_snapshot();
+            }
             self.tooling.panel_extensions = allowed;
             glint_base::panel::sources_changed(cx);
             cx.notify();
@@ -174,6 +201,20 @@ impl Workspace {
             return false;
         };
         if !sources::allowed(self, &entry.extension, cx) {
+            if let Some(root) = self.root(cx)
+                && !glint_base::config::settings_for_project(&root, cx)
+                    .glint
+                    .smart_mode
+            {
+                self.notify(
+                    glint_base::notifications::Notification::info(
+                        "Extensions' commands do not run in this mode",
+                    )
+                    .message("glint.smartMode is off in your settings."),
+                    cx,
+                );
+                return true;
+            }
             let message = if self.root(cx).is_none() {
                 glint_l10n::tr!(glint_ui::locale(cx), "Open a folder to use this panel.")
             } else {
@@ -222,6 +263,7 @@ impl Workspace {
         let mut items = Vec::new();
         for entry in panels(cx) {
             if !entry.descriptor.status_bar
+                || entry.content.read(cx).stopped
                 || !self.tooling.panel_extensions.contains(&entry.extension)
             {
                 continue;

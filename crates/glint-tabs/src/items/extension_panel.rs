@@ -42,6 +42,8 @@ gpui_kit::actions!(
         Refresh,
         /// Cancel the focused panel's pending reply before delivery.
         UndoReply,
+        /// Open the selected row's native chat or task.
+        OpenSource,
     ]
 );
 
@@ -50,6 +52,7 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn gpui_kit::Action>)> {
     vec![
         ("glint.extensions.refreshPanel", Box::new(Refresh)),
         ("glint.extensions.undoPanelReply", Box::new(UndoReply)),
+        ("glint.extensions.openPanelSource", Box::new(OpenSource)),
     ]
 }
 
@@ -67,6 +70,8 @@ pub struct Target {
 /// Data shared by the views of one panel in the open windows.
 #[derive(Default)]
 pub struct Content {
+    /// The runtime stopped permanently. Reload controls are unavailable.
+    pub stopped: bool,
     /// Waiting for the person to grant the listed capabilities.
     pub permissions: Vec<PanelAccess>,
     /// Last successfully validated view.
@@ -242,6 +247,30 @@ impl PanelItem {
     /// The shared data this tab is attached to.
     pub fn content(&self) -> &Entity<Content> {
         &self.content
+    }
+
+    fn current_source(&self, cx: &App) -> Option<String> {
+        let view = self.view(cx)?;
+        let selected = self.cursor.as_ref()?;
+        self.visible_rows(&view)
+            .into_iter()
+            .find(|row| row.id == *selected)?
+            .target
+            .clone()
+    }
+
+    /// Only offer the focused panel's commands that can run now.
+    pub fn offers(&self, id: &str, cx: &App) -> bool {
+        let data = self.content.read(cx);
+        if data.stopped || !data.permissions.is_empty() {
+            return false;
+        }
+        match id {
+            "glint.extensions.refreshPanel" => true,
+            "glint.extensions.undoPanelReply" => data.undo.is_some(),
+            "glint.extensions.openPanelSource" => self.current_source(cx).is_some(),
+            _ => false,
+        }
     }
 
     fn send(&self, action: Interaction, window: &Window, cx: &mut App) {
@@ -590,8 +619,13 @@ impl Render for PanelItem {
             .min_h_0()
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|this, _: &OpenSource, window, cx| {
+                if let Some(id) = this.current_source(cx) {
+                    this.send(Interaction::Open(id), window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Refresh, window, cx| {
-                if this.content.read(cx).permissions.is_empty() {
+                if this.offers("glint.extensions.refreshPanel", cx) {
                     this.event(json!({"type":"refresh"}), window, cx);
                 }
             }))
@@ -699,7 +733,7 @@ impl Render for PanelItem {
         root = root.child(
             ToolHeader::top("extension-panel-top")
                 .when_some(header, |bar, title| bar.title(title.to_owned()))
-                .action(retry),
+                .when(!content.stopped, |bar| bar.action(retry)),
         );
         if let Some(text) = &content.undo {
             root = root.child(
@@ -730,11 +764,13 @@ impl Render for PanelItem {
         let Some(view) = view else {
             if content.error.is_none() {
                 body = body.child(
-                    EmptyState::new(tr!(locale, "Loading…")).content(glint_ui::spinner(
-                        px(16.),
-                        t.text.secondary,
-                        cx,
-                    )),
+                    EmptyState::new(tr!(locale, "Loading…")).content(
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .child(glint_ui::spinner(px(16.), t.text.secondary, cx)),
+                    ),
                 );
             }
             return root.child(body).into_any_element();

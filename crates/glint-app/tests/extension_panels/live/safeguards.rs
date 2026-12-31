@@ -3,6 +3,135 @@ use super::*;
 use glint_agent_ui::agent::panel::Answer;
 
 #[gpui_kit::test]
+fn the_panel_palette_only_offers_actions_on_the_current_source(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let commands = |app: &mut App| app.act(|ws, _, cx| ws.palette_commands(cx));
+    let refresh = "glint.extensions.refreshPanel".to_string();
+    let open = "glint.extensions.openPanelSource".to_string();
+    let undo = "glint.extensions.undoPanelReply".to_string();
+    assert!(!commands(&mut app).contains(&refresh));
+    let (_store, tab) = install(&mut app, "palette");
+    let chat = app.new_chat("source", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Choose", cx));
+    expand(&mut app, &tab, &chat);
+    let items = commands(&mut app);
+    assert!(items.contains(&refresh) && items.contains(&open));
+    assert!(!items.contains(&undo));
+    app.run(&open);
+    assert!(app.in_sight(&chat));
+}
+
+#[gpui_kit::test]
+fn a_panel_can_read_tasks_without_a_work_tab_or_a_runner(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let dir = project.path(".glint/tasks/001-cold");
+    std::fs::create_dir_all(&dir).expect("task folder");
+    glint_tasks::json::create(
+        &dir,
+        1,
+        "---\nstage: inbox\nautostart: false\n---\n# Cold task",
+        None,
+    )
+    .expect("a task");
+    let settings = json!({"glint.agents.mainChat":false,"glint.layout.left":["files"],"glint.layout.right":["outline"]});
+    cx.executor().allow_parking();
+    let (workspace, cx) = common::window(None, common::options(), cx);
+    common::settings(&settings.to_string(), cx);
+    let mut app = App {
+        project: &project,
+        workspace,
+        cx,
+    };
+    app.act(|ws, w, cx| ws.open_project(project.root(), w, cx));
+    assert_eq!(
+        app.act(|ws, _, _| ws.work_reads()),
+        0,
+        "Work is not active in this layout"
+    );
+    let (_store, tab) = install_after_trust(&mut app, "cold");
+    app.until("a task or an incomplete snapshot", |app| {
+        tab.read_with(app.cx, |t, cx| t.view(cx).is_some())
+    });
+    assert!(
+        tab.read_with(app.cx, |t, cx| t.error(cx).is_some()
+            || t.view(cx).is_some_and(|v| !v.sections.is_empty())),
+        "a pending read cannot look like a complete empty project"
+    );
+    app.until("the panel reads tasks without starting Work", |app| {
+        rows(&tab, app.cx).iter().any(|r| r.1 == "Cold task")
+    });
+    assert!(app.live().is_empty());
+    assert!(
+        app.act(|ws, _, _| ws.work_reads() == 0),
+        "no active task runner or chat scan"
+    );
+}
+
+fn install_after_trust(app: &mut App, name: &str) -> (Installed, Entity<PanelItem>) {
+    common::trust(&app.workspace, app.cx);
+    let store = Installed::new(name);
+    store.add("panel");
+    store.read(app.cx);
+    app.run("panel.show");
+    let item = tabs(&app.workspace, app.cx).remove(0);
+    click("extension-panel-grant", app.cx);
+    (store, item)
+}
+
+#[gpui_kit::test]
+fn a_closed_agent_input_does_not_consume_the_question(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "pipe");
+    let mut steps = question();
+    steps.pop();
+    steps.push(Step::Wait("release".into()));
+    let chat = app.new_chat("closed-pipe", &[steps]);
+    let dir = app::agent(&project, "closed-pipe");
+    let program = dir.join("fake-claude");
+    let original = std::fs::read_to_string(&program).expect("the stand-in");
+    let mark = original
+        .lines()
+        .find(|l| l.starts_with("printf") && l.contains("ask-list"))
+        .expect("question");
+    std::fs::write(
+        &program,
+        original.replacen(mark, &format!("exec 0<&-\n{mark}"), 1),
+    )
+    .expect("close the reader before asking");
+    app.with(&chat, |v, _, cx| v.send("Fields", cx));
+    answer(&mut app, &tab, &chat);
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    common::settle(app.cx);
+    app.until("the failed write was reported", |app| {
+        tab.read_with(app.cx, |t, cx| t.error(cx).is_some()) || !app.waits(&chat)
+    });
+    assert!(app.waits(&chat), "the agent still needs this answer");
+    assert!(tab.read_with(app.cx, |t, cx| t.error(cx).is_some()));
+    glint_agent::fake::open_gate(&dir, "release").expect("let the stand-in finish");
+}
+
+#[gpui_kit::test]
+fn an_oversized_reply_is_rejected_before_undo(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "long-reply");
+    let chat = app.new_chat("reply-limit", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Choose", cx));
+    expand(&mut app, &tab, &chat);
+    app.click_drawn("panel-input-0");
+    common::typed(&"x".repeat(4097), app.cx);
+    app.click_drawn("panel-submit");
+    assert!(!app.draws("extension-panel-undo"));
+    assert!(app.waits(&chat));
+    assert!(app.draws("panel-text-too-long"));
+}
+
+#[gpui_kit::test]
 fn a_broken_project_file_never_reenables_a_disabled_panel(cx: &mut TestAppContext) {
     let first = Project::new(&[(
         ".glint/settings.json",

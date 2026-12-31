@@ -50,6 +50,8 @@ use glint_tabs::items::work::{BoardItem, TaskItem, WorkItem};
 /// What the window knows of its folder's tasks.
 #[derive(Default)]
 pub struct WorkHost {
+    /// A read-only snapshot for extensions in a layout with no Work tool.
+    panel: Option<PanelSnapshot>,
     /// Which host this is, so work that comes back later finds it ([`WorkTasksParts::with_work`]).
     pub(super) id: u64,
     /// The tasks as last read.
@@ -145,7 +147,25 @@ pub(super) fn role_defaults(
     }
 }
 
+struct PanelSnapshot {
+    folder: PathBuf,
+    result: Option<Snapshot>,
+    _read: Task<()>,
+}
+
 impl WorkHost {
+    /// A panel can use Work's current snapshot or a read made without
+    /// starting its runner, history reader or schedule.
+    pub fn panel_snapshot(&self) -> Option<&Snapshot> {
+        self.tasks_read()
+            .or_else(|| self.panel.as_ref()?.result.as_ref())
+    }
+
+    /// Stop an outstanding passive read and forget its result.
+    pub fn clear_panel_snapshot(&mut self) {
+        self.panel = None;
+    }
+
     /// The tasks of a new window, `window`.
     pub fn new(window: gpui_kit::AnyWindowHandle) -> Self {
         Self {
@@ -185,6 +205,44 @@ fn next_work_id() -> u64 {
 
 /// What the window asks of Work about the tasks as the window reads, shows and writes them.
 pub trait WorkTasks: WorkWindow {
+    /// Load the index for an authorized task panel, including in a
+    /// workspace which has never shown Work. No agent starts here.
+    fn read_panel_tasks(&mut self, cx: &mut Context<Self>) {
+        if self.work().started || self.work().panel.is_some() {
+            return;
+        }
+        let Some(root) = self.work_root(cx) else {
+            return;
+        };
+        let id = self.work().id;
+        let config = self.work_config_unplaced(&self.work_settings(cx).glint, cx);
+        let folder = root.join(&config.folder);
+        let read = cx.background_spawn(async move {
+            let (config, _) = glint_tasks::place::resolve(&root, config);
+            read_snapshot(&root, config)
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let snapshot = read.await;
+            this.update(cx, |this, cx| {
+                if this.work().id == id
+                    && let Some(panel) = this.work_mut().panel.as_mut()
+                {
+                    if let Some(project) = &snapshot.project {
+                        panel.folder = project.join(&snapshot.folder);
+                    }
+                    panel.result = Some(snapshot);
+                    glint_base::panel::sources_changed(cx);
+                }
+            })
+            .ok();
+        });
+        self.work_mut().panel = Some(PanelSnapshot {
+            folder,
+            result: None,
+            _read: task,
+        });
+    }
+
     /// The settings of the window's own folder: the project opened last can belong to another
     /// window. Read once per action so the next one sees edits to a folder whose settings the
     /// app is not watching.
@@ -238,6 +296,9 @@ pub trait WorkTasks: WorkWindow {
     /// The settings changed: the loose chats show or go at once; the folder and the
     /// numbering are read again.
     fn work_settings_changed(&mut self, cx: &mut Context<Self>) {
+        if self.work_mut().panel.take().is_some() {
+            glint_base::panel::sources_changed(cx);
+        }
         if !self.work().started {
             return;
         }
@@ -254,6 +315,9 @@ pub trait WorkTasks: WorkWindow {
     /// git was read again: the tasks are read again only if a branch moved, which one
     /// `for-each-ref` tells (a saved file changes git's status, not the tasks' branches).
     fn work_git_changed(&mut self, cx: &mut Context<Self>) {
+        if self.work_mut().panel.take().is_some() {
+            glint_base::panel::sources_changed(cx);
+        }
         if !self.work().started || self.work().reading_refs.is_some() {
             return;
         }
@@ -324,6 +388,17 @@ pub trait WorkTasks: WorkWindow {
     /// A change on disk: one under a task folder, or a followed `task.md`, reads the tasks
     /// again.
     fn work_files_changed(&mut self, events: &[ProjectEvent], cx: &mut Context<Self>) {
+        if let Some(panel) = self.work().panel.as_ref()
+            && events.iter().any(|e| {
+                e.paths()
+                    .iter()
+                    .any(|path| path.starts_with(&panel.folder) || panel.folder.starts_with(path))
+                    || matches!(e, ProjectEvent::GitStateChanged)
+            })
+        {
+            self.work_mut().clear_panel_snapshot();
+            glint_base::panel::sources_changed(cx);
+        }
         if !self.work().started {
             return;
         }
@@ -1214,6 +1289,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
             return false;
         };
         if !self.work().started {
+            self.work_mut().clear_panel_snapshot();
             self.work_mut().started = true;
             let registry = chats_list::chats(cx);
             let owner = cx.entity_id().as_u64();

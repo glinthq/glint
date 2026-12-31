@@ -506,9 +506,6 @@ impl Workspace {
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.check_documents_on_disk(cx);
-                if glint_base::panel::active(cx) {
-                    this.panel_settings_changed(window, cx);
-                }
                 // The project window used last: where the Agents window opens the app's own pages.
                 glint_base::windows::note_used(window.window_handle(), cx);
             }
@@ -4046,6 +4043,7 @@ impl Workspace {
         }
         // Open as Text and Open as Drawing only for a file that has both.
         self.keep_view_commands(&mut commands, cx);
+        self.keep_panel_commands(&mut commands, cx);
         // Run Worktree Setup only where it can run.
         if !self.worktree_setup_offered(cx) {
             commands.retain(|entry| entry.id.as_ref() != "glint.agent.runWorktreeSetup");

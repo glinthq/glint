@@ -67,6 +67,7 @@ pub(super) struct Session {
     send: Option<SendLater>,
     notified: Option<Instant>,
     announced_failure: bool,
+    send_failed: bool,
     _subscriptions: Vec<Subscription>,
     listening: HashMap<EntityId, Subscription>,
 }
@@ -111,6 +112,7 @@ impl Session {
             send: None,
             notified: None,
             announced_failure: false,
+            send_failed: false,
             _subscriptions: subscriptions,
             listening: HashMap::new(),
         }
@@ -131,7 +133,10 @@ impl Session {
         self.memory = Value::Null;
         self.saved = Value::Null;
         self.display.update(cx, |v, cx| {
-            *v = Content::default();
+            *v = Content {
+                stopped: true,
+                ..Content::default()
+            };
             cx.notify()
         });
         cx.set_global(StatusChanged);
@@ -143,7 +148,7 @@ impl Session {
             self.problem(
                 tr!(
                     glint_ui::locale(cx),
-                    "This extension stopped after repeated errors."
+                    "This extension stopped after repeated errors. Restart Glint to try again."
                 )
                 .to_owned(),
                 cx,
@@ -214,6 +219,15 @@ impl Session {
         if self.runtime_stopped(cx) || !self.active {
             return;
         }
+        if self.panel.access.contains(&PanelAccess::Tasks) {
+            for ws in windows::open_workspaces(cx) {
+                if super::sources::allowed(ws.read(cx), &self.extension, cx)
+                    && ws.read(cx).work.panel_snapshot().is_none()
+                {
+                    ws.update(cx, |ws, cx| ws.read_panel_tasks(cx));
+                }
+            }
+        }
         let sources = Sources::collect(&self.extension, &self.panel, cx);
         let changed = self
             .seen
@@ -266,7 +280,8 @@ impl Session {
             self.memory = Value::Null;
             return;
         }
-        if self.busy {
+        // Never present a project with a pending first read as an empty one.
+        if self.busy || (input.loading && self.display.read(cx).view.is_none()) {
             return;
         }
         // Publishing a response commits the gesture. If another source
@@ -444,9 +459,19 @@ impl Session {
         self.display.update(cx, |data, cx| {
             data.view = Some(view.clone());
             data.targets = targets;
-            data.error = sources
-                .partial
-                .then(|| tr!(glint_ui::locale(cx), "Some sources are unavailable.").to_owned());
+            data.error = if self.send_failed {
+                Some(
+                    tr!(
+                        glint_ui::locale(cx),
+                        "Could not write the reply to the agent."
+                    )
+                    .to_owned(),
+                )
+            } else {
+                sources
+                    .partial
+                    .then(|| tr!(glint_ui::locale(cx), "Some sources are unavailable.").to_owned())
+            };
             cx.notify()
         });
         cx.set_global(StatusChanged);
@@ -535,7 +560,19 @@ impl Session {
         }
         match &gesture.action {
             Interaction::Grant | Interaction::Undo => {}
-            Interaction::Event(event) => self.enqueue(event.clone(), cx),
+            Interaction::Event(event) => {
+                if event["type"] == "refresh" {
+                    self.send_failed = false;
+                    if self.panel.access.contains(&PanelAccess::Tasks) {
+                        for ws in windows::open_workspaces(cx) {
+                            if super::sources::allowed(ws.read(cx), &self.extension, cx) {
+                                ws.update(cx, |ws, _| ws.work.clear_panel_snapshot());
+                            }
+                        }
+                    }
+                }
+                self.enqueue(event.clone(), cx)
+            }
             Interaction::Open(id) => {
                 let Some(old) = self.seen.as_ref().and_then(|seen| seen.targets.get(id)) else {
                     self.unavailable(cx);
@@ -566,9 +603,13 @@ impl Session {
                                     ws.update(cx, |ws, cx| {
                                         if super::sources::allowed(ws, &extension, cx)
                                             && ws.work.id() == host
-                                            && ws.work_snapshot().task(number).is_some()
+                                            && ws
+                                                .work
+                                                .panel_snapshot()
+                                                .is_some_and(|s| s.task(number).is_some())
                                         {
                                             window.activate_window();
+                                            ws.start_work(cx);
                                             ws.show_task(number, window, cx);
                                         }
                                     })
@@ -647,21 +688,49 @@ impl Session {
         let Some(send) = self.send.take() else { return };
         self.clear_send(cx);
         let current = Sources::collect(&self.extension, &self.panel, cx);
-        let sent = extension_host::running_for_reply(&self.extension, cx)
+        let valid = extension_host::running_for_reply(&self.extension, cx)
             && current.windows.get(&send.window) == Some(&send.host)
-            && current.may_answer(&send.target, &send.question)
-            && current.targets.get(&send.target).is_some_and(|ep| {
+            && current.may_answer(&send.target, &send.question);
+        let pending = current
+            .targets
+            .get(&send.target)
+            .filter(|_| valid)
+            .and_then(|ep| {
                 let Owner::Chat(chat) = &ep.owner else {
-                    return false;
+                    return None;
                 };
                 chat.update(cx, |chat, cx| {
-                    chat.answer_panel(&send.question, &send.answers, cx)
+                    chat.send_panel_answer(&send.question, &send.answers, cx)
                 })
-                .unwrap_or(false)
+                .ok()
+                .flatten()
             });
-        if !sent {
+        let Some(write) = pending else {
             self.unavailable(cx);
-        }
-        self.enqueue(json!({"type":"reply","id":send.target,"sent":sent}), cx);
+            self.enqueue(json!({"type":"reply","id":send.target,"sent":false}), cx);
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let sent = write.await;
+            this.update(cx, |this, cx| {
+                if this.runtime_stopped(cx) {
+                    return;
+                }
+                this.send_failed = !sent;
+                if !sent {
+                    this.problem(
+                        tr!(
+                            glint_ui::locale(cx),
+                            "Could not write the reply to the agent."
+                        )
+                        .to_owned(),
+                        cx,
+                    );
+                }
+                this.enqueue(json!({"type":"reply","id":send.target,"sent":sent}), cx);
+            })
+            .ok();
+        })
+        .detach();
     }
 }

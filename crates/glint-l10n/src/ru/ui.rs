@@ -1050,6 +1050,16 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     // Native extension panels.
     (
         "",
+        "Could not write the reply to the agent.",
+        "Не удалось отправить ответ агенту.",
+    ),
+    (
+        "",
+        "Use at most 4096 bytes per answer.",
+        "Ответ не должен превышать 4096 байт.",
+    ),
+    (
+        "",
         "Open a folder to use this panel.",
         "Откройте папку, чтобы пользоваться этой панелью.",
     ),
@@ -1061,8 +1071,8 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Extension {id}", "Расширение {id}"),
     (
         "",
-        "This extension stopped after repeated errors.",
-        "Расширение остановлено после нескольких ошибок.",
+        "This extension stopped after repeated errors. Restart Glint to try again.",
+        "Расширение остановлено после нескольких ошибок. Перезапустите Glint, чтобы повторить попытку.",
     ),
     (
         "",

@@ -571,8 +571,9 @@ handled like unknown fields. All times except `offsetSeconds` use Unix milliseco
 | `chats`, `tasks` | Current arrays, empty without the corresponding access |
 | `partial` | A source failed or the input reached a limit. Keep unseen entries when reconciling saved data. |
 
-Glint projects the live chat list and the latest Work snapshots. It never needs a
-transcript scan. The snapshot has at most 1,024 chats and tasks combined, 512 tasks
+Glint projects the live chat list and the latest Work snapshots. When Work has
+not started, an authorized panel reads the task index in the background without
+starting the runner or scanning chat history. The snapshot has at most 1,024 chats and tasks combined, 512 tasks
 per folder, 16 question groups per chat and 3 MiB of source data. The complete call
 is limited to 4 MiB.
 
@@ -635,12 +636,16 @@ Use an ASCII letter other than J or K, or `?`. A row shortcut takes precedence o
 a panel shortcut. No key typed in a question input is forwarded to the extension.
 Bind `glint.extensions.refreshPanel` and `glint.extensions.undoPanelReply` in
 `keymap.json` to refresh the focused panel or cancel a pending reply.
+Use `glint.extensions.openPanelSource` to open the selected chat or task.
 
 With `reply` access, set `"reply": {"undoMs": 3000}` on a question row to allow
 three seconds for Undo. The default is zero and the maximum is one minute. Glint
 draws the chat's actual question, choices and text input. It checks the project,
 permissions, live chat and original request again before sending. The extension
-cannot supply a reply. Commands, permission requests, special forms and merges
+cannot supply a reply. The host limits each typed answer to 4096 UTF-8 bytes and
+keeps checked options alongside extra text on multiple-choice questions. A reply
+counts as sent only after the agent's input accepts the complete line. A failed
+write returns a still-current question to the person. Commands, permission requests, special forms and merges
 stay in their usual interfaces.
 
 ### Settings
