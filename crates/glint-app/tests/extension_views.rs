@@ -22,8 +22,8 @@ use glint_tabs::items::extension_view::ExtensionView;
 use glint_tabs::items::media::{MediaItem, Zoom};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    ClipboardEntry, Entity, ImageFormat, Modifiers, RenderImage, TestAppContext, VisualTestContext,
-    px,
+    ClipboardEntry, ClipboardItem, Entity, ImageFormat, Modifiers, RenderImage, Rgba,
+    TestAppContext, VisualTestContext, px,
 };
 
 use crate::common::{self, Project, click, open, run, said, settings, until};
@@ -809,6 +809,50 @@ fn text_and_back(cx: &mut TestAppContext) {
 
     settings(r#"{ "locale": "ru" }"#, cx);
     assert_eq!(offered(cx), ["Вид: Открыть как рисунок"]);
+}
+
+/// A drawing lies on the window, so what it leaves free has the window's color in a copy too: the light
+/// lines of a dark window would be lost on a white page. What is drawn looks as on the screen, also when
+/// it blends with what is under it in the drawing.
+#[gpui_kit::test]
+fn a_copy_has_the_windows_color(cx: &mut TestAppContext) {
+    let half = concat!(
+        "raw <svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'>",
+        "<rect x='100' width='100' height='100' fill='red' style='mix-blend-mode:multiply'/></svg>"
+    );
+    let project = Project::new(&[("board.excalidraw", half)]);
+    let extensions = Extensions::drawing("copy");
+    let (workspace, cx) = window(&project, &extensions, cx);
+    let mut free = Vec::new();
+    for theme in ["Nova Emerald Dark", "Nova Emerald Light"] {
+        settings(&format!(r#"{{ "workbench.colorTheme": "{theme}" }}"#), cx);
+        show(&project.path("board.excalidraw"), &workspace, cx);
+        settled(&drawn(&workspace, cx), cx);
+        cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+        common::keys("cmd-c", cx);
+        common::settle(cx);
+        let mut copied = None;
+        until(cx, "the picture is copied", |cx| {
+            let item = cx.read_from_clipboard();
+            copied = item.and_then(|item| match item.entries() {
+                [ClipboardEntry::Image(image)] => Some(image.bytes.clone()),
+                _ => None,
+            });
+            copied.is_some()
+        });
+        let copied = copied.expect("a picture");
+        let copied = image::load_from_memory(&copied).expect("a PNG").to_rgba8();
+        let (width, height) = copied.dimensions();
+        assert_eq!(copied.get_pixel(width * 3 / 4, height / 2).0, RED);
+        let surface = cx.update(|_, cx| Rgba::from(glint_theme::theme(cx).surface.editor));
+        let window = [surface.r, surface.g, surface.b, 1.].map(|part| f64::from(part) * 255.);
+        let color = copied.get_pixel(width / 4, height / 2).0;
+        for (part, window) in color.into_iter().zip(window) {
+            assert!((f64::from(part) - window).abs() <= 1., "{theme}: {color:?}");
+        }
+        free.push(color);
+    }
+    assert_ne!(free[0], free[1]);
 }
 
 /// An offer counts once: when its extension is on, with no tab of its files open then. A text the

@@ -58,14 +58,17 @@ impl Workspace {
     /// when it has one), else on the project. Set Up with the Agent asks that chat, else the
     /// one ⌘L shows (the first, or a new one), brought into sight. A chat with no folder works
     /// in the home folder, which is no project's: it hides its Preview button, and here it
-    /// counts as no chat.
+    /// counts as no chat. So does one whose agent works on another machine, or is to.
     pub(crate) fn run_preview_command(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let in_a_folder = |chat: &Entity<AgentView>, cx: &App| chat.read(cx).root().is_some();
+        let in_a_folder = |chat: &Entity<AgentView>, cx: &App| {
+            let chat = chat.read(cx);
+            chat.root().is_some() && !chat.runs_elsewhere()
+        };
         let in_front = self
             .chat_in_front(false, window, cx)
             .filter(|item| in_a_folder(item.read(cx).tool(), cx));
@@ -77,9 +80,9 @@ impl Workspace {
                 }
                 // Shown at once, so that the message goes to it in this same call.
                 None if self.root(cx).is_some() => self
-                    .chat_for_reference(false, window, cx)
+                    .chat_for_this_folder(window, cx)
                     .map(|item| item.read(cx).tool().clone())
-                    .filter(|chat| in_a_folder(chat, cx)),
+                    .filter(|chat| chat.read(cx).root().is_some()),
                 None => None,
             };
             match chat {
@@ -87,7 +90,7 @@ impl Workspace {
                     chat.focus_prompt(window, cx);
                     chat.set_up_preview(cx);
                 }),
-                None => self.say_open_a_folder(cx),
+                None => self.say_a_server_needs_a_folder(cx),
             }
             return;
         }
@@ -105,7 +108,7 @@ impl Workspace {
             }),
         };
         let Some(target) = target else {
-            self.say_open_a_folder(cx);
+            self.say_a_server_needs_a_folder(cx);
             return;
         };
         let host: Host = Rc::new(WorkspaceWindow(cx.entity().downgrade()));
@@ -113,17 +116,21 @@ impl Workspace {
     }
 
     /// A Preview command found no folder to act on.
-    fn say_open_a_folder(&mut self, cx: &mut Context<Self>) {
+    fn say_a_server_needs_a_folder(&mut self, cx: &mut Context<Self>) {
+        let locale = glint_ui::locale(cx);
+        let why = glint_l10n::tr!(locale, "A dev server runs in a project's folder.");
+        self.say_open_a_folder(why, cx);
+    }
+
+    /// A command that needs a project's folder ran without one: `why` it does.
+    pub(super) fn say_open_a_folder(&mut self, why: &'static str, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
         self.notify(
             glint_base::notifications::Notification::info(glint_l10n::tr!(
                 locale,
                 "Open a folder first"
             ))
-            .message(glint_l10n::tr!(
-                locale,
-                "A dev server runs in a project's folder."
-            )),
+            .message(why),
             cx,
         );
     }

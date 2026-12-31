@@ -21,6 +21,7 @@ mod git;
 mod github;
 mod goal;
 mod language;
+mod machine_chats;
 mod machines;
 mod mcp;
 mod panels;
@@ -53,6 +54,7 @@ const LIGHT: &[&[&str]] = &[
     language::LIGHT,
     work::LIGHT,
     machines::LIGHT,
+    machine_chats::LIGHT,
     git::LIGHT,
     editor::LIGHT,
     worktrees::LIGHT,
@@ -88,6 +90,7 @@ pub(crate) fn all(demo: &Demo) -> Vec<Scene> {
     scenes.extend(language::scenes(demo));
     scenes.extend(work::scenes(demo));
     scenes.extend(machines::scenes(demo));
+    scenes.extend(machine_chats::scenes(demo));
     scenes.extend(git::scenes(demo));
     scenes.extend(editor::scenes(demo));
     scenes.extend(worktrees::scenes(demo));

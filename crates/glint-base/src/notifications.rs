@@ -44,6 +44,8 @@ pub struct Notification {
     /// Optional third button, after the second (Dismiss of a crash notice). Boxed: few
     /// notifications have one, and events that carry a notification stay small.
     pub tertiary: Option<Box<NotificationAction>>,
+    /// Whether its message changes while it stands ([`Self::changing`]).
+    pub changes: bool,
 }
 
 /// The command of a button that only removes its notification (Dismiss).
@@ -59,6 +61,7 @@ impl Notification {
             action: None,
             secondary: None,
             tertiary: None,
+            changes: false,
         }
     }
 
@@ -85,6 +88,13 @@ impl Notification {
     /// Adds a detail line.
     pub fn message(mut self, message: impl Into<SharedString>) -> Self {
         self.message = Some(message.into());
+        self
+    }
+
+    /// Its message changes while it stands ([`Notifications::replace`]): in its toast that is one
+    /// line, however long it is, and the button keeps its place.
+    pub fn changing(mut self) -> Self {
+        self.changes = true;
         self
     }
 

@@ -4,9 +4,11 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// A model the CLI offers (from its `initialize` answer), or one of the
 /// catalogue ([`current_models`], [`more_models`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelInfo {
     /// What `set_model` takes: `default`, `opus`, `sonnet`, an id.
     pub value: String,
@@ -203,7 +205,7 @@ pub(crate) fn name_from_id(id: &str) -> String {
 }
 
 /// A slash command the CLI knows (`/compact`, skills, custom commands).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlashCommand {
     pub name: String,
     pub description: String,

@@ -716,9 +716,37 @@ impl ChangesItem {
             path: worktree.path.clone(),
             name: worktree.name(),
             base_label: worktree.base_label(),
+            there: None,
         };
         tool.update(cx, |t, cx| match repo {
             Some(repo) => t.bind_worktree(repo, base, bound, cx),
+            None => t.set_repository(None, cx),
+        });
+        Self::with_tool(ctx, tool, true, cx)
+    }
+
+    /// A Changes tab with what an agent chat did on another machine, brought into the project's
+    /// repository here: `main → glint/…`, with Merge into the base in its header.
+    pub fn for_work_there(
+        ctx: &ToolContext,
+        work: glint_agent_ui::agent::WorkThere,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let tool = cx.new(|cx| ChangesTool::new(window, cx));
+        let repo = ctx.project.as_ref().and_then(|project| {
+            let repo = project.read(cx).project().repository().cloned();
+            // The window may show another folder than the chat's.
+            repo.filter(|repo| repo.work_dir() == work.project)
+        });
+        let repo = repo.or_else(|| {
+            glint_project::git::Repository::discover(&work.project)
+                .ok()
+                .flatten()
+                .map(std::sync::Arc::new)
+        });
+        tool.update(cx, |t, cx| match repo {
+            Some(repo) => t.bind_there(repo, work, cx),
             None => t.set_repository(None, cx),
         });
         Self::with_tool(ctx, tool, true, cx)
@@ -759,6 +787,18 @@ impl ChangesItem {
                         mode: OpenMode::Permanent,
                         position: None,
                     }),
+                    ChangesEvent::OpenFileThere {
+                        machine,
+                        name,
+                        path,
+                        shown,
+                    } => cx.emit(ItemEvent::Request(Request::OpenRemoteFile {
+                        machine: machine.clone(),
+                        name: name.clone(),
+                        path: path.clone(),
+                        shown: shown.clone(),
+                        line: None,
+                    })),
                     ChangesEvent::OpenUrl { url } => cx.open_url(url),
                     ChangesEvent::AddToChat { path } => {
                         cx.emit(ItemEvent::Request(Request::AddToChat {
@@ -1045,8 +1085,8 @@ pub fn terminal_options(
     }
 }
 
-/// How a chat's worktree is made, from the settings and the project's git (trusted or not), and
-/// `glint.agent.worktree`: what a new chat starts with.
+/// How a chat's worktree is made, here or on a machine of `glint.machines`, from the settings and the
+/// project's git (trusted or not), and `glint.agent.worktree`: what a new chat starts with.
 pub fn worktree_options(
     project: Option<&Entity<ProjectState>>,
     settings: &glint_settings::Settings,
@@ -1077,6 +1117,9 @@ pub fn worktree_options(
         setup: glint.agent_worktree_setup.clone(),
         cleanup: glint.agent_worktree_cleanup.clone(),
         shared_folders: glint.agent_worktree_shared_folders.clone(),
+        // The machines of the Local menu, and the one a new chat goes to.
+        machines: glint.machines.clone(),
+        machine: glint.agent_machine.clone(),
     };
     let kept = if glint.agent_worktree {
         glint_agent_ui::agent::Place::Worktree
@@ -1301,6 +1344,17 @@ impl AgentItem {
                     worktree: *worktree,
                 }))
             }
+            AgentEvent::MachinePicked { id } => {
+                cx.emit(ItemEvent::Request(Request::AgentMachinePicked {
+                    id: id.clone(),
+                }))
+            }
+            AgentEvent::ShowMachines => {
+                cx.emit(ItemEvent::RunCommand("glint.machines.show".into()))
+            }
+            AgentEvent::ReviewThere { work } => cx.emit(ItemEvent::Request(Request::ReviewThere {
+                work: work.clone(),
+            })),
             AgentEvent::ReviewWorktree { worktree } => {
                 cx.emit(ItemEvent::Request(Request::ReviewWorktree {
                     worktree: worktree.clone(),

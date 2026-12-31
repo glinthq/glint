@@ -155,8 +155,13 @@ DESIGN.md asks (a size table, a platform as a value, Fleet's layout).
   most three, in shadcn's stack: those behind take the height of the one in front, show 10.5 px of
   themselves, each a tenth narrower, and under the pointer the stack opens. A toast comes from under
   the title bar in 500 ms, and goes after 5 seconds, but not under the pointer and not when it has a
-  button; its × is always there. One button stands beside the words, several under them. The record
-  behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
+  button; its × is always there. The icon and the × are level with the first line of the words, as
+  in shadcn's `Alert`, and not in the middle of the height, as in its toast: ours say more than a
+  line or two (the owner, 2026-12-31). One button stands beside the first line while every line has
+  room there; else it goes under the words, which take the whole width, and so do several (the
+  owner, 2026-12-31). Words that change while the toast stands (a clone's progress) are one line,
+  cut where the toast ends, and have the button under them from the start: Cancel does not jump. The
+  record behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
   `notices::Toasts` keeps the screen the same as the record: code changes the record and never
   pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open above it,
   and Esc and the other keys work with the keyboard in a toast. New words (a clone's progress)
@@ -1700,8 +1705,8 @@ its tooltip ⌘↵ with the diff in focus, no key side by side; "Send to Chat" w
 and for a Review whose chat is closed). Send makes one message — "Comments on the changes:", then
 for each comment `path:line` (an old line's with "(removed)", and "(file no longer changed)" for a
 file Changes no longer lists), at most 20 quoted lines and the text, files in Changes' order — and
-gives it to the worktree's chat for a Review, else to the chat in sight, the first or a new one,
-which comes to the front. It goes as typed text does, and the comments clear;
+gives it to the worktree's chat for a Review, else to the chat in sight, the first or a new one
+(never one on another machine, which does not have these lines), which comes to the front. It goes as typed text does, and the comments clear;
 `glint.review.send: "field"` puts it after the field's text instead. When no chat can take it (a
 Review's chat is closed), a warning toast says "No chat can take the comments" and they stay.
 Comments belong to the folder: every diff of its working tree shows them, they follow their line's
@@ -2373,6 +2378,42 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
     the table fits a narrow editor area. After one run is merged its strip says "Merged Claude
     Code's run" and a card asks to remove the other runs' worktrees, naming what would be lost, or
     Keep Them. The group comes back after a restart.
+- **On a paired machine** (product owner, 2026-12-31): a chat with Claude Code or Codex may work on a
+  machine paired by code, on a branch of its own there. The mockup is screens 9 to 12 of the owner's
+  design. What says "as built" is the implementation's choice, not the owner's word. Everything a
+  Worktree chat has holds for it, but for this:
+  - **Choosing**: the same menu has a group **Other machines** after Several Agents, a row with a
+    monitor for each: "On its own branch, there. Works while this Mac sleeps.", and Machines… last,
+    which opens their page. Without a machine there is neither. A row that cannot take the chat is
+    dimmed with one reason: "Home PC does not answer", "Runs 4 of 4 agents", "Cursor runs only on
+    this Mac", "feature-x is not on GitHub yet. Push it first". The pick is kept in
+    `glint.agent.machine`, which a project cannot set; Local and Worktree clear it. The button names
+    the machine with a green monitor. The line under the field: "Starts from main on GitHub · 3
+    uncommitted changes stay on this Mac · 2 commits are not pushed". The palette has New Chat on
+    Another Machine (as built).
+  - **Never moved by itself**: a kept machine that cannot take the chat stays in the button, in
+    amber, with the reason under the field and **Use This Mac**. As built, that starts this one chat
+    here and leaves the pick for the next. A start that fails gives the message back to the field, as
+    a worktree's. What is about the files here (comments on changes, Find Issues, Set Up Preview)
+    goes, as built, to a chat that works here, or to a new one beside the chat for the machine.
+  - **At work**: "Created glint/… on Home PC from main at 4496b66"; the ended turn says "Worked for
+    41m on Home PC"; the chat's row in Chats names the machine. The trace names paths against the
+    folder there, and a file opens read-only. A picture goes with a message; another file only when
+    it is in the project there, else the field says "notes.txt is not on Home PC".
+  - **Away**: when the machine is silent for 15 seconds (as built), above the field in amber, "Home
+    PC does not answer · as of 14:20", and in faint text "The agent may still be working there. Its
+    changes come here when the machine is back." The mockup's Try Again is left out, as built: Glint
+    tries by itself, at least every 10 seconds. A message written meanwhile waits in the queue and
+    goes once. What the agent did comes whole, after a restart of Glint too.
+  - **Taking the work**: the bar and Review read the work there, committed or not, with no checkout
+    here. Merge and Pull Request first commit what is left there and push the branch, then act as a
+    Worktree chat's; the card says "from Home PC". Resolve in Chat asks the agent there.
+  - **Leaving**: Remove Worktree… removes it there; when the machine does not answer the chat goes
+    from here, and the notice names the folder left there. A chat idle for 30 minutes (as built)
+    gives its place on the machine back, and its next message goes on in the same conversation. Chats
+    and tasks share the machine's places. Ignored files, MCP servers and secrets of this computer
+    never go there. As built, Edit, Rewind, Fork, Several Agents and Find Issues work only here, and
+    say so.
 - **Preview** (product owner, 2026-12-12, with the system browser for now): a chat runs its
   project's dev servers from Claude Code's `.claude/launch.json` (the chat's folder first, so a
   worktree's own copy, then the project's). A **globe** at the right end of the field's lower row,
@@ -3371,8 +3412,11 @@ runner places a new task ("local" and machine ids); a machine whose chats fill i
 - **What is left on a machine** takes the place of the page after pairing and on Check, and Done or Esc
   brings the page back. It is a card with a computer's icon, the machine's name, and "2 things left" in amber
   or "Ready for tasks" at the end of its title. A row each for Git, Claude Code, the Claude accounts, GitHub
-  and Codex: a green tick, an amber mark for what is left, an empty ring for Codex, which is optional and
-  never counted. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from here: **Install** shows its command first, then its last lines
+  and Codex: a green tick, an amber mark for what is left, an empty ring for the agent that is optional and
+  never counted. That is Codex while the project's roles run with Claude Code. Where the settings give them
+  Codex it is Claude Code, and Codex and its account are counted in its place; roles that run with both need
+  both. The agents that are needed stand after Git, the optional one last. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from
+  here: **Install** shows its command first, then its last lines
   under the row; **Sign In** opens the page in this computer's browser and takes or shows the code; **How to
   Fix** opens what to do about GitHub. The ring of arrows in the footer asks everything again, Done closes
   the card at any time.

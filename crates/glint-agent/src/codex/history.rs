@@ -198,6 +198,7 @@ fn summary(thread: &Value) -> Option<SessionSummary> {
         folder: PathBuf::new(),
         branch: None,
         profile: None,
+        machine: None,
     })
 }
 
@@ -781,6 +782,7 @@ mod tests {
             folder: folder.path.clone(),
             branch: folder.branch.clone(),
             profile: None,
+            machine: None,
         };
         let wanted = [
             row("p2", "/implement 12", 400, &folders[0]),

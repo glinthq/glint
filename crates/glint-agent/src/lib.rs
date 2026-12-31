@@ -28,6 +28,7 @@
 //!   goes back.
 //! - [`children`]: chats an agent starts: the MCP server and tools, how much a child may do, what
 //!   is told between the chats and what is still to be told.
+//! - [`remote_chat`]: what is kept here of a chat whose agent runs on another machine.
 //! - [`rewind`]: where an agent's new session starts when a chat goes back to a message or is
 //!   forked, and why a message has no such point.
 //! - [`auth`]: signing in from the IDE (`claude auth login`, run and watched).
@@ -84,7 +85,9 @@ pub mod protocol;
 pub mod queue;
 pub mod registry;
 pub mod remote;
+pub mod remote_chat;
 pub mod rewind;
+mod saved;
 pub mod search;
 pub mod session;
 pub mod side;

@@ -9,15 +9,20 @@ use std::path::{Path, PathBuf};
 use glint_platform::Platform;
 use glint_platform::process::Spawn as _;
 use glint_platform::remote::{Carrier, Machine, Shell, stand_in_log, stand_in_ssh};
+use glint_project::git::merge::{self, MergeBase, MergeOutcome, Obstacle, Operation};
 use glint_project::git::remote_machine::{self, Git, OriginRefused, Project, ProjectError};
+use glint_project::git::remote_work::{self, Work, WorkError};
+use glint_project::git::{GitOptions, Repository};
 
 /// The project's `origin`, where the way git reaches it matters.
 const SSH_URL: &str = "git@github.com:glinthq/glint.git";
 /// The same repository by another URL.
 const HTTPS_URL: &str = "https://github.com/glinthq/glint.git";
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = glint_platform::command("git")
+/// Runs git in `dir` as somebody of its own: nothing of this machine's settings is read, and the
+/// machine may have no name and address for a commit or a merge.
+fn git_output(dir: &Path, args: &[&str]) -> std::process::Output {
+    glint_platform::command("git")
         .current_dir(dir)
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -27,7 +32,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@t")
         .output_alone()
-        .expect("git");
+        .expect("git")
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = git_output(dir, args);
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "git {args:?}: {said}");
     String::from_utf8_lossy(&output.stdout).into_owned()
@@ -544,4 +553,286 @@ fn a_checkout_git_cannot_read_is_an_error() {
     std::fs::create_dir_all(theirs.join("projects")).expect("folder");
     world.take("theirs/projects", url).ok();
     assert!(world.cloned());
+}
+
+/// A chat's worktree there, on `glint/fix`, made from `origin/main`; the project here as Glint
+/// reads it, and where the chat started.
+struct There<'a> {
+    world: &'a World,
+    clone: String,
+    worktree: String,
+    dir: PathBuf,
+    project: Repository,
+    base: MergeBase,
+}
+
+impl There<'_> {
+    fn new(world: &World) -> There<'_> {
+        let clone = world.take("work", &world.origin).expect("clone").path;
+        let worktree = format!("{clone}/.glint/worktrees/fix");
+        remote_machine::worktree_add(&world.git, &clone, &worktree, "glint/fix", "origin/main")
+            .expect("worktree");
+        let commit = git(Path::new(&worktree), &["rev-parse", "HEAD"]);
+        There {
+            world,
+            dir: PathBuf::from(&worktree),
+            clone,
+            worktree,
+            project: here(world),
+            base: MergeBase {
+                branch: Some("main".into()),
+                commit: commit.trim().into(),
+            },
+        }
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.dir.join(name), text).expect("a file there");
+    }
+
+    fn commit(&self, message: &str) {
+        git(&self.dir, &["add", "-A"]);
+        git(&self.dir, &["commit", "-m", message]);
+    }
+
+    fn bring(&self) -> Work {
+        remote_work::bring(
+            &self.world.git,
+            &self.worktree,
+            &self.project,
+            "c1",
+            &self.base,
+        )
+        .expect("the work")
+    }
+
+    /// What the bar would say of the work: each file with its lines, and the commits.
+    fn bar(&self, work: &Work) -> (Vec<String>, u32) {
+        let preview =
+            merge::preview_work(&self.project, work, &self.base, "glint/fix").expect("preview");
+        let files = preview.files.iter().map(|file| {
+            let (added, removed) = file.lines.unwrap_or_default();
+            format!("{} +{added} -{removed}", file.path.display())
+        });
+        (files.collect(), preview.commits)
+    }
+}
+
+fn here(world: &World) -> Repository {
+    let env = [
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_AUTHOR_NAME", "t"),
+        ("GIT_AUTHOR_EMAIL", "t@t"),
+        ("GIT_COMMITTER_NAME", "t"),
+        ("GIT_COMMITTER_EMAIL", "t@t"),
+    ];
+    let options = GitOptions {
+        env: env
+            .map(|(name, value)| (name.into(), value.into()))
+            .to_vec(),
+        ..GitOptions::default()
+    };
+    remote_work::repository(&world.here, &options).expect("the project")
+}
+
+/// What is there is read here whole, committed or not, with neither side's files, index or
+/// branches touched, and a second time only what is new is sent.
+#[test]
+fn work_there_is_read_here() {
+    let world = World::new("bring");
+    let there = There::new(&world);
+    let nothing = there.bring();
+    assert!(!nothing.uncommitted() && nothing.obstacles.is_empty());
+    assert_eq!(there.bar(&nothing), (vec![], 0));
+
+    there.write("README.md", "one\ntwo\n");
+    there.write("new file.rs", "a\nb\n");
+    there.write(".gitignore", "secret\n");
+    there.write("secret", "token\n");
+    let work = there.bring();
+    assert!(work.uncommitted());
+    assert_eq!(work.branch.as_deref(), Some("glint/fix"));
+    let files = [".gitignore +1 -0", "README.md +1 -0", "new file.rs +2 -0"];
+    assert_eq!(there.bar(&work), (files.map(String::from).to_vec(), 0));
+    // The same files are the same commit, and nothing of it shows on either side.
+    assert_eq!(there.bring(), work);
+    let status = git(&there.dir, &["status", "--porcelain"]);
+    assert_eq!(status.lines().count(), 3, "{status}");
+    assert!(git(&there.dir, &["diff", "--cached", "--name-only"]).is_empty());
+    assert!(git(&world.here, &["status", "--porcelain"]).is_empty());
+    assert_eq!(
+        git(&world.here, &["branch", "-a", "--format=%(refname:short)"]).trim(),
+        "main\norigin/main"
+    );
+
+    there.commit("the fix");
+    there.write("README.md", "one\ntwo\nthree\n");
+    let work = there.bring();
+    assert_eq!(last_commit(&world.here, &work.head), "the fix");
+    assert_eq!(there.bar(&work).1, 1);
+    assert!(there.bar(&work).0.contains(&"README.md +2 -0".to_string()));
+    let loss = work.loss(&there.project, &there.base).expect("loss");
+    assert_eq!(loss.uncommitted, [PathBuf::from("README.md")]);
+    assert_eq!((loss.unmerged_commits, loss.base.as_str()), (1, "main"));
+}
+
+/// The machine went to sleep while it was read, and git's lock stayed, or that read goes on there
+/// still: the next one is as any other, and leaves nothing.
+#[test]
+fn a_read_that_was_cut_off_stops_no_other() {
+    let world = World::new("cut-off");
+    let there = There::new(&world);
+    there.write("lib.rs", "one\n");
+    there.bring();
+    let dir = git(&there.dir, &["rev-parse", "--absolute-git-dir"]);
+    let indexes = || {
+        let entries = std::fs::read_dir(dir.trim()).expect("the worktree's git folder");
+        entries
+            .map(|entry| entry.expect("an entry").file_name())
+            .filter(|name| name.to_string_lossy().starts_with("glint-index"))
+            .collect::<Vec<_>>()
+    };
+    assert!(indexes().is_empty(), "{:?}", indexes());
+    let lock = Path::new(dir.trim()).join("glint-index.lock");
+    std::fs::write(&lock, "").expect("the lock");
+    there.write("lib.rs", "one\ntwo\n");
+    assert_eq!(there.bar(&there.bring()).0, ["lib.rs +2 -0"]);
+    assert_eq!(indexes(), ["glint-index.lock"]);
+}
+
+/// `origin` moved on after this machine fetched last: the chat starts from there, and only its own
+/// work is counted, also once it has merged main again.
+#[test]
+fn work_is_counted_from_where_it_left_the_branch() {
+    let world = World::new("bring-ahead");
+    let other = world.root.join("other");
+    git(&world.root, &["clone", &world.origin, "other"]);
+    let push = |name: &str| {
+        std::fs::write(other.join(name), "theirs\n").expect("a file");
+        git(&other, &["add", "-A"]);
+        git(&other, &["commit", "-m", name]);
+        git(&other, &["push", "origin", "HEAD:main"]);
+    };
+    push("before");
+    let there = There::new(&world);
+    there.write("mine", "mine\n");
+    there.commit("mine");
+    assert_eq!(there.bar(&there.bring()), (vec!["mine +1 -0".into()], 1));
+    push("after");
+    git(&there.dir, &["fetch", "origin"]);
+    git(&there.dir, &["merge", "--no-edit", "origin/main"]);
+    // The commit that merged main is the chat's too.
+    assert_eq!(there.bar(&there.bring()), (vec!["mine +1 -0".into()], 2));
+}
+
+/// Conflicts there, a merge that waits there, a worktree somebody removed: each is told as it is.
+#[test]
+fn what_stands_in_the_way_there() {
+    let world = World::new("bring-conflict");
+    let there = There::new(&world);
+    there.write("README.md", "ours\n");
+    there.commit("ours");
+    git(&there.dir, &["checkout", "-b", "side", "origin/main"]);
+    there.write("README.md", "side\n");
+    there.commit("side");
+    git(&there.dir, &["checkout", "glint/fix"]);
+    let merge = git_output(&there.dir, &["merge", "side"]);
+    assert!(!merge.status.success());
+    let obstacles = there.bring().obstacles;
+    assert_eq!(obstacles, [Obstacle::WorktreeInProgress(Operation::Merge)]);
+    let merge_head = git(&there.dir, &["rev-parse", "--git-path", "MERGE_HEAD"]);
+    std::fs::remove_file(there.dir.join(merge_head.trim())).expect("MERGE_HEAD");
+    let files = vec![PathBuf::from("README.md")];
+    assert_eq!(
+        there.bring().obstacles,
+        [Obstacle::WorktreeConflicts { files }]
+    );
+
+    std::fs::remove_dir_all(&there.dir).expect("gone");
+    let gone = remote_work::bring(
+        &world.git,
+        &there.worktree,
+        &there.project,
+        "c1",
+        &there.base,
+    );
+    assert!(matches!(gone, Err(WorkError::Gone { .. })), "{gone:?}");
+}
+
+/// The chat's work is committed and pushed there, merged here by its branch's name, and then the
+/// worktree and the branch there go.
+#[test]
+fn work_there_is_merged_here() {
+    let world = World::new("bring-merge");
+    let there = There::new(&world);
+    there.write("fix.rs", "fixed\n");
+    assert!(remote_work::commit_there(&world.git, &there.worktree, "The fix").expect("commit"));
+    assert!(!remote_work::commit_there(&world.git, &there.worktree, "Again").expect("nothing"));
+    let pushed = remote_work::push_there(&world.git, &there.worktree, "glint/fix").expect("push");
+    let work = there.bring();
+    assert_eq!(pushed, work.head);
+    remote_work::note_pushed(&there.project, "glint/fix", &pushed).expect("noted");
+    assert_eq!(last_commit(&world.here, "origin/glint/fix"), "The fix");
+    let merged = merge::merge_brought(&there.project, &work, "main", "glint/fix").expect("merge");
+    assert!(matches!(merged, MergeOutcome::Merged { .. }), "{merged:?}");
+    assert_eq!(last_commit(&world.here, "main"), "Merge branch 'glint/fix'");
+    assert!(world.here.join("fix.rs").exists());
+    // All of it is in main now: nothing is left to count, or to lose.
+    let work = there.bring();
+    assert_eq!(there.bar(&work), (vec![], 0));
+    assert!(
+        work.loss(&there.project, &there.base)
+            .expect("loss")
+            .is_nothing()
+    );
+
+    let branch = "glint/fix";
+    let remove = || {
+        remote_work::remove_there(
+            &world.git,
+            &there.clone,
+            &there.worktree,
+            branch,
+            true,
+            false,
+        )
+    };
+    remove().expect("removed");
+    assert!(!there.dir.exists());
+    assert!(!git(Path::new(&there.clone), &["branch"]).contains(branch));
+    remote_work::forget(&there.project, "c1").expect("forgotten");
+    assert!(git(&world.here, &["for-each-ref", remote_work::REFS]).is_empty());
+}
+
+/// Both sides changed one file, and main's change was never pushed: the machine is given it, and
+/// once the agent has merged it there, the work merges here.
+#[test]
+fn a_conflict_is_resolved_there() {
+    let world = World::new("bring-resolve");
+    let there = There::new(&world);
+    let merge_here = |work: &Work| {
+        merge::merge_brought(&there.project, work, "main", "glint/fix").expect("a merge")
+    };
+    let send = |work: &Work| {
+        remote_work::send_base(&world.git, &there.worktree, &there.project, "main", work)
+            .expect("the base there")
+    };
+    there.write("README.md", "theirs\n");
+    there.commit("theirs");
+    let work = there.bring();
+    // Nothing is new here: there is nothing to send.
+    assert_eq!(send(&work), there.base.commit);
+
+    std::fs::write(world.here.join("README.md"), "ours\n").expect("a file here");
+    git(&world.here, &["commit", "-am", "ours"]);
+    let files = vec![PathBuf::from("README.md")];
+    assert_eq!(merge_here(&work), MergeOutcome::Conflicts { files });
+    let base = send(&work);
+    assert_eq!(last_commit(&there.dir, &base), "ours");
+    git(&there.dir, &["merge", "--no-edit", "-X", "ours", &base]);
+    let merged = merge_here(&there.bring());
+    assert!(matches!(merged, MergeOutcome::Merged { .. }), "{merged:?}");
+    let text = std::fs::read_to_string(world.here.join("README.md")).expect("the file here");
+    assert_eq!(text, "theirs\n");
 }

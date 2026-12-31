@@ -10,11 +10,10 @@
 //!
 //! The GitHub sign-in is the app's: the host hands it over ([`GitHubLink`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, bail};
 use glint_agent::{EntryId, EntryKind, Level};
 use glint_github::{
     Client, CreateError, Error as ApiError, NewPullRequest, Permissions, PullRequest, PullState,
@@ -26,9 +25,7 @@ use glint_kit::input::Input;
 use glint_kit::shimmer::ShimmerText;
 use glint_kit::textarea::Textarea;
 use glint_project::git::merge::{self, Obstacle};
-use glint_project::git::publish::{self, Publish};
-use glint_project::git::{GitOptions, Repository};
-use glint_tools::errors::in_git_words;
+use glint_project::git::publish::Publish;
 use glint_ui::Says as _;
 use glint_ui::{IconName, icon};
 use gpui_kit::base::input::{InputState, TextareaState};
@@ -320,24 +317,6 @@ fn subjects_list(subjects: &[String]) -> String {
         .join("\n")
 }
 
-/// The worktree's repository, in the background.
-pub(super) fn open_repo(path: &Path, git: GitOptions) -> anyhow::Result<Repository> {
-    Repository::discover_with(path, git)
-        .map_err(in_git_words)?
-        .context("The worktree is not there any more.")
-}
-
-/// `git push -u <remote> <branch>` from the worktree, with git's own credentials, as the Git
-/// tool's Publish pushes. A refusal is git's words.
-pub(super) fn push(repo: &Repository, remote: &str, branch: &str) -> anyhow::Result<()> {
-    if remote.starts_with('-') || branch.starts_with('-') {
-        bail!("{remote} {branch} cannot be pushed");
-    }
-    repo.run(["push", "-q", "-u", remote, branch])
-        .map(drop)
-        .map_err(in_git_words)
-}
-
 impl PullCard {
     /// The commit message field, shown when something is uncommitted.
     pub(super) fn message(&self) -> &Entity<InputState> {
@@ -480,8 +459,7 @@ impl AgentView {
 
     /// What the place of Pull Request shows, for a worktree chat.
     pub fn pull_place(&self) -> Option<PullPlace> {
-        self.worktree.worktree.as_ref()?;
-        if self.worktree.ended.is_some() {
+        if !self.has_branch() || self.worktree.ended.is_some() {
             return None;
         }
         Some(match &self.worktree.pull.found {
@@ -540,7 +518,7 @@ impl AgentView {
         if self.worktree.pull.limited() {
             return;
         }
-        let Some(worktree) = self.worktree.worktree.as_ref() else {
+        let Some(branch) = self.chat_branch().map(|branch| branch.name) else {
             return;
         };
         let Some(client) = self.worktree.pull.github.client.clone() else {
@@ -550,7 +528,6 @@ impl AgentView {
             return;
         };
         self.worktree.pull.read_of = Some(repo.clone());
-        let branch = worktree.branch.clone();
         let details = self.wants_details();
         let read = cx.background_spawn(async move {
             let found = client.branch_pull_request(&repo, &branch);
@@ -648,7 +625,7 @@ impl AgentView {
     /// Opens the card (`glint.agent.openPullRequest`, the bar, the Changes tab's
     /// header), or the push form while the branch's pull request is open.
     pub fn open_pull_request(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.worktree.worktree.is_none() || self.worktree.ended.is_some() {
+        if !self.has_branch() || self.worktree.ended.is_some() {
             return;
         }
         if self
@@ -678,7 +655,7 @@ impl AgentView {
 
     /// The push form of the branch's open pull request (`glint.agent.pushToPullRequest`).
     pub fn open_push_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.worktree.worktree.is_none() || self.worktree.ended.is_some() {
+        if !self.has_branch() || self.worktree.ended.is_some() {
             return;
         }
         let Some(pull) = self
@@ -748,17 +725,12 @@ impl AgentView {
     /// Reads, in the background, the commits' subjects (the description's prefill) and the
     /// repository's template, then asks the agent.
     fn prepare_card(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self.worktree.worktree.clone() else {
+        let Some(branch) = self.chat_branch() else {
             return;
         };
         let git = self.worktree.options.git.clone();
-        let read = cx.background_spawn(async move {
-            let subjects = open_repo(&worktree.path, git)
-                .ok()
-                .and_then(|repo| publish::subjects(&repo, &worktree.base.commit).ok())
-                .unwrap_or_default();
-            (subjects, glint_github::template(&worktree.path))
-        });
+        let work = self.machine.work.clone();
+        let read = cx.background_spawn(async move { branch.to_propose(&git, work.as_ref()) });
         self.worktree.pull._prepare = Some(cx.spawn(async move |this, cx| {
             let (subjects, template) = read.await;
             this.update(cx, |this, cx| {
@@ -783,13 +755,13 @@ impl AgentView {
 
     /// The request to the agent, in the interface's language.
     pub fn pull_request_message(&self, cx: &App) -> Option<String> {
-        let worktree = self.worktree.worktree.as_ref()?;
+        let branch = self.chat_branch()?;
         let locale = glint_ui::locale(cx);
         let mut text = glint_l10n::tr!(
             locale,
             "Write a title and a description for a pull request of this branch ({branch}) into {base}. Reply with the title on the first line, then an empty line, then the description in Markdown: what changed and why, and how it was checked. Do not change files or run commands.",
-            branch = worktree.branch,
-            base = worktree.base_label(),
+            branch = branch.name,
+            base = branch.base_label(),
         );
         if let Some(template) = &self.worktree.pull.template {
             text.push(' ');
@@ -931,7 +903,7 @@ impl AgentView {
     /// What stands in the way of the card's Create (or Push), the first that holds; `None`
     /// also while git has not been read yet.
     fn pull_blocker(&self, card: &PullCard) -> Option<Blocker> {
-        let worktree = self.worktree.worktree.as_ref()?;
+        let branch = self.chat_branch()?;
         let blocker = |text: String, fix: Option<Fix>| Some(Blocker { text, fix });
         let pull = &self.worktree.pull;
         let preview = self.worktree.preview.as_ref();
@@ -955,7 +927,7 @@ impl AgentView {
                 return blocker(
                     format!(
                         "Nothing to push: #{} has everything on {}.",
-                        pushed_to.number, worktree.branch
+                        pushed_to.number, branch.name
                     ),
                     None,
                 );
@@ -987,7 +959,7 @@ impl AgentView {
         if repo.is_none() {
             return blocker("This project has no GitHub remote.".to_owned(), None);
         }
-        let Some(base) = &worktree.base.branch else {
+        let Some(base) = &branch.base.branch else {
             return blocker(
                 "This chat started from a commit, not a branch: there is nothing to open a pull request into."
                     .to_owned(),
@@ -1008,7 +980,7 @@ impl AgentView {
             return blocker(
                 format!(
                     "Nothing to propose: {} has no changes against {base}.",
-                    worktree.branch
+                    branch.name
                 ),
                 None,
             );
@@ -1075,13 +1047,13 @@ impl AgentView {
 
     /// The card as text: its title, its lines and its buttons.
     pub(super) fn pull_card_text(&self, card: &PullCard, cx: &App) -> Option<WorktreeCardText> {
-        let worktree = self.worktree.worktree.as_ref()?;
+        let branch = self.chat_branch()?;
         let title = match &card.push {
             Some(pull) => format!("Push to #{} · {}", pull.number, pull.title),
             None => format!(
                 "Open a pull request from {} into {}",
-                worktree.branch,
-                worktree.base_label()
+                branch.name,
+                branch.base_label()
             ),
         };
         let mut lines = Vec::new();
@@ -1139,7 +1111,7 @@ impl AgentView {
     /// The card's Create: commits what is uncommitted, pushes the branch and opens the pull
     /// request, one step after another, off the UI thread.
     pub fn create_pull_request(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self.worktree.worktree.clone() else {
+        let Some(branch) = self.chat_branch() else {
             return;
         };
         let (Some(client), Some(publish), Some(repo)) = (
@@ -1192,20 +1164,16 @@ impl AgentView {
         let new = NewPullRequest {
             title,
             body,
-            head: worktree.branch.clone(),
+            head: branch.name.clone(),
             base,
             draft,
         };
         self.worktree.pull._job = Some(cx.spawn(async move |this, cx| {
-            let path = worktree.path.clone();
             if uncommitted {
-                let (path, git) = (path.clone(), git.clone());
+                let (branch, git) = (branch.clone(), git.clone());
                 let committed = cx
                     .background_executor()
-                    .spawn(async move {
-                        let repo = open_repo(&path, git)?;
-                        merge::commit_work(&repo, &message).map_err(in_git_words)
-                    })
+                    .spawn(async move { branch.commit(&git, &message) })
                     .await;
                 if let Err(error) = committed {
                     this.update(cx, |this, cx| this.pull_failed(error.to_string(), cx))
@@ -1215,13 +1183,9 @@ impl AgentView {
                 this.update(cx, |this, cx| this.pull_step(Step::Pushing, cx))
                     .ok();
             }
-            let branch = worktree.branch.clone();
             let pushed = cx
                 .background_executor()
-                .spawn(async move {
-                    let repo = open_repo(&path, git)?;
-                    push(&repo, &remote, &branch)
-                })
+                .spawn(async move { branch.push(&git, &remote) })
                 .await;
             if let Err(error) = pushed {
                 this.update(cx, |this, cx| this.pull_failed(error.to_string(), cx))
@@ -1339,7 +1303,7 @@ impl AgentView {
     /// The push form's Push: commits what is uncommitted and pushes the branch to its pull
     /// request.
     pub fn push_to_pull_request(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self.worktree.worktree.clone() else {
+        let Some(branch) = self.chat_branch() else {
             return;
         };
         let Some(publish) = self.worktree.pull.publish.clone() else {
@@ -1374,19 +1338,12 @@ impl AgentView {
         });
         self.worktree.pull.running = true;
         let git = self.worktree.options.git.clone();
-        let since = worktree.base.commit.clone();
-        let base = worktree.base.branch.clone();
         self.worktree.pull._job = Some(cx.spawn(async move |this, cx| {
-            let path = worktree.path.clone();
-            let branch = worktree.branch.clone();
             if uncommitted {
-                let (path, git) = (path.clone(), git.clone());
+                let (branch, git) = (branch.clone(), git.clone());
                 let committed = cx
                     .background_executor()
-                    .spawn(async move {
-                        let repo = open_repo(&path, git)?;
-                        merge::commit_work(&repo, &message).map_err(in_git_words)
-                    })
+                    .spawn(async move { branch.commit(&git, &message) })
                     .await;
                 if let Err(error) = committed {
                     this.update(cx, |this, cx| this.pull_failed(error.to_string(), cx))
@@ -1399,11 +1356,8 @@ impl AgentView {
             let pushed = cx
                 .background_executor()
                 .spawn(async move {
-                    let repo = open_repo(&path, git)?;
-                    let count = publish::publish_state(&repo, &branch, base.as_deref(), &since)
-                        .map(|state| state.unpushed)
-                        .unwrap_or(0);
-                    push(&repo, &remote, &branch).map(|()| count)
+                    let count = branch.unpushed(&git).map_or(0, |unpushed| unpushed.commits);
+                    branch.push(&git, &remote).map(|()| count)
                 })
                 .await;
             this.update(cx, |this, cx| match pushed {
@@ -1620,7 +1574,6 @@ impl AgentView {
             return None;
         };
         let t = glint_theme::theme(cx).clone();
-        self.worktree.worktree.as_ref()?;
         // The worktree's removal, with its reason when it cannot act.
         let blocked = self.remove_blocked();
         Some(

@@ -423,6 +423,7 @@ fn a_chat_read_back_shows_the_words(cx: &mut TestAppContext) {
         folder: PathBuf::new(),
         branch: None,
         profile: None,
+        machine: None,
     };
     cx.update(|cx| view.update(cx, |view, cx| view.open_session(&summary, cx)));
     until(cx, window, &view, "the chat", |view, _| {

@@ -351,7 +351,7 @@ It runs on macOS and on Linux, where it draws through Vulkan: with no graphics c
 software driver is enough (`mesa-vulkan-drivers` on Debian and Ubuntu). The `win-*` and
 `linux-*` scenes draw the title bar, the ☰ menu and the key labels of those systems on either.
 
-`vendor/gpui-pre` is GPUI with two small patches, wired in through
+`vendor/gpui-pre` is GPUI with a few small patches, wired in through
 `[patch.crates-io]`; [vendor/README.md](vendor/README.md) lists the changes.
 
 More:
@@ -371,7 +371,7 @@ More:
   (client-side decorations) with square corners.
 - The macOS app is not notarized and the Windows installer is not signed, so each system asks once
   before the first run.
-- Glint does not open a folder on another machine. Only tasks run on one.
+- Glint does not open a folder on another machine. Only tasks and agent chats run on one.
 - Language servers: no signature help yet. The store installs TypeScript's; for other languages
   Glint uses the project's or your own.
 - No extension of VS Code runs its code here.

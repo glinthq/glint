@@ -4,6 +4,7 @@
 //! [`super::machines_setup`], which also shows the list of what is left there.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use glint_l10n::{Locale, tr};
@@ -17,9 +18,10 @@ use gpui_kit::{
 
 use super::Workspace;
 use super::machines_setup::SetupState;
+use glint_agent_ui::agent::places;
 use glint_base::actions::MachinesShow;
 use glint_base::config;
-use glint_pickers::machine_setup::Report;
+use glint_pickers::machine_setup::{Needs, Report};
 use glint_pickers::machines_picker::{
     HERE, MachineAct, MachineEntry, MachinesHost, MachinesPicker, Nearby, Pairing, Reached, Shown,
 };
@@ -86,7 +88,10 @@ pub(crate) struct MachinesState {
     network: Option<Vec<Host>>,
     /// A scene's: nothing is asked, looked for or tried (glint-shot).
     pub(super) stood_in: bool,
-    _loops: Vec<Task<()>>,
+    /// Shows the open page again and again.
+    _refill: Option<Task<()>>,
+    /// Looks for the computers nearby while the page is open.
+    _search: Option<Task<()>>,
 }
 
 /// What a search of the network found.
@@ -304,8 +309,8 @@ impl Workspace {
                 }
             }
         });
-        let search = self.search_nearby(window, cx);
-        self.machines._loops = vec![refill, search];
+        self.machines._refill = Some(refill);
+        self.machines._search = Some(self.search_nearby(window, cx));
     }
 
     /// Closes the page and the list over it, giving the focus back. An installer that runs goes on,
@@ -315,7 +320,8 @@ impl Workspace {
         let Some((_, return_focus, _)) = self.machines.picker.take() else {
             return;
         };
-        self.machines._loops.clear();
+        self.machines._refill = None;
+        self.machines._search = None;
         self.machines.nearby.clear();
         self.drop_setup_card();
         match return_focus {
@@ -397,6 +403,13 @@ impl Workspace {
         }
     }
 
+    /// The tasks and the chats whose agent works on the machine `id` now, by name.
+    fn works_on(&self, id: &str, cx: &App) -> Vec<String> {
+        let mut works = self.tasks_working_on(id);
+        works.extend(places::chats_working_on(id, cx));
+        works
+    }
+
     /// What the page shows, as the settings, Work and the last answers say.
     pub(super) fn machines_shown(&self, cx: &App) -> Shown {
         let settings = config::settings(cx);
@@ -413,10 +426,11 @@ impl Workspace {
                 limit: count.map_or(0, |count| count.limit),
                 in_use: count.is_some_and(|count| count.in_use),
                 auto: auto.iter().any(|known| known == id),
-                tasks: self.tasks_working_on(id),
+                works: self.works_on(id, cx),
             }
         };
         let here = this_machine_name(glint_theme::platform(cx), glint_ui::locale(cx));
+        let needs = Needs::of(&self.task_agents(cx));
         let mut machines = vec![entry(HERE, &here, Reached::Here)];
         machines[0].report = self.report_here(cx);
         for machine in &settings.glint.machines {
@@ -425,6 +439,9 @@ impl Workspace {
                 MachineKind::Ssh => Reached::Ssh(machine.ssh.trim().to_owned()),
             };
             machines.push(entry(&machine.id, machine.shown_name(), reached));
+        }
+        for machine in &mut machines {
+            machine.report.needs = needs;
         }
         Shown {
             machines,
@@ -667,8 +684,15 @@ impl Workspace {
             return;
         }
         self.check_machine(&id, window, cx);
+        // Its code is used. A search that asked it before this would still list it.
+        self.machines.nearby.retain(|host| {
+            let here = |address: &SocketAddr| paired.addresses.contains(&address.to_string());
+            host.key.is_none_or(|key| key.to_hex() != paired.key)
+                && !host.addresses.iter().any(here)
+        });
         // A page closed meanwhile stays closed: the machine is in its list when it is opened.
         if let Some(page) = self.machines_page() {
+            self.machines._search = Some(self.search_nearby(window, cx));
             self.refill_machines(window, cx);
             page.update(cx, |page, cx| {
                 page.set_query("", window, cx);

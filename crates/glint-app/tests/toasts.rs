@@ -373,7 +373,8 @@ fn a_menu_opens_above_the_toasts(cx: &mut TestAppContext) {
         &workspace,
         cx,
         Notification::error("Cannot save")
-            .message("The disk is full, so nothing was written.")
+            // Short: the button stands beside it, where the gear's menu comes too.
+            .message("The disk is full.")
             .action("Ok", "glint.none"),
     );
     settle(cx);
@@ -416,6 +417,26 @@ fn a_menu_opens_above_the_toasts(cx: &mut TestAppContext) {
     cx.simulate_click(ok, Modifiers::default());
     settle(cx);
     assert!(toast(cx, id).is_some(), "the press was the menu's");
+}
+
+/// The words of a clone change several times a second: Cancel stays under the pointer.
+#[gpui_kit::test]
+fn the_button_of_changing_words_keeps_its_place(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let clone = |step: &str| sticky("Cloning glint…").message(step.to_owned()).changing();
+    // First where it goes, which may be long, then what git says.
+    let folder = "~/Projects/in/a/folder/that/lies/deep/in/another/glint";
+    let id = say(&workspace, cx, clone(folder));
+    settle(cx);
+    let button = bounds(cx, "toast-action");
+    for step in ["Counting objects 5%", "Compressing objects: 100% (9/9)"] {
+        act(&workspace, cx, |ws, _| {
+            ws.notifications_mut().replace(id, clone(step))
+        });
+        settle(cx);
+        assert_eq!(bounds(cx, "toast-action"), button, "{step}");
+    }
 }
 
 /// `workbench.reduceMotion` holds for the kit's motion: a toast is at its place at once.

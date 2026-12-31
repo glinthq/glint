@@ -79,6 +79,7 @@ use glint_syntax::Symbol;
 use glint_tools::onboarding::{Placement, Step};
 
 use crate::layout::{self, PanelGeometry};
+use glint_agent_ui::agent::AgentView;
 use glint_base::config;
 use glint_base::item::{ItemEvent, ItemHandle, OpenMode, OutlineEntry};
 use glint_base::notifications::{Notification, Notifications};
@@ -1312,9 +1313,10 @@ impl Workspace {
                     // A chat with a conversation comes back with it; a blank
                     // one has nothing to bring back.
                     let state = agent.read(cx).tool().read(cx).saved_state();
-                    if state.get("session").is_some_and(|id| id.is_string()) {
+                    if AgentView::saved_session(&state).is_some() {
                         self.remember_closed(Closed::Chat { state, island });
                     }
+                    self.end_there_if_closed(agent.read(cx).tool().clone(), cx);
                 }
                 if entity.downcast::<OnboardingItem>().is_ok() {
                     self.finish_onboarding();
@@ -1780,7 +1782,7 @@ impl Workspace {
         let same = |other: &Closed| match (other, &closed) {
             (Closed::File(a), Closed::File(b)) => a == b,
             (Closed::Chat { state: a, .. }, Closed::Chat { state: b, .. }) => {
-                a.get("session") == b.get("session")
+                AgentView::saved_session(a) == AgentView::saved_session(b)
             }
             _ => false,
         };
@@ -1819,11 +1821,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let session = state.get("session").and_then(|id| id.as_str());
+        let session = AgentView::saved_session(state);
         let agents = self.items_of::<AgentItem>(cx);
         if let Some(open) = agents
             .iter()
-            .find(|agent| agent.read(cx).tool().read(cx).session().session_id() == session)
+            .find(|agent| agent.read(cx).tool().read(cx).known_session() == session)
         {
             self.focus_item(open.entity_id(), window, cx);
             return;
@@ -4040,6 +4042,10 @@ impl Workspace {
         if !self.worktree_chat_in_front(cx) {
             commands.retain(|entry| !worktrees::WORKTREE_COMMANDS.contains(&entry.id.as_ref()));
         }
+        if !self.worktree_folder_in_front(cx) {
+            let folder = worktrees::WORKTREE_FOLDER_COMMANDS;
+            commands.retain(|entry| !folder.contains(&entry.id.as_ref()));
+        }
         // What a chat does itself needs a chat in front that does it.
         if !self.chat_commands_offered(cx) {
             commands.retain(|entry| !worktrees::needs_a_chat(&entry.id, cx));
@@ -5354,7 +5360,7 @@ fn live_chat_for(
     cx: &mut App,
 ) -> Option<Entity<glint_agent_ui::agent::AgentView>> {
     let agent = glint_agent::Agent::from_name(state.get("agent")?.as_str()?)?;
-    let session = state.get("session")?.as_str()?;
+    let session = AgentView::saved_session(state)?;
     let chat = glint_agent_ui::agent::chats_list::chats(cx)
         .read(cx)
         .with_session(agent, session)?;

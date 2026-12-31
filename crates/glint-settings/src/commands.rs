@@ -2096,6 +2096,13 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
         C::Agent,
         true,
     ),
+    // A chat on a machine of `glint.machines`, on a branch of its own there.
+    (
+        "glint.agent.newMachineChat",
+        "New Chat on Another Machine",
+        C::Agent,
+        true,
+    ),
     // One request to several agents, each in its own worktree, compared.
     (
         "glint.agent.newRuns",

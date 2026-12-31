@@ -109,9 +109,10 @@ impl AgentView {
         self.session.remote()
     }
 
-    /// The name of that machine ("Home PC").
+    /// The name of that machine ("Home PC"); of one Glint no longer knows, the name it had.
     pub fn machine_name(&self) -> Option<&str> {
-        self.session.remote().map(|remote| remote.name.as_str())
+        let remote = self.session.remote().map(|remote| remote.name.as_str());
+        remote.or_else(|| self.session.there().map(|there| there.name.as_str()))
     }
 
     /// Whether the connection to that machine was lost (its `ssh` ended): the runner waits

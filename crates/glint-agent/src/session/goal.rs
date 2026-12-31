@@ -165,7 +165,7 @@ impl Session {
     }
 
     /// The file Claude Code records this chat in; `None` where Glint cannot read it.
-    fn record(&self) -> Option<PathBuf> {
+    fn transcript(&self) -> Option<PathBuf> {
         if self.remote.is_some() {
             return None;
         }
@@ -184,7 +184,7 @@ impl Session {
             return;
         }
         // One still being read may say how it stood before this turn: it is read anew.
-        match self.record() {
+        match self.transcript() {
             Some(record) => self.read_goal(record, now),
             None => self.ask_goal(now),
         }
@@ -316,9 +316,9 @@ impl Session {
         self.ensure_started();
         let again = std::mem::take(&mut self.goal.clears_again);
         let uuid = protocol::message_uuid();
-        if let Some(process) = &self.process {
+        if self.process.is_some() {
             let words = if clears { "/goal clear" } else { "/goal" };
-            process.send(protocol::user_line(words, &[], &uuid));
+            self.tell(protocol::user_line(words, &[], &uuid), None);
             self.goal.asked = Some(Asked {
                 uuid,
                 clears,

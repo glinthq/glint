@@ -71,8 +71,8 @@ struct Asking {
 
 impl AgentView {
     /// The folder Find Issues reviews: the chat's worktree, else the repository its
-    /// folder is in. `None`: there is no repository, or the chat's worktree is being
-    /// made or has ended.
+    /// folder is in. `None`: there is no repository, the chat's worktree is being made or has
+    /// ended, or the chat works on another machine or is to go to one.
     pub fn findings_folder(&mut self) -> Option<PathBuf> {
         if self.worktree_ended().is_some() {
             return None;
@@ -80,7 +80,7 @@ impl AgentView {
         if let Some(worktree) = self.chat_worktree() {
             return Some(worktree.path.clone());
         }
-        if self.has_worktree() {
+        if self.has_worktree() || self.runs_elsewhere() {
             return None;
         }
         if let Some(found) = &self.findings.repository {

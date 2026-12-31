@@ -1168,6 +1168,7 @@ fn acp_chats_come_back(cx: &mut TestAppContext) {
         folder: PathBuf::new(),
         branch: None,
         profile: None,
+        machine: None,
     };
     let (window, view) = open_chat(cx, &place, all.to_vec());
     cx.update(|cx| view.update(cx, |view, cx| view.open_session(&past, cx)));
@@ -2213,6 +2214,7 @@ fn an_acp_chat_keeps_its_text(cx: &mut TestAppContext) {
         folder: place.root.clone(),
         branch: None,
         profile: None,
+        machine: None,
     };
     cx.update(|cx| view.update(cx, |view, cx| view.open_session(&summary, cx)));
     until(cx, window, &view, "its text", |_, _| kept("s-1").is_some());
@@ -2296,6 +2298,7 @@ fn a_chat_opens_at_the_place_however_late_its_text_comes(cx: &mut TestAppContext
             folder: place.root.clone(),
             branch: None,
             profile: None,
+            machine: None,
         };
         common::with_window(cx, window, &view, |view, window, cx| {
             view.open_session_at(&summary, "parser", window, cx)

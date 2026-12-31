@@ -214,7 +214,7 @@ pub fn first_line(running: &Running) -> String {
     loop {
         match running.events().recv_timeout(GUARD).expect("output") {
             Event::Stdout(bytes) => said.push_str(&String::from_utf8_lossy(&bytes)),
-            Event::Live => {}
+            Event::Live | Event::Taken(_) => {}
             other => panic!("expected its first line, got {other:?}"),
         }
         if let Some((line, _)) = said.split_once('\n') {
@@ -232,7 +232,7 @@ pub fn until_the_end(running: &Running) -> Event {
     loop {
         match running.events().recv_timeout(GUARD).expect("an event") {
             Event::Stdout(bytes) | Event::Stderr(bytes) => more += bytes.len(),
-            Event::Live => {}
+            Event::Live | Event::Taken(_) => {}
             end @ (Event::Exited(_) | Event::Lost(_)) => return end,
         }
         assert!(

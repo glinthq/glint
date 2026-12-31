@@ -80,6 +80,16 @@ struct Written {
     exited: Option<Option<i32>>,
 }
 
+/// What a session was given on stdin.
+#[derive(Clone, Copy, Debug, Default)]
+struct Given {
+    /// How many bytes, by all connections so far.
+    bytes: u64,
+    /// The number of the connection that carries it now. An older one's words may still be on their
+    /// way when the other Glint has connected again and says them anew: they do not count any more.
+    connection: u64,
+}
+
 /// One session.
 struct Session {
     id: String,
@@ -87,6 +97,7 @@ struct Session {
     program: String,
     log: PathBuf,
     written: Mutex<Written>,
+    given: Mutex<Given>,
     control: Mutex<Option<Sender<Control>>>,
     /// Set when the session is removed: its keeper kills the program.
     gone: AtomicBool,
@@ -101,6 +112,26 @@ impl Session {
         if let Some(sender) = lock(&self.control).as_ref() {
             sender.send(control).ok();
         }
+    }
+
+    /// Makes a new connection the one that carries the session: its number, and how many bytes of
+    /// input came before it.
+    fn take_over(&self) -> Given {
+        let mut given = lock(&self.given);
+        given.connection += 1;
+        *given
+    }
+
+    /// Gives the program `bytes` from connection number `connection`: how many it has now, or `None`
+    /// when another connection carries the session by now.
+    fn give(&self, connection: u64, bytes: Vec<u8>) -> Option<u64> {
+        let mut given = lock(&self.given);
+        if given.connection != connection {
+            return None;
+        }
+        given.bytes += bytes.len() as u64;
+        self.send(Control::Stdin(bytes));
+        Some(given.bytes)
     }
 
     fn info(&self) -> SessionInfo {
@@ -259,6 +290,7 @@ impl Sessions {
             program: crate::host::program_name(start.program),
             log,
             written: Mutex::new(Written::default()),
+            given: Mutex::new(Given::default()),
             control: Mutex::new(None),
             gone: AtomicBool::new(false),
         });
@@ -364,6 +396,8 @@ fn read_along(
     from: u64,
     end: &AtomicBool,
 ) -> io::Result<()> {
+    let given = session.take_over();
+    channel.send(&Frame::Control(Msg::Got { input: given.bytes }))?;
     let mut file = File::open(&session.log)?;
     // Where the reader is, in the file and in the output.
     let mut at_file = 0u64;
@@ -409,7 +443,16 @@ fn read_along(
             return Err(io::Error::other("the link was ended"));
         }
         match channel.recv(if idle { POLL } else { Duration::ZERO })? {
-            Some(Frame::Stdin(bytes)) => session.send(Control::Stdin(bytes)),
+            Some(Frame::Stdin(bytes)) => {
+                let Some(input) = session.give(given.connection, bytes) else {
+                    return Err(io::Error::other("another connection carries the session"));
+                };
+                channel.send(&Frame::Control(Msg::Got { input }))?;
+            }
+            Some(Frame::Control(Msg::Ping)) => {
+                let input = lock(&session.given).bytes;
+                channel.send(&Frame::Control(Msg::Got { input }))?;
+            }
             Some(Frame::Control(Msg::StdinClosed)) => session.send(Control::CloseStdin),
             Some(Frame::Control(Msg::Kill)) => session.send(Control::Kill),
             _ => {}
@@ -531,6 +574,37 @@ impl Keeper {
 mod tests {
     use super::*;
 
+    /// What an older connection still brings after the other Glint has connected again is not given
+    /// to the program a second time.
+    #[test]
+    fn an_older_connections_words_do_not_count() {
+        let (control, controls) = mpsc::channel();
+        let session = Session {
+            id: "chat".into(),
+            key: crate::keys::Identity::generate().expect("a key").public(),
+            program: "agent".into(),
+            log: PathBuf::new(),
+            written: Mutex::new(Written::default()),
+            given: Mutex::new(Given::default()),
+            control: Mutex::new(Some(control)),
+            gone: AtomicBool::new(false),
+        };
+        let first = session.take_over();
+        assert_eq!(session.give(first.connection, b"one".to_vec()), Some(3));
+        let second = session.take_over();
+        assert_eq!(second.bytes, 3);
+        assert_eq!(session.give(first.connection, b"two".to_vec()), None);
+        assert_eq!(session.give(second.connection, b"two".to_vec()), Some(6));
+        let given: Vec<Vec<u8>> = controls
+            .try_iter()
+            .map(|control| match control {
+                Control::Stdin(bytes) => bytes,
+                Control::CloseStdin | Control::Kill => panic!("only input was given"),
+            })
+            .collect();
+        assert_eq!(given, [b"one", b"two"]);
+    }
+
     /// A session whose program writes faster than its link carries goes live once the other side
     /// has what was there when it came.
     #[test]
@@ -547,6 +621,7 @@ mod tests {
             program: "busy".into(),
             log,
             written: Mutex::new(Written::default()),
+            given: Mutex::new(Given::default()),
             control: Mutex::new(None),
             gone: AtomicBool::new(false),
         });
@@ -559,6 +634,11 @@ mod tests {
         let (came, last) = std::thread::scope(|scope| {
             scope.spawn(|| read_along(&session, &mut there, 0, &end).expect_err("ended"));
             let mut next = || here.recv(glint_platform::timing::HANG_GUARD);
+            let first = next();
+            assert!(
+                matches!(first, Ok(Some(Frame::Control(Msg::Got { input: 0 })))),
+                "{first:?}"
+            );
             let mut last = next();
             // The reader has seen by now how much there is.
             scope.spawn(|| {

@@ -20,6 +20,8 @@
 //! - **The branch comes back through `origin`** ([`push_there`]); after the merge the
 //!   worktree there and the mirror go ([`remove_there`]).
 //!
+//! An ordinary chat goes to a machine in a way of its own ([`chats`]).
+//!
 //! Every function here is blocking and most go over the network.
 
 use std::collections::HashMap;
@@ -27,12 +29,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use glint_agent::remote::Remote;
 use glint_platform::Platform;
 use glint_platform::remote::{self, Command, Machine, Shell};
 use glint_project::git::remote_machine::{self, Git};
 use glint_settings::settings::{MachineKind, MachineSettings};
 use serde::{Deserialize, Serialize};
 
+pub mod chats;
 pub mod copies;
 
 use glint_base::known_machines::{Known, machines_dir, platform_name, platform_of, remember};
@@ -236,6 +240,23 @@ fn reach_link(settings: &MachineSettings, data: &Path) -> Result<Machine, Refusa
         glint_base::link::shell_of(platform),
     );
     Ok(glint_base::link::machine(settings, data, platform))
+}
+
+/// How an agent's own commands (its account, its sign-in) run on `machine`: in no project's
+/// folder.
+pub fn remote_for(settings: &MachineSettings, machine: Machine) -> Remote {
+    Remote {
+        machine,
+        id: settings.id.clone(),
+        name: settings.shown_name().to_owned(),
+        cwd: String::new(),
+        folder: settings.folder.clone(),
+        claude: settings.claude_path.clone(),
+        codex: settings.codex_path.clone(),
+        session: None,
+        max: 0,
+        chat: false,
+    }
 }
 
 /// The machine `settings` with its system and shell: remembered from an earlier answer to
@@ -704,22 +725,35 @@ fn run_setup(take: &Take, machine: &Machine, worktree: &str) -> Result<(), Refus
         take.locale,
         machine,
         worktree,
+        &|_| {},
     )
+    .map(drop)
 }
 
-/// [`run_setup`] with what it reads of a [`Take`] given apart (a moved task's).
+/// What became of a worktree's setup there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetUp {
+    /// It ran, or there was none.
+    Done,
+    /// The project's own files name one, and the project is not trusted.
+    NotTrusted,
+}
+
+/// [`run_setup`] with what it reads of a [`Take`] given apart (a moved task's, a chat's). `say` is
+/// told each command before it runs.
 fn setup_there(
     setup: Option<&glint_settings::settings::worktree_setup::WorktreeCommands>,
     project: &Path,
     locale: glint_l10n::Locale,
     machine: &Machine,
     worktree: &str,
-) -> Result<(), Refusal> {
+    say: &dyn Fn(&str),
+) -> Result<SetUp, Refusal> {
     use glint_settings::settings::worktree_setup::find_setup;
     let setup = find_setup(setup, project, project, machine.platform, locale)
         .map_err(|error| Refusal::Failed(error.message))?;
     let Some(setup) = setup else {
-        return Ok(());
+        return Ok(SetUp::Done);
     };
     // The same rule as here: a setup the repository's own files name runs only in a folder the
     // person trusted. The clone there is this project, so its trust is this project's.
@@ -729,9 +763,10 @@ fn setup_there(
             machine.target,
             project.display()
         );
-        return Ok(());
+        return Ok(SetUp::NotTrusted);
     }
     for line in &setup.commands {
+        say(line);
         let shell = machine.platform.command_shell();
         let command = Command::new(shell.program)
             .args(shell.args.iter().copied())
@@ -741,7 +776,7 @@ fn setup_there(
             Refusal::of_step(glint_tasks::fix::Step::Setup, worktree, line.clone(), error)
         })?;
     }
-    Ok(())
+    Ok(SetUp::Done)
 }
 
 /// Reads the task's folder there into its mirror; `true` when something changed. A file
@@ -1411,6 +1446,7 @@ fn worktree_there(
         job.locale,
         &machine,
         &worktree,
+        &|_| {},
     )?;
     let placed = Placed {
         machine: settings.id.clone(),

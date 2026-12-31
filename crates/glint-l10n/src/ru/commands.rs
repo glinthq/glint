@@ -689,6 +689,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ),
     ("glint.agent.stopWorkflow", "Остановить Workflow"),
     ("glint.agent.reviewWorktree", "Просмотреть изменения чата"),
+    ("glint.agent.newMachineChat", "Новый чат на другой машине"),
     ("glint.agent.newRuns", "Новый чат с несколькими агентами"),
     ("glint.agent.compareRuns", "Сравнить запуски"),
     (

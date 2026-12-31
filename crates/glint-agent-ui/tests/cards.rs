@@ -325,6 +325,7 @@ fn the_claude_apps_next_step_box_shows_and_answers(cx: &mut TestAppContext) {
         folder: dir.path().to_path_buf(),
         branch: None,
         profile: None,
+        machine: None,
     };
     cx.update(|cx| view.update(cx, |view, cx| view.open_session(&past, cx)));
     settle(cx, window);

@@ -15,8 +15,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Instant;
 
+use glint_platform::remote::LinkNote;
 use serde_json::{Value, json};
 
 use crate::auth::LoginEvent;
@@ -336,6 +338,15 @@ enum Line {
 
 /// One chat's `codex app-server`.
 pub(crate) struct Client {
+    /// It runs in a session of an ordinary chat on another machine: that chat says what its end
+    /// means, from `end`.
+    linked: bool,
+    /// It runs on this machine.
+    here: bool,
+    /// What the link's helper said since it was last asked for.
+    link: Vec<LinkNote>,
+    /// The helper's exit code, and the end of what came on stderr; or why it did not start.
+    end: Option<(Option<i32>, String)>,
     pub(crate) task_root: Option<String>,
     process: Process<Value>,
     /// The handshake is answered: requests go out as they are made.
@@ -416,6 +427,7 @@ impl Client {
         profile: Option<&crate::Profile>,
         remote: Option<&crate::remote::Remote>,
         task_env: &[(String, String)],
+        after: Option<JoinHandle<()>>,
         signal: Arc<Signal>,
     ) -> Self {
         let configured = program.to_string();
@@ -447,8 +459,18 @@ impl Client {
                 folder_args: None,
             },
         };
-        let process = Process::launch(launch, parse, signal);
+        // The helper of an ordinary chat's session ends that session itself, once Glint lets go.
+        let linked = remote.is_some_and(|remote| remote.chat);
+        let process = Process::launch(launch.after(after), parse, signal);
+        let process = match linked {
+            true => process.winding_up(),
+            false => process,
+        };
         let mut client = Self {
+            linked,
+            here: remote.is_none(),
+            link: Vec::new(),
+            end: None,
             task_root: task_env
                 .iter()
                 .find(|(k, _)| k == "GLINT_TASK")
@@ -1041,6 +1063,21 @@ impl Client {
         }
     }
 
+    /// Lets go of the server, for whoever waits for its end.
+    pub(crate) fn into_process(self) -> Process<Value> {
+        self.process
+    }
+
+    /// What the link's helper said since the last call.
+    pub(crate) fn take_link(&mut self) -> Vec<LinkNote> {
+        std::mem::take(&mut self.link)
+    }
+
+    /// How the helper of an ordinary chat's session ended, once it did.
+    pub(crate) fn take_end(&mut self) -> Option<(Option<i32>, String)> {
+        self.end.take()
+    }
+
     /// Applies what the server sent. Returns whether anything happened, and
     /// whether the server is gone.
     pub fn pump(&mut self, thread: &mut Thread, settings: &Settings, now: Instant) -> (bool, bool) {
@@ -1054,6 +1091,17 @@ impl Client {
         for event in events {
             match event {
                 ProcessEvent::Message(message) => self.message(message, thread, settings, now),
+                ProcessEvent::Link(note) => self.link.push(note),
+                ProcessEvent::Failed(error) if self.linked => {
+                    gone = true;
+                    self.side.ended(None, &error);
+                    self.end = Some((None, error));
+                }
+                ProcessEvent::Exited { code, stderr } if self.linked => {
+                    gone = true;
+                    self.side.ended(code, &stderr);
+                    self.end = Some((code, stderr));
+                }
                 ProcessEvent::Failed(error) => {
                     gone = true;
                     self.side.ended(None, &error);
@@ -1176,7 +1224,10 @@ impl Client {
                 self.known_models = known;
                 self.recommended_model = recommended;
                 if !offered.is_empty() {
-                    remember_models(&offered, self.recommended_model.as_deref());
+                    // Another machine's account may have others.
+                    if self.here {
+                        remember_models(&offered, self.recommended_model.as_deref());
+                    }
                     self.models = Some(offered);
                     self.models_changed = true;
                 }

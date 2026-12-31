@@ -698,6 +698,19 @@ esac"#,
     )
 }
 
+/// Codex that keeps its sign-in in `home`: a file `codex` there. Its device code is typed once there is
+/// a file `typed`.
+fn codex(home: &Path) -> String {
+    let home = home.display();
+    format!(
+        r#"case "$*" in
+'login status') [ -f '{home}/codex' ] && echo 'Logged in using ChatGPT' || {{ echo 'Not logged in'; exit 1; }} ;;
+'login --device-auth') echo '   https://auth.openai.com/codex/device'; echo '   ABCD-12345'; while [ ! -f '{home}/typed' ]; do sleep 0.01; done; echo yes > '{home}/codex' ;;
+*) echo 'codex-cli 1.0.0' ;;
+esac"#
+    )
+}
+
 /// A computer that another Glint hosts on: a real host in this process. What is installed there is
 /// what its `bin` has: a shell and its tools, and what a test adds.
 struct There {
@@ -1107,6 +1120,12 @@ fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
     until(cx, "paired", |cx| {
         cx.update(|cx| ws.read(cx).setup_card().is_some())
     });
+    // Its code is used: it is one of the machines now, not a computer nearby that shows one.
+    let rows = cx.update(|_, cx| page.read(cx).delegate.row_texts());
+    assert!(
+        !rows.iter().any(|row| row.contains("shows a code")),
+        "{rows:?}"
+    );
     let card = card(&ws, cx);
     assert_eq!(shown(&card, cx).name, "Home PC");
     let machines = user_setting("glint.machines", cx).expect("the machine");
@@ -1289,6 +1308,116 @@ fn one_pass_finds_everything(cx: &mut TestAppContext) {
     assert_eq!(said(&card, cx).0, rows);
 }
 
+/// Somebody whose tasks run with Codex is not asked for Claude Code, here or there: Codex and its
+/// account are what is left. Once a role runs with Claude Code both are needed, and each account has
+/// a Sign In of its own.
+#[gpui_kit::test]
+fn codex_alone_needs_no_claude(cx: &mut TestAppContext) {
+    let root = project("codex-alone");
+    let there = There::new("Home PC");
+    there.has("git");
+    let machines = [there.pairs()];
+    let (ws, mut cx) = page_window(cx, &root, Path::new(""), &machines, "");
+    let cx = &mut cx;
+    let set = |key: &str, value: Value, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| glint_base::config::write_user_setting(key, value, cx))
+            .expect("the setting");
+    };
+    let here = root.with_extension("codex-here");
+    std::fs::create_dir_all(&here).expect("a folder");
+    std::fs::write(here.join("codex"), "yes").expect("signed in here");
+    let codex_here = root.with_extension("codex-program");
+    program(&codex_here, &codex(&here));
+    let codex_here = codex_here.display().to_string();
+    set("glint.agent.claudePath", json!("/nonexistent/claude"), cx);
+    set("glint.agent.codexPath", json!(codex_here), cx);
+    set("glint.agent.defaultAgent", json!("codex"), cx);
+
+    let page = open_page(&ws, cx);
+    let headers = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let machines = page.read(cx).delegate.machines();
+            let locale = glint_l10n::Locale::En;
+            [
+                machines[0].report.header_here(locale),
+                machines[1].report.header_in(locale),
+            ]
+        })
+    };
+    until(cx, "this computer is ready with Codex", |cx| {
+        headers(cx) == ["Ready for tasks", "2 things left"]
+    });
+    select(&page, "home-pc", cx);
+    keys("enter", cx);
+    let card = card(&ws, cx);
+    let rows = [
+        "Git: found [good]",
+        "Codex: not installed [left]",
+        "Codex account: needs Codex first [left]",
+        "The project's origin: can fetch this project [good]",
+        "Claude Code: not installed, optional []",
+    ];
+    assert_eq!(
+        said(&card, cx),
+        (rows.map(str::to_owned).into(), "2 things left".to_owned())
+    );
+    there.installs("codex", &codex(&there.home));
+    std::fs::write(there.home.join("codex"), "yes").expect("signed in there");
+    click("machine-setup-check", cx);
+    let header = |cx: &mut TestAppContext| {
+        let locale = glint_l10n::Locale::En;
+        cx.update(|cx| card.read(cx).header(locale))
+    };
+    until(cx, "ready with Codex", |cx| header(cx) == "Ready for tasks");
+    assert_eq!(
+        said(&card, cx).0[2],
+        "Codex account: Logged in using ChatGPT [good]"
+    );
+
+    // The reviewer's agent counts while there is a reviewer.
+    set("glint.work.reviewAgent", json!("claude"), cx);
+    cx.run_until_parked();
+    assert_eq!(header(cx), "Ready for tasks");
+    set("glint.work.reviewer", json!(true), cx);
+    until(cx, "Claude Code is needed too", |cx| {
+        header(cx) == "2 things left"
+    });
+    there.has_claude();
+    std::fs::remove_file(there.home.join("codex")).expect("signed out there");
+    click("machine-setup-check", cx);
+    let rows = [
+        "Git: found [good]",
+        "Claude Code: found [good]",
+        "Claude account: not signed in there [left]",
+        "Codex: found [good]",
+        "Codex account: not signed in there [left]",
+        "The project's origin: can fetch this project [good]",
+    ];
+    until(cx, "both accounts are left", |cx| {
+        let locale = glint_l10n::Locale::En;
+        let said = cx.update(|cx| card.read(cx).rows(locale));
+        said.iter().filter(|row| row.fix.is_some()).count() == 2
+    });
+    assert_eq!(
+        said(&card, cx),
+        (rows.map(str::to_owned).into(), "2 things left".to_owned())
+    );
+    let signing_in = |cx: &mut TestAppContext| {
+        let setup = cx.update(|cx| card.read(cx).setup().clone());
+        setup.signing_in.map(|(key, _)| key)
+    };
+    for (button, agent) in [
+        ("machine-setup-sign-in-codex", "codex"),
+        ("machine-setup-sign-in-claude", "claude"),
+    ] {
+        click(button, cx);
+        until(cx, "a sign-in", |cx| signing_in(cx).is_some());
+        assert_eq!(signing_in(cx).as_deref(), Some(agent));
+        click("machine-setup-stop-sign-in", cx);
+        until(cx, "it stopped", |cx| signing_in(cx).is_none());
+    }
+}
+
 /// Install runs the vendor's command there and shows its output; the program's row turns good, and
 /// what needs it is asked. An installer that fails keeps its last lines and says its exit code.
 #[gpui_kit::test]
@@ -1369,17 +1498,7 @@ fn signs_in_there_from_here(cx: &mut TestAppContext) {
     let there = There::new("Home PC");
     there.has("git");
     there.has_claude();
-    let home = there.home.display();
-    there.installs(
-        "codex",
-        &format!(
-            r#"case "$*" in
-'login status') [ -f '{home}/codex' ] && echo 'Logged in using ChatGPT' || {{ echo 'Not logged in'; exit 1; }} ;;
-'login --device-auth') echo '   https://auth.openai.com/codex/device'; echo '   ABCD-12345'; while [ ! -f '{home}/typed' ]; do sleep 0.01; done; echo yes > '{home}/codex' ;;
-*) echo 'codex-cli 1.0.0' ;;
-esac"#
-        ),
-    );
+    there.installs("codex", &codex(&there.home));
     let machines = [there.pairs()];
     let (ws, mut cx) = page_window(cx, &root, Path::new(""), &machines, "");
     let cx = &mut cx;
@@ -1391,7 +1510,7 @@ esac"#
         let setup = cx.update(|cx| card.read(cx).setup().clone());
         setup.signing_in.map(|(_, step)| step)
     };
-    click("machine-setup-sign-in", cx);
+    click("machine-setup-sign-in-claude", cx);
     until(cx, "Claude's page", |cx| {
         matches!(step(cx), Some(SignInStep::Page { code: None, .. }))
     });
@@ -1762,14 +1881,14 @@ fn nothing_secret_is_sent(cx: &mut TestAppContext) {
             .installing
             .is_some_and(|install| install.failed.is_some())
     });
-    click("machine-setup-sign-in", cx);
+    click("machine-setup-sign-in-claude", cx);
     signs_in(&card, cx);
     keys("escape", cx);
 
     select(&page, "pc", cx);
     keys("enter", cx);
     let card = self::card(&ws, cx);
-    click("machine-setup-sign-in", cx);
+    click("machine-setup-sign-in-claude", cx);
     signs_in(&card, cx);
 
     let asked = std::fs::read_to_string(paired.home.join("asked")).expect("programs ran there");

@@ -8,6 +8,7 @@
 
 extern crate gpui_kit as gpui;
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -311,11 +312,16 @@ fn pc_folder(root: &Path) -> PathBuf {
 /// is the world's); returns the host and its `glint.machines` entry with Claude Code's
 /// program `claude`.
 fn paired_host(root: &Path, claude: &str, max: u32) -> (glint_link::Host, String) {
-    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-    link_helper();
-    let dir = root.with_extension("host");
-    let folder = pc_folder(root);
-    std::fs::create_dir_all(&folder).expect("the host's folder");
+    let config = host_config(&root.with_extension("host"), &pc_folder(root));
+    let host = glint_link::Host::start(config).expect("the host starts");
+    let address = (Ipv4Addr::LOCALHOST, host.port()).into();
+    let entry = pair(&world().join("data"), &host, address, claude, max);
+    (host, entry.to_string())
+}
+
+/// A host "Home PC" on loopback, which keeps its own files in `dir` and the projects in `folder`.
+pub(super) fn host_config(dir: &Path, folder: &Path) -> glint_link::HostConfig {
+    std::fs::create_dir_all(folder).expect("the host's folder");
     let mut config =
         glint_link::HostConfig::new(dir.join("state"), "Home PC", folder.display().to_string());
     config.bind = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -325,24 +331,32 @@ fn paired_host(root: &Path, claude: &str, max: u32) -> (glint_link::Host, String
     config.glint = env!("CARGO_BIN_EXE_Glint").into();
     // How busy the machine that runs the tests is must not decide where a task goes.
     config.sensor = std::sync::Arc::new(|| (glint_platform::load::Load::default(), None));
-    let host = glint_link::Host::start(config).expect("the host starts");
+    config
+}
+
+/// Pairs this Glint, whose data folder is `data`, with `host`, which it reaches at `address`.
+/// Returns the machine's entry in `glint.machines`, with Claude Code's program `claude`.
+pub(super) fn pair(
+    data: &Path,
+    host: &glint_link::Host,
+    address: SocketAddr,
+    claude: &str,
+    max: u32,
+) -> serde_json::Value {
+    link_helper();
     let (code, _) = host.new_code().expect("a code");
     let found = glint_link::find::Found {
         name: "Home PC".into(),
-        addresses: vec![SocketAddr::new(
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            host.port(),
-        )],
+        addresses: vec![address],
         key: Some(host.key()),
         via: glint_link::find::Via::Local,
     };
-    let connected = glint_base::link::connect_by_code(&world().join("data"), &code, &[found], &[])
-        .expect("pairs");
+    let connected = glint_base::link::connect_by_code(data, &code, &[found], &[]).expect("pairs");
     let mut entry = glint_base::link::entry(&connected.settings);
     entry["id"] = "pc".into();
     entry["maxAgents"] = max.into();
     entry["claudePath"] = claude.into();
-    (host, entry.to_string())
+    entry
 }
 
 /// Closes the project's window and opens it again, as Glint started anew.
@@ -358,6 +372,65 @@ fn reopen(
         .expect("the window closes");
     cx.run_until_parked();
     window(cx, root).1
+}
+
+/// Chats and tasks share the places of a machine (`maxAgents`). Auto passes over a PC that a chat
+/// has filled, and takes it once the chat is closed; then the menu of a new chat says it is full.
+#[gpui_kit::test]
+fn chats_there_take_places(cx: &mut TestAppContext) {
+    let root = project("places");
+    let fakes = Fakes::new(&root);
+    let (host, entry) = paired_host(&root, &fakes.program(), 1);
+    let by_hand = "stage: in-progress\nautostart: false";
+    task(&root, "001-auto", by_hand, "Auto");
+    fakes.chat("001-auto", 1, true, None);
+    fakes.chat("ask-there", 1, false, None);
+    setup(
+        cx,
+        &settings(&fakes, Path::new(""), &[entry], r#"["pc"]"#, ""),
+    );
+    let (handle, ws) = window(cx, &root);
+    let blank = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            ws.update(cx, |ws, cx| ws.new_chat_in_front(window, cx))
+        })
+        .expect("the window")
+    };
+    let chat = blank(cx);
+    chat.update(cx, |chat, cx| {
+        chat.pick_machine("pc", cx);
+        chat.send("Ask there", cx);
+    });
+    until(cx, "the chat's turn", |cx| {
+        host.running().len() == 1 && !cx.update(|cx| chat.read(cx).is_working())
+    });
+
+    emit(cx, &ws, WorkEvent::StartTask(1));
+    let counts = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).machines_status(cx));
+    until(cx, "its place counted", |cx| {
+        counts(cx).is_some_and(|counts| counts.ends_with("Home PC 1/1"))
+    });
+    settle(cx);
+    let waits = note(cx, &ws, 1);
+    assert!(matches!(waits, Some(RunNote::Queued(_))), "{waits:?}");
+    assert_eq!(on_machine(cx, &ws, 1), None);
+    assert_eq!(host.running().len(), 1);
+
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| ws.close_chat_here(&chat, true, window, cx))
+    })
+    .expect("the window");
+    drop(chat);
+    until(cx, "the task there", |cx| {
+        on_machine(cx, &ws, 1).as_deref() == Some("pc")
+    });
+    let next = blank(cx);
+    until(cx, "a full PC in the menu", |cx| {
+        let rows = cx.update(|cx| next.read(cx).machine_rows(cx));
+        rows[0].dimmed.as_deref() == Some("Runs 1 of 1 agent")
+    });
+    fakes.go("001-auto", 1);
+    host.stop();
 }
 
 /// The texts the agent wrote in the task's runner chat.

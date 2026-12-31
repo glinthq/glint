@@ -74,6 +74,7 @@ impl Chat {
             folder: dir.path().to_path_buf(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let chat = Self::with_agent(cx, dir, NO_AGENT);
         let view = chat.view.clone();

@@ -141,6 +141,16 @@ impl Chat {
         })
     }
 
+    /// The chat `session`, whose stand-in keeps its lines in `dir`.
+    pub(crate) fn of(session: Session, dir: Folder) -> Self {
+        Self { session, dir }
+    }
+
+    /// The chat and the folder of its stand-in, each by itself.
+    pub(crate) fn apart(self) -> (Session, Folder) {
+        (self.session, self.dir)
+    }
+
     fn start(
         agent: Agent,
         name: &str,

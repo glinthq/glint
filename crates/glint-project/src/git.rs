@@ -30,6 +30,7 @@ pub mod merge;
 pub mod publish;
 mod refs;
 pub mod remote_machine;
+pub mod remote_work;
 mod status;
 pub mod worktree;
 

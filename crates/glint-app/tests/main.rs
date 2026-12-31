@@ -40,6 +40,7 @@ mod language_server;
 mod link_page;
 mod links;
 mod linters;
+mod machine_chats;
 mod machines;
 mod main_chat;
 mod markdown_preview;

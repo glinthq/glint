@@ -165,8 +165,29 @@ pub fn display_path(path: &str, root: Option<&Path>) -> String {
         path,
         root.as_deref(),
         home.as_deref().and_then(Path::to_str),
-        Platform::native(),
+        writes(root.as_deref().unwrap_or(path)),
     )
+}
+
+/// The system that writes `path`: a chat on a paired machine names the files there, and that
+/// machine may be Windows while this one is a Mac. A path that says nothing is this system's.
+fn writes(path: &str) -> Platform {
+    if paths::starts_with_drive(path) || path.starts_with(r"\\") {
+        Platform::Windows
+    } else if path.starts_with('/') && Platform::native().is_windows() {
+        Platform::Linux
+    } else {
+        Platform::native()
+    }
+}
+
+/// The name of the file at `path`, which this machine or a paired one wrote.
+pub fn file_name(path: &str) -> &str {
+    let name = match writes(path).is_windows() {
+        true => path.rsplit(['/', '\\']).next(),
+        false => path.rsplit('/').next(),
+    };
+    name.filter(|name| !name.is_empty()).unwrap_or(path)
 }
 
 /// [`display_path`] by `platform`'s rules, with the home folder given.
@@ -918,12 +939,6 @@ pub fn next_step(call: &ToolCall) -> Option<NextStep> {
 /// then the commands, then the rest — "Edited caret.rs, ran 3 commands, read 2
 /// files". Thoughts are named only when there was nothing else.
 pub fn summarize(steps: &[Entry]) -> String {
-    fn file_name(path: &str) -> String {
-        Path::new(path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.to_string())
-    }
     /// "edited caret.rs" for one file, "edited 3 files" for more.
     fn files(verb: &str, paths: &[&str]) -> Option<String> {
         let mut distinct: Vec<&str> = Vec::new();
@@ -1389,6 +1404,20 @@ mod tests {
         );
         assert_eq!(shown(r"D:\other\a.rs", r"C:\proj"), r"D:\other\a.rs");
         assert_eq!(shown(r"\\?\D:\other\a.rs", r"C:\proj"), r"D:\other\a.rs");
+    }
+
+    /// A chat on a paired machine names the files there: a PC's on a Mac, a Mac's on a PC.
+    #[test]
+    fn paths_of_a_paired_machine_are_shown_by_its_own_rules() {
+        let there = |path: &str, root: &str| display_path(path, Some(Path::new(root)));
+        assert_eq!(
+            there(r"D:\work\glint\src\a.rs", r"D:\work\glint"),
+            r"src\a.rs"
+        );
+        assert_eq!(there("/work/glint/src/a.rs", "/work/glint"), "src/a.rs");
+        assert_eq!(file_name(r"D:\work\glint\src\a.rs"), "a.rs");
+        assert_eq!(file_name("/work/glint/src/a.rs"), "a.rs");
+        assert_eq!(file_name("a.rs"), "a.rs");
     }
 
     fn workflow_call(input: Value, run: Option<crate::workflow::WorkflowRun>) -> ToolCall {

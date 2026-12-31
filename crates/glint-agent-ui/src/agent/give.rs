@@ -23,9 +23,13 @@ pub fn comments(
 ) -> bool {
     let (ended, folder) = {
         let chat = chat.read(cx);
+        // The comments on a chat's work on another machine are kept by its name, no folder here.
+        let there = chat
+            .branch_key()
+            .filter(|key| store.read(cx).folder() == key.as_path());
         (
             chat.worktree_ended().is_some(),
-            chat.session().cwd().to_path_buf(),
+            there.unwrap_or_else(|| chat.session().cwd().to_path_buf()),
         )
     };
     if ended || store.read(cx).is_empty() {

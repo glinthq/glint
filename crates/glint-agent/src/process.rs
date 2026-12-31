@@ -17,15 +17,18 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use glint_platform::Platform;
 use glint_platform::process::{
     Spawn as _, find_executable, is_executable, kill_tree, resolve_executable,
 };
+use glint_platform::remote::{LINK_RESUME_AT, LinkNote};
 
 use crate::agent::Agent;
 use crate::paths;
@@ -225,7 +228,16 @@ impl SpawnOptions {
         ]
         .map(String::from)
         .to_vec();
-        args.push(crate::worktree::instructions(self.worktree.as_ref()));
+        let instructions = crate::worktree::instructions(self.worktree.as_ref());
+        args.push(match self.remote {
+            // The program there may be npm's `claude.cmd`, which takes no line break in an
+            // argument.
+            Some(_) => instructions
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            None => instructions,
+        });
         if let Some(model) = self
             .model
             .as_deref()
@@ -351,6 +363,9 @@ pub enum ProcessEvent<M = Incoming> {
         code: Option<i32>,
         stderr: String,
     },
+    /// The link's helper said how the session on another machine stands, between the lines of the
+    /// agent there ([`crate::remote::Remote::chat`]).
+    Link(LinkNote),
 }
 
 /// The writer reports completion only after both the line and its flush.
@@ -402,6 +417,8 @@ impl WriteReceipt {
 
 enum Command_ {
     Line(String),
+    /// The rest of lines another machine got a part of.
+    Bytes(Vec<u8>),
     /// A line made as it is written, on the process's thread: it reads files.
     Made(Box<dyn FnOnce() -> String + Send>),
     /// A question stays pending until the writer has flushed this line.
@@ -413,18 +430,24 @@ enum Command_ {
 
 struct Queue<M> {
     events: Mutex<VecDeque<ProcessEvent<M>>>,
+    /// The child ended, or never started.
+    over: AtomicBool,
 }
 
 impl<M> Default for Queue<M> {
     fn default() -> Self {
         Self {
             events: Mutex::new(VecDeque::new()),
+            over: AtomicBool::new(false),
         }
     }
 }
 
 impl<M> Queue<M> {
     fn push(&self, event: ProcessEvent<M>, signal: &Signal) {
+        if matches!(event, ProcessEvent::Exited { .. } | ProcessEvent::Failed(_)) {
+            self.over.store(true, Ordering::Release);
+        }
         self.events
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -437,6 +460,8 @@ impl<M> Queue<M> {
 pub struct Process<M = Incoming> {
     commands: Sender<Command_>,
     queue: Arc<Queue<M>>,
+    /// Dropping it only ends the child's input: the child knows what to do then.
+    winds_up: bool,
 }
 
 /// Variables that mark a shell as running inside another Claude Code session;
@@ -491,22 +516,35 @@ impl Process {
         Some(Self::launch(launch, protocol::parse, signal))
     }
 
+    /// Takes up the Claude Code that runs in the session of `options.remote`, from the place `at` in
+    /// what it writes: that is where the chat is. None is started when the session is gone.
+    pub(crate) fn take_up_at(options: SpawnOptions, at: u64, signal: Arc<Signal>) -> Option<Self> {
+        let remote = options.remote.as_ref()?;
+        let env = remote_env(remote, options.profile.as_ref(), &[]);
+        let mut launch = remote.launch(Agent::Claude, options.args(), env);
+        launch.env.push((LINK_RESUME_AT.into(), at.to_string()));
+        Some(Self::launch(launch, protocol::parse, signal))
+    }
+
     /// Starts Claude Code in the background; events arrive through `signal`.
     pub fn start(options: SpawnOptions, signal: Arc<Signal>) -> Self {
-        Self::start_with_env(options, signal, &[])
+        Self::start_with_env(options, signal, &[], None)
     }
 
     pub(crate) fn start_with_env(
         options: SpawnOptions,
         signal: Arc<Signal>,
         env: &[(String, String)],
+        after: Option<JoinHandle<()>>,
     ) -> Self {
         if let Some(remote) = &options.remote {
             // There: the same arguments, the checkpoints and the profile's folder of that
             // machine; nothing of this machine's folder is read for it.
             let env = remote_env(remote, options.profile.as_ref(), env);
             return Self::launch(
-                remote.launch(Agent::Claude, options.args(), env),
+                remote
+                    .launch(Agent::Claude, options.args(), env)
+                    .after(after),
                 protocol::parse,
                 signal,
             );
@@ -650,6 +688,10 @@ impl<M: Send + 'static> Process<M> {
                             if line.trim().is_empty() {
                                 continue;
                             }
+                            if let Some(note) = LinkNote::parse(&line) {
+                                queue.push(ProcessEvent::Link(note), &signal);
+                                continue;
+                            }
                             match parse(&line) {
                                 Ok(message) => queue.push(ProcessEvent::Message(message), &signal),
                                 // Not ours: a shell banner, a stray print.
@@ -671,23 +713,10 @@ impl<M: Send + 'static> Process<M> {
                 });
                 // Write what is sent until the child or its owner goes away.
                 loop {
-                    let command = match received.recv() {
-                        Ok(Command_::Made(make)) => Ok(Command_::Line(make())),
-                        command => command,
-                    };
-                    match command {
-                        // Made into a line above.
-                        Ok(Command_::Made(_)) => {}
-                        Ok(Command_::Line(line)) => {
-                            let written = stdin.as_mut().is_some_and(|stdin| {
-                                writeln!(stdin, "{line}")
-                                    .and_then(|()| stdin.flush())
-                                    .is_ok()
-                            });
-                            if !written {
-                                log::debug!("agent: the CLI no longer reads its input");
-                            }
-                        }
+                    let bytes = match received.recv() {
+                        Ok(Command_::Line(line)) => with_end(line),
+                        Ok(Command_::Made(make)) => with_end(make()),
+                        Ok(Command_::Bytes(bytes)) => bytes,
                         Ok(Command_::Eof) => break,
                         Ok(Command_::Reported(line, report)) => {
                             report.write(stdin.as_mut(), line);
@@ -699,6 +728,12 @@ impl<M: Send + 'static> Process<M> {
                             kill_tree(&mut child);
                             break;
                         }
+                    };
+                    let written = stdin.as_mut().is_some_and(|stdin| {
+                        stdin.write_all(&bytes).and_then(|()| stdin.flush()).is_ok()
+                    });
+                    if !written {
+                        log::debug!("agent: the CLI no longer reads its input");
                     }
                 }
                 drop(received);
@@ -718,12 +753,40 @@ impl<M: Send + 'static> Process<M> {
             let why = format!("The agent did not start: {error}");
             queue.push(ProcessEvent::Failed(why), &told);
         }
-        Self { commands, queue }
+        Self {
+            commands,
+            queue,
+            winds_up: false,
+        }
+    }
+
+    /// A child that ends by itself, and in order, once its input does.
+    pub(crate) fn winding_up(self) -> Self {
+        let mut process = self;
+        process.winds_up = true;
+        process
+    }
+
+    /// Lets go of the child, as a drop does. Returns what waits for its end, for so long at most.
+    pub(crate) fn ended(self) -> impl FnOnce(Duration) + Send + 'static {
+        let queue = self.queue.clone();
+        drop(self);
+        move |limit| {
+            let deadline = Instant::now() + limit;
+            while !queue.over.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
     }
 
     /// Sends one line (a message in the CLI's protocol).
     pub fn send(&self, line: String) {
         self.try_send(line, None);
+    }
+
+    /// Sends the end of what another machine got a part of, line ends and all.
+    pub(crate) fn send_bytes(&self, bytes: Vec<u8>) {
+        self.commands.send(Command_::Bytes(bytes)).ok();
     }
 
     /// Sends the line `make` gives, made on the process's own thread, after the lines sent
@@ -770,8 +833,18 @@ impl<M: Send + 'static> Process<M> {
 
 impl<M> Drop for Process<M> {
     fn drop(&mut self) {
-        self.commands.send(Command_::Kill).ok();
+        let last = match self.winds_up {
+            true => Command_::Eof,
+            false => Command_::Kill,
+        };
+        self.commands.send(last).ok();
     }
+}
+
+/// `line` as it goes to a program's stdin.
+fn with_end(mut line: String) -> Vec<u8> {
+    line.push('\n');
+    line.into_bytes()
 }
 
 fn wait(child: &mut Child) -> Option<i32> {

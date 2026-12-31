@@ -52,7 +52,11 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
 
 /// A Claude Code stand-in's turn that edits `rel` in the worktree at `worktree`: the
 /// step the trace shows, and the file changed on disk.
-fn worktree_edit(worktree: &Path, rel: &str, text: &str) -> Vec<glint_agent::fake::Step> {
+pub(super) fn worktree_edit(
+    worktree: &Path,
+    rel: &str,
+    text: &str,
+) -> Vec<glint_agent::fake::Step> {
     use glint_agent::fake::Step as Say;
     let file = worktree.join(rel).display().to_string();
     vec![

@@ -117,6 +117,9 @@ enum PageShot {
     Code,
     /// What is left on the PC: one thing.
     Setup,
+    /// The same where tasks run with Codex: Claude Code is on neither computer, and only Codex's
+    /// sign-in is left.
+    SetupCodex,
     /// An installer that runs there.
     Install,
     /// An installer that did not work.
@@ -135,7 +138,7 @@ enum PageShot {
 fn page_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
     use glint_l10n::Locale::{En, Ru};
     use glint_platform::Platform::{Linux, Mac, Windows};
-    let all: [(PageShot, &[(&'static str, _, _)]); 9] = [
+    let all: [(PageShot, &[(&'static str, _, _)]); 10] = [
         (
             PageShot::Machines,
             &[
@@ -161,6 +164,13 @@ fn page_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
                 ("win-machines-setup", Windows, En),
                 ("linux-machines-setup", Linux, En),
                 ("ru-machines-setup", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::SetupCodex,
+            &[
+                ("machines-setup-codex", Mac, En),
+                ("ru-machines-setup-codex", Mac, Ru),
             ],
         ),
         (
@@ -236,6 +246,13 @@ fn page_steps(shot: PageShot, open_files: &Arc<StepFn>) -> Vec<Step> {
                 }
                 _ => MACHINE_SETTINGS,
             };
+            let codex =
+                MACHINE_SETTINGS.replacen('{', r#"{ "glint.agent.defaultAgent": "codex","#, 1);
+            let settings = if shot == PageShot::SetupCodex {
+                &codex
+            } else {
+                settings
+            };
             glint_base::config::set_user_settings_text(settings, cx);
         }),
         step(move |ws, window, cx| match shot {
@@ -291,7 +308,11 @@ fn page_steps(shot: PageShot, open_files: &Arc<StepFn>) -> Vec<Step> {
     ];
     if matches!(
         shot,
-        PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn
+        PageShot::Setup
+            | PageShot::SetupCodex
+            | PageShot::Install
+            | PageShot::InstallFailed
+            | PageShot::SignIn
     ) {
         steps.push(click_on("machines-check"));
         steps.push(step(|_, _, _| {}));
@@ -331,7 +352,25 @@ fn reports(shot: PageShot, platform: glint_platform::Platform) -> HashMap<String
         ],
         origin: Origin::NoProject,
         platform: Some(platform),
+        ..Report::default()
     };
+    if shot == PageShot::SetupCodex {
+        // Neither computer has Claude Code.
+        let without = |codex_account| Report {
+            claude: Found::No,
+            accounts: vec![claude(Account::Unknown), codex(codex_account)],
+            ..here.clone()
+        };
+        let there = Report {
+            platform: Some(glint_platform::Platform::Windows),
+            origin: Origin::Reads {
+                host: Some("github.com".into()),
+            },
+            ..without(Account::SignedOut)
+        };
+        let here = without(signed_in("Logged in using ChatGPT"));
+        return HashMap::from([("local".into(), here), ("pc".into(), there)]);
+    }
     let account = match shot {
         PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn => {
             Account::SignedOut
@@ -507,6 +546,7 @@ fn work_on_pc_steps() -> Vec<Step> {
             codex: String::new(),
             session: None,
             max: 0,
+            chat: false,
         };
         for item in ws.items_of::<glint_tabs::items::tools::AgentItem>(cx) {
             let view = item.read(cx).tool().clone();

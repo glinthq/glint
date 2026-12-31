@@ -3,12 +3,14 @@
 //! stream that a goal is set, not reached yet or cleared ([`GoalLine`]), and how one ended only in
 //! its record ([`GoalEvent`]).
 
+use std::borrow::Cow;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// How a goal stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GoalState {
     /// The agent works on it, turn after turn.
     Active,
@@ -25,7 +27,7 @@ pub enum GoalState {
 }
 
 /// A chat's goal.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Goal {
     /// The person's words.
     pub text: String,
@@ -265,7 +267,7 @@ fn turns_text(turns: u32) -> String {
 
 /// What the chat says of its goal, or of a command of Codex's: kept beside the notice, so that the interface
 /// words it in the person's language.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CommandNote {
     /// The goal was set.
     GoalSet(String),
@@ -301,7 +303,7 @@ pub enum CommandNote {
     /// Paused by Glint: this Codex does not take the chat's new mode while a goal is set.
     GoalPausedOldCodex,
     /// A command did not run: this Codex would have run it with the last message's rights.
-    NotRunOldCodex(&'static str),
+    NotRunOldCodex(Cow<'static, str>),
     /// `/compact` before the first message.
     NothingToCompact,
     /// `/compact` with words after it.

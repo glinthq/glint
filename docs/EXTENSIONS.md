@@ -441,6 +441,8 @@ fn draw(view: String, file: ViewFile) -> Result<Picture, String> {
 - It gives an SVG, of at most 32 MB. Glint draws it: its texts in the view's `fonts` first, then in
   the system's, so do not write fonts into it. A picture in it must be written into it (`data:`):
   Glint opens no file and no address an SVG names.
+- The picture lies on the window: what it leaves free shows the window's background, and a copied
+  picture has that background too. So draw one only where the file asks for a color of its own.
 - An `Err` is a sentence for the person. When there is a picture of an earlier text it stays, with
   the sentence above it.
 - One drawing runs at a time, and of the changes that come meanwhile only the last is drawn. A

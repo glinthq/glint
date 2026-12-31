@@ -25,6 +25,7 @@ mod find_in_chat;
 mod findings;
 mod goal;
 mod long_messages;
+mod machine_chats;
 mod no_folder_chat;
 mod perf;
 mod profiles;

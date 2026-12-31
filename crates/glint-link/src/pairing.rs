@@ -201,8 +201,8 @@ pub fn pair(address: SocketAddr, code: &str, me: &PairInfo) -> Result<PairInfo, 
 
 /// Whether the host at `address` shows a code now, so that a code typed here would be asked of it.
 /// It begins a pairing and hangs up at the host's first answer: no code is guessed, so none of the
-/// host's tries is used up. Blocking.
-pub fn shows_code(address: SocketAddr, version: &str) -> bool {
+/// host's tries is used up. `None` when nothing there answers as a host does. Blocking.
+pub fn shows_code(address: SocketAddr, version: &str) -> Option<bool> {
     fn ask(address: SocketAddr, version: &str) -> io::Result<Frame> {
         let mut stream = TcpStream::connect_timeout(&address, STEP)?;
         stream.set_read_timeout(Some(STEP))?;
@@ -219,7 +219,11 @@ pub fn shows_code(address: SocketAddr, version: &str) -> bool {
         wire::read_frame_up_to(&mut stream, wire::MAX_PAIRING_FRAME)
     }
     // A host with a code answers with its half of the exchange, one without says so.
-    matches!(ask(address, version), Ok(Frame::Body(_)))
+    match ask(address, version) {
+        Ok(Frame::Body(_)) => Some(true),
+        Ok(_) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// [`pair`] over a stream already open.

@@ -35,6 +35,11 @@ use crate::demo::{
 use crate::scene::Scene;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // The link's helper to the PC of the scenes in `machine_chats.rs`, which this program runs as
+    // Glint runs itself.
+    if let Some(code) = glint_link::cli::main_if_asked(std::env::args_os()) {
+        std::process::exit(code);
+    }
     glint_app::timing::mark_start();
     let out_dir = PathBuf::from(
         std::env::args()

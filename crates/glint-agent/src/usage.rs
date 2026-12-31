@@ -14,12 +14,13 @@ use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use glint_platform::num::saturate;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::Agent;
 
 /// Which of a plan's windows.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum WindowKind {
     /// The 5-hour window (Claude's `five_hour`, Codex's 300-minute one).
     FiveHour,
@@ -73,7 +74,7 @@ impl WindowKind {
 }
 
 /// What the service said of a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LimitStatus {
     /// Within the limit.
     Allowed,
@@ -84,7 +85,7 @@ pub enum LimitStatus {
 }
 
 /// Where a window's numbers came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Source {
     /// The agent said so during a chat's turn.
     Chat,
@@ -108,7 +109,7 @@ pub enum Tone {
 pub const AMBER_FROM: f32 = 0.8;
 
 /// One window as last seen.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Window {
     pub kind: WindowKind,
     pub status: LimitStatus,
@@ -178,7 +179,7 @@ impl Window {
 }
 
 /// One agent's windows.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
     windows: Vec<Window>,
 }
@@ -455,6 +456,8 @@ pub struct LocalTime {
     pub minute: u32,
     /// 0 for Monday … 6 for Sunday.
     pub weekday: u32,
+    /// Its date, counted in days: two times of one day have the same.
+    pub day: i32,
 }
 
 impl LocalTime {
@@ -466,7 +469,15 @@ impl LocalTime {
             hour: local.hour(),
             minute: local.minute(),
             weekday: local.weekday().num_days_from_monday(),
+            day: local.num_days_from_ce(),
         }
+    }
+
+    /// "2026-12-24".
+    pub fn date(&self) -> String {
+        chrono::NaiveDate::from_num_days_from_ce_opt(self.day)
+            .map(|date| date.to_string())
+            .unwrap_or_default()
     }
 
     /// "18:40".
@@ -696,7 +707,7 @@ fn keychain_token(service: &str) -> Option<String> {
 
 /// How full a chat's context is: what the last turn's request held, and the model's
 /// window when the agent said it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextFill {
     pub tokens: u64,
     /// `None` until the agent names it: no share is drawn then.
