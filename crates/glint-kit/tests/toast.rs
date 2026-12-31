@@ -5,11 +5,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use glint_kit::toast::{ToastClosed, ToastOptions, Toaster, toast_action};
+use glint_kit::toast::{ToastClosed, ToastOptions, ToastType, Toaster, toast_action};
 use glint_theme::Theme;
 use gpui_kit::{
-    AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, ParentElement as _, Pixels,
-    Styled as _, TestAppContext, VisualTestContext, div, point, px, size,
+    App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, ParentElement as _, Pixels,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 
 use crate::shadcn::{nova, place_of};
@@ -154,6 +154,44 @@ fn the_stack_is_shadcns(cx: &mut TestAppContext) {
     is_as_measured(&mut stack, "toast/stack-open");
     stack.leave();
     is_as_measured(&mut stack, "toast/stack");
+}
+
+#[gpui_kit::test]
+fn what_stands_beside_the_words_is_level_with_their_first_line(cx: &mut TestAppContext) {
+    const LINE: f32 = 17.5;
+    let mut stack = Stack::new(cx, false);
+    let long = "A title that takes several lines, because it says all there is to say by itself";
+    let undo = |_: &mut Window, _: &mut App| toast_action("undo").child("Undo");
+    // How many buttons it has, and whether it is one line.
+    for (options, buttons, one_line) in [
+        (ToastOptions::new("Saved"), 0, true),
+        (ToastOptions::new("Saved").action(undo), 1, true),
+        (said(), 1, false),
+        (ToastOptions::new(long), 0, false),
+        (ToastOptions::new(long).action(undo).action(undo), 2, false),
+    ] {
+        stack.say(1, options.kind(ToastType::Info));
+        let card = stack.card(1);
+        let mut part = |name: &'static str| {
+            let part = stack.window.debug_bounds(name);
+            part.unwrap_or_else(|| panic!("{name} is drawn"))
+        };
+        let first_line = part("toast-title").top() + px(LINE / 2.);
+        let mut beside = vec!["toast-icon", "toast-close"];
+        if buttons == 1 {
+            beside.push("toast-buttons");
+        }
+        for name in beside {
+            let off = part(name).center().y - first_line;
+            assert!(off.abs() <= px(0.51), "{name} is {off} off the first line");
+        }
+        // A toast of one line is as high as shadcn's, with the line in its middle.
+        let middle = (first_line - card.center().y).abs() <= px(0.51);
+        assert_eq!(middle, one_line, "{card:?}");
+        if one_line {
+            assert_eq!(card.size.height, px(55.));
+        }
+    }
 }
 
 #[gpui_kit::test]

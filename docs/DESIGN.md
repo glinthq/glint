@@ -155,12 +155,14 @@ DESIGN.md asks (a size table, a platform as a value, Fleet's layout).
   most three, in shadcn's stack: those behind take the height of the one in front, show 10.5 px of
   themselves, each a tenth narrower, and under the pointer the stack opens. A toast comes from under
   the title bar in 500 ms, and goes after 5 seconds, but not under the pointer and not when it has a
-  button; its × is always there. One button stands beside the words, several under them. The record
-  behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
-  `notices::Toasts` keeps the screen the same as the record: code changes the record and never
-  pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open above it,
-  and Esc and the other keys work with the keyboard in a toast. New words (a clone's progress)
-  change inside the toast that stands there.
+  button; its × is always there. One button stands beside the words, several under them. The icon,
+  that one button and the × are level with the first line of the words, as in shadcn's `Alert`, and
+  not in the middle of the height, as in its toast: ours say more than a line or two (the owner,
+  2026-12-31). The record behind the bell (`glint-base/src/notifications.rs`) decides which toasts
+  there are, and `notices::Toasts` keeps the screen the same as the record: code changes the record
+  and never pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open
+  above it, and Esc and the other keys work with the keyboard in a toast. New words (a clone's
+  progress) change inside the toast that stands there.
 - **Small pieces** are in `glint_ui::pieces`, each the kit's: `count_badge` (a count on an icon, for
   which shadcn has no component), `count_tag` (a count in a row: `Badge`), `separator` and
   `vertical_separator` (`Separator`), `avatar` (initials in place of a picture: `Avatar`, gray),

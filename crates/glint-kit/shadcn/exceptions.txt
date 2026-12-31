@@ -98,6 +98,9 @@ popover | `data-closed:animate-out` | a popover is gone at once: what is under i
 hover-card | `data-closed:animate-out` | a card is gone at once: what is under it shows without waiting for a fade
 tooltip | `data-closed:animate-out` | a tooltip is gone at once: what is under it shows without waiting for a fade
 
+# What the owner wants otherwise.
+toast | `<ToastIcon type={toastItem.type} />` | in a `Toaster`'s toast it is level with the first line of the words, as the button and the × are, and not in the middle of the height: ours may say more than a line or two
+
 # What shadcn's own classes miss.
 switch | `group-data-[size=default]/switch:size-4` | the track is in px and the thumb in rem, and only at 16 px to a rem does the one fill the other: the kit's thumb is as high as the track inside its border
 switch | `group-data-[size=sm]/switch:size-3` | the same for the small one: a thumb of 10.5 px in a track that has room for 12

@@ -12,6 +12,9 @@
 //! The newest lies in front. Behind it the edges of two more show, each a tenth narrower, and
 //! under the pointer the stack opens. shadcn's stands at the bottom and grows upwards; this one
 //! hangs from the top and is its mirror image. `sonner` is this stack with another look.
+//!
+//! In shadcn's the icon, the button and the × stand in the middle of a toast's height. Here they are
+//! level with the first line, as in shadcn's `Alert`: Glint's toasts say more than a line or two.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -44,6 +47,12 @@ pub const TOAST_GAP: Pixels = rem(0.75);
 pub const TOAST_PEEK: Pixels = rem(0.75);
 /// How much narrower each is than the one before it (`--scale`).
 const SHRINK: f32 = 0.1;
+/// As high as the × (`size-7`): what stands beside the words is, and has its middle in the middle.
+const BESIDE: Pixels = rem(1.75);
+/// By how much that stands out over the first line of the words (`text-sm`), and as much under it.
+const OVER_LINE: Pixels = rem(-0.25);
+/// A toast of one line, without the border: `p-4` around the ×.
+const LOWEST: Pixels = rem(3.75);
 /// `transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms`.
 const MOVES: Duration = Duration::from_millis(500);
 /// `height_150ms`.
@@ -784,12 +793,17 @@ impl Toaster {
             .collect();
         // The buttons are found by one name wherever they stand.
         let buttons = || div().debug_selector(|| "toast-buttons".into());
-        let beside = (actions.len() == 1).then(|| buttons().flex_none().child(actions.remove(0)));
+        let beside = (actions.len() == 1)
+            .then(|| buttons().flex_none().my(OVER_LINE).child(actions.remove(0)));
         let words = toast_words()
             .id(("toast", id))
             .role(gpui_kit::Role::Label)
             .aria_label(said(options))
-            .child(ToastTitle::new().child(options.title.clone()))
+            .child(
+                ToastTitle::new()
+                    .debug_selector(|| "toast-title".into())
+                    .child(options.title.clone()),
+            )
             .children(
                 options
                     .description
@@ -807,16 +821,33 @@ impl Toaster {
                 )
             })
             .test_support();
-        ToastContent::new()
-            .children(options.kind.map(ToastIcon::new))
-            .child(words)
-            .children(beside)
-            .child(
-                toast_close("close", cx)
-                    .accessibility_label(self.close_label.clone())
-                    .debug_selector(|| "toast-close".into())
-                    .on_click(cx.listener(move |toaster, _, _, cx| toaster.dismiss(id, cx))),
-            )
+        let icon = options.kind.map(|kind| {
+            ToastIcon::new(kind)
+                .debug_selector(|| "toast-icon".into())
+                .flex()
+                .items_center()
+                .h(BESIDE)
+                .my(OVER_LINE)
+        });
+        let close = toast_close("close", cx)
+            .my(OVER_LINE)
+            .accessibility_label(self.close_label.clone())
+            .debug_selector(|| "toast-close".into())
+            .on_click(cx.listener(move |toaster, _, _, cx| toaster.dismiss(id, cx)));
+        // The row is as high as the words. A single line, lower than the ×, stands in the middle of
+        // a toast that is as high as the original's.
+        ToastContent::new().min_h(LOWEST).child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_start()
+                .gap(rem(0.75))
+                .children(icon)
+                .child(words)
+                .children(beside)
+                .child(close),
+        )
     }
 
     /// Follows the pointer over the whole stack, the gaps in it too.
