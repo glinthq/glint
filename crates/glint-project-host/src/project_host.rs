@@ -288,10 +288,16 @@ impl ProjectHost {
             })
             .collect();
         // The Work tool's tasks in worktrees, wherever they are.
-        let followed: Vec<PathBuf> = followed
+        let mut followed: Vec<PathBuf> = followed
             .into_iter()
             .chain(self.task_files.iter().cloned())
             .collect();
+        // The global settings watcher follows only one project. Revoking a
+        // panel's access in another must work even if git ignores .glint.
+        if glint_base::panel::active(cx) {
+            followed.push(glint_settings::paths::project_settings_path(&root));
+            followed.push(root.join(".glint"));
+        }
         project.update(cx, |project, _| project.follow(followed));
     }
 

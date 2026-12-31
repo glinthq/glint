@@ -28,6 +28,7 @@ pub(super) const SKIPPED: &str = "The user skipped this question.";
 
 /// A request with questions that waits for the person.
 pub(super) struct Asked {
+    ticket: u64,
     /// The questions as the agent wrote them.
     questions: Vec<Value>,
     /// What is picked. `None` when the kit cannot ask them (a question without answers): then the
@@ -47,7 +48,9 @@ impl AgentView {
     ) {
         let mut had_keyboard = false;
         self.asked.retain(|id, asked| {
-            let waits = waiting.iter().any(|request| request.request_id == *id);
+            let waits = waiting
+                .iter()
+                .any(|request| request.request_id == *id && request.ticket() == asked.ticket);
             had_keyboard |= !waits
                 && asked.state.as_ref().is_some_and(|state| {
                     let focus = state.read(cx).focus_handle();
@@ -69,8 +72,12 @@ impl AgentView {
     ) -> AnyElement {
         let locale = glint_ui::locale(cx);
         let id = &pending.request_id;
-        if !self.asked.contains_key(id) {
-            let asked = ask(id, &pending.request.input, cx);
+        if self
+            .asked
+            .get(id)
+            .is_none_or(|a| a.ticket != pending.ticket())
+        {
+            let asked = ask(id, pending.ticket(), &pending.request.input, cx);
             self.asked.insert(id.clone(), asked);
         }
         let Some(asked) = self.asked.get(id) else {
@@ -81,6 +88,7 @@ impl AgentView {
                 div().child(SharedString::from(text(question, "question").to_owned()))
             });
             let id = id.clone();
+            let ticket = pending.ticket();
             return card
                 .children(words)
                 .child(
@@ -90,7 +98,9 @@ impl AgentView {
                             .outline()
                             .label(tr!(locale, "Skip"))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.decide(&id, skipped(), cx);
+                                if this.session.accepts_question(&id, ticket) {
+                                    this.decide(&id, skipped(), cx);
+                                }
                             })),
                     ),
                 )
@@ -182,7 +192,7 @@ impl AgentView {
 }
 
 /// What the agent hears when every question was skipped.
-fn skipped() -> Decision {
+pub(super) fn skipped() -> Decision {
     Decision::Deny {
         message: "The user skipped the question.".into(),
         interrupt: false,
@@ -203,7 +213,7 @@ fn options(question: &Value) -> &[Value] {
 }
 
 /// Makes the questions of the request `id`, whose tool was given `input`.
-fn ask(id: &str, input: &Value, cx: &mut Context<AgentView>) -> Asked {
+fn ask(id: &str, ticket: u64, input: &Value, cx: &mut Context<AgentView>) -> Asked {
     let questions = input
         .get("questions")
         .and_then(Value::as_array)
@@ -226,12 +236,17 @@ fn ask(id: &str, input: &Value, cx: &mut Context<AgentView>) -> Asked {
                         choices.filter_map(|choice| choice.parse().ok()).collect()
                     })
                     .collect();
-                this.answer_questions(&id, &picked, cx);
+                if this.asked.get(&id).is_some_and(|a| a.ticket == ticket)
+                    && this.session.accepts_question(&id, ticket)
+                {
+                    this.answer_questions(&id, &picked, cx);
+                }
             }),
         ]
     });
     let subscriptions = subscriptions.collect();
     Asked {
+        ticket,
         questions,
         state,
         _subscriptions: subscriptions,

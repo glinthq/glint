@@ -160,9 +160,54 @@ impl SettingsStore {
         }
     }
 
+    /// The project's disabled extensions, or `None` when the folder cannot
+    /// authorize any panel. A reply can race a file watcher. Validate the
+    /// current file without rebuilding all the merged settings or inheriting
+    /// another window's project layer.
+    pub fn project_panel_exclusions(&self, root: &Path) -> Option<Vec<String>> {
+        const MODE: &str = "glint.smartMode";
+        const DISABLED: &str = "glint.extensions.disabled";
+        let path = crate::paths::project_settings_path(root);
+        let project = match read_optional(&path).ok()? {
+            Some(text) => parse_layer(&text, &Layer::default(), true, &self.extensions).ok()?,
+            None => Layer::default(),
+        };
+        if project
+            .diagnostics
+            .iter()
+            .any(|d| matches!(d.key.as_deref(), Some(MODE | DISABLED)))
+        {
+            return None;
+        }
+        let smart = project
+            .values
+            .get(MODE)
+            .or_else(|| self.user.values.get(MODE))
+            .or_else(|| defaults_map().get(MODE))?
+            .as_bool()?;
+        if !smart {
+            return None;
+        }
+        match project.values.get(DISABLED) {
+            Some(ids) => serde_json::from_value(ids.clone()).ok(),
+            None => Some(Vec::new()),
+        }
+    }
+
     /// Effective raw JSON value of a global key (known or unknown).
     pub fn value(&self, key: &str) -> Option<&Value> {
         self.merged_values.get(key)
+    }
+
+    /// A declared extension setting outside a project. A shared panel must
+    /// not inherit overrides from whichever project was opened last.
+    pub fn extension_user_value(&self, key: &str) -> Option<&Value> {
+        let schema = self.extensions.schema(key)?;
+        self.user
+            .values
+            .get(key)
+            .filter(|value| self.extensions.validate(key, value).is_ok())
+            .or_else(|| schema.get("default"))
     }
 
     /// Raw value of `key` as written in one layer (not merged).

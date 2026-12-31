@@ -60,6 +60,8 @@ pub(crate) enum Kind {
     Hook,
     /// A command.
     Command,
+    /// A projection of the data the person allowed for one panel.
+    Panel,
     /// Drawing a file's picture.
     Draw,
 }

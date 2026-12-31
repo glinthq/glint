@@ -25,6 +25,8 @@ pub mod compile;
 pub mod index;
 pub mod install;
 pub mod key;
+#[cfg(test)]
+mod panels;
 pub mod permissions;
 pub mod publish;
 pub mod reviews;

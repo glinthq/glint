@@ -368,12 +368,61 @@ pub enum ProcessEvent<M = Incoming> {
     Link(LinkNote),
 }
 
+/// The writer reports completion only after both the line and its flush.
+/// A queued line dropped on EOF must wake the waiter as a failure too.
+pub struct WriteReceipt {
+    signal: Arc<Signal>,
+    written: std::sync::atomic::AtomicBool,
+}
+
+pub(crate) struct Report(Arc<WriteReceipt>);
+impl Report {
+    pub(crate) fn pair() -> (Self, Arc<WriteReceipt>) {
+        let receipt = Arc::new(WriteReceipt {
+            signal: Signal::new(),
+            written: std::sync::atomic::AtomicBool::new(false),
+        });
+        (Self(receipt.clone()), receipt)
+    }
+
+    // Keep a reported line together, including its terminator. A guard
+    // dropped before this point still wakes the caller with a failed write.
+    fn write(self, input: Option<&mut impl Write>, mut line: String) {
+        line.push('\n');
+        let written = input.is_some_and(|input| {
+            input
+                .write_all(line.as_bytes())
+                .and_then(|()| input.flush())
+                .is_ok()
+        });
+        self.0
+            .written
+            .store(written, std::sync::atomic::Ordering::Release);
+    }
+}
+impl Drop for Report {
+    fn drop(&mut self) {
+        self.0.signal.notify();
+    }
+}
+
+impl WriteReceipt {
+    /// Wait once, off the UI thread. This confirms writing to the pipe,
+    /// not an acknowledgement by the agent.
+    pub async fn written(&self) -> bool {
+        self.signal.wait().await;
+        self.written.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 enum Command_ {
     Line(String),
     /// The rest of lines another machine got a part of.
     Bytes(Vec<u8>),
     /// A line made as it is written, on the process's thread: it reads files.
     Made(Box<dyn FnOnce() -> String + Send>),
+    /// A question stays pending until the writer has flushed this line.
+    Reported(String, Report),
     /// stdout reached its end.
     Eof,
     Kill,
@@ -669,6 +718,10 @@ impl<M: Send + 'static> Process<M> {
                         Ok(Command_::Made(make)) => with_end(make()),
                         Ok(Command_::Bytes(bytes)) => bytes,
                         Ok(Command_::Eof) => break,
+                        Ok(Command_::Reported(line, report)) => {
+                            report.write(stdin.as_mut(), line);
+                            continue;
+                        }
                         Ok(Command_::Kill) | Err(_) => {
                             // With what it started: behind npm's `.cmd` on
                             // Windows the CLI itself is a child of the child.
@@ -683,6 +736,7 @@ impl<M: Send + 'static> Process<M> {
                         log::debug!("agent: the CLI no longer reads its input");
                     }
                 }
+                drop(received);
                 drop(stdin);
                 let code = wait(&mut child);
                 if let Some(reader) = reader
@@ -727,7 +781,7 @@ impl<M: Send + 'static> Process<M> {
 
     /// Sends one line (a message in the CLI's protocol).
     pub fn send(&self, line: String) {
-        self.commands.send(Command_::Line(line)).ok();
+        self.try_send(line, None);
     }
 
     /// Sends the end of what another machine got a part of, line ends and all.
@@ -739,6 +793,16 @@ impl<M: Send + 'static> Process<M> {
     /// before it: for one that reads files, which the UI thread must not.
     pub fn send_made(&self, make: impl FnOnce() -> String + Send + 'static) {
         self.commands.send(Command_::Made(Box::new(make))).ok();
+    }
+
+    /// Whether the process thread accepted a line. A delayed decision
+    /// must not consume a request if this thread is already gone.
+    pub(crate) fn try_send(&self, line: String, report: Option<Report>) -> bool {
+        let command = match report {
+            Some(report) => Command_::Reported(line, report),
+            None => Command_::Line(line),
+        };
+        self.commands.send(command).is_ok()
     }
 
     /// Ends the child now (with what it started); its exit comes as an

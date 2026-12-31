@@ -68,9 +68,18 @@ glint_extension_api::register!(Drawing);
 A picture may take 10 s of the extension's own running, and its SVG 32 MB. The SVG's text is
 drawn with the fonts the manifest's view names, by the family name inside the font file.
 
-Two examples are in `../examples`: `word-count` (a command) and `server-hook` (a language
-server whose command depends on a file in the project). How to write the manifest, and what
-each permission allows, is in Glint's `docs/EXTENSIONS.md`.
+To add a native tool panel, enable the `panels` feature. It includes API 0.2 and adds
+the optional `update-panel` export in [panel.wit](wit/panels/panel.wit). Declare each
+panel's command id, title and access in `contributes.panels`. Implement
+`Extension::update_panel(id: String, input: String) -> Result<String, String>`.
+The input is a JSON snapshot with an event. Return the next view as JSON or a short
+error message. Each call has a fresh instance and two seconds of guest time. The host
+draws the view, owns the controls and checks every target.
+
+See the [panel example](../examples/panel) for filters, a status item, local state and
+questions, [word-count](../examples/word-count) for a command and
+[server-hook](../examples/server-hook) for a language server. Glint's
+`docs/EXTENSIONS.md` describes the data format and each permission.
 
 The registry builds an extension's component from its source with its own pinned
 toolchain. Publish the source; an uploaded `.wasm` is never taken.

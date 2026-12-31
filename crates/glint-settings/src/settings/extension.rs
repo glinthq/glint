@@ -164,6 +164,25 @@ mod tests {
         ])
     }
 
+    #[test]
+    fn panel_settings_never_include_the_last_projects_override() {
+        let mut store = SettingsStore::new();
+        store.set_extension_settings(lua());
+        store.set_text(LayerKind::Project, r#"{"lua-tools.width":120}"#);
+        assert_eq!(store.value("lua-tools.width"), Some(&json!(120)));
+        assert_eq!(
+            store.extension_user_value("lua-tools.width"),
+            Some(&json!(80))
+        );
+        store.set_text(LayerKind::User, r#"{"lua-tools.width":90}"#);
+        assert_eq!(
+            store.extension_user_value("lua-tools.width"),
+            Some(&json!(90))
+        );
+        assert_eq!(store.extension_user_value("editor.tabSize"), None);
+        assert_eq!(store.value("lua-tools.width"), Some(&json!(120)));
+    }
+
     /// An extension's keys are in the schema, checked in settings.json with a position, have their
     /// defaults, and go with the extension.
     #[test]

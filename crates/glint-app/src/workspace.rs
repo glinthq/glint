@@ -19,6 +19,7 @@ pub mod dev_tools;
 pub(crate) mod editor_menu;
 mod extension_code;
 pub mod extension_commands;
+pub(crate) mod extension_panels;
 pub mod format;
 pub(crate) mod front;
 mod git_prompt;
@@ -478,7 +479,10 @@ impl Workspace {
             },
         );
         let config_sub = cx.observe_global_in::<config::AppConfig>(window, |this, window, cx| {
-            this.on_config_changed(window, cx)
+            this.on_config_changed(window, cx);
+            if glint_base::panel::active(cx) {
+                this.panel_settings_changed(window, cx);
+            }
         });
         // Esc closes the menus this window draws over everything, wherever the
         // keyboard is (glint_ui::escape).
@@ -567,6 +571,7 @@ impl Workspace {
                 lsp: lsp::LspState::default(),
                 readout: host.read(cx).lsp.readout.clone(),
                 extension_questions: Default::default(),
+                panel_extensions: HashSet::new(),
                 file_views: Default::default(),
                 links: links::LinksState::new(host.read(cx).links.places.clone()),
             },
@@ -638,6 +643,7 @@ impl Workspace {
                 zoom_sub,
                 wrap_sub,
                 usage_sub,
+                extension_panels::watch(window, cx),
                 activation_sub,
                 toasts_sub,
                 lost_sub,
@@ -922,7 +928,7 @@ impl Workspace {
         let sub = cx.subscribe_in(
             &project,
             window,
-            |this, project, update: &project::ProjectUpdate, _, cx| match update {
+            |this, project, update: &project::ProjectUpdate, window, cx| match update {
                 project::ProjectUpdate::Git => {
                     this.remember_branch(project.read(cx).git().head.clone(), cx);
                     this.refresh_git_views(cx);
@@ -931,10 +937,14 @@ impl Workspace {
                     cx.notify();
                 }
                 project::ProjectUpdate::Index(_) => cx.notify(),
-                project::ProjectUpdate::Files(events) => this.on_files_changed(events, cx),
+                project::ProjectUpdate::Files(events) => {
+                    this.check_panel_settings_files(events, window, cx);
+                    this.on_files_changed(events, cx);
+                }
                 // Files git ignores: beyond the tree only an open one follows the disk, which
                 // the folder's host does, and a worktree's task file the Work tool follows.
                 project::ProjectUpdate::IgnoredFiles(events) => {
+                    this.check_panel_settings_files(events, window, cx);
                     this.work_files_changed(events, cx);
                 }
                 project::ProjectUpdate::Repository => this.repository_replaced(cx),
@@ -974,6 +984,10 @@ impl Workspace {
         // What the last folder's main chat asked is not answered with this one's tasks.
         self.main_chat_asks.clear();
         self.work_project_changed(cx);
+        if glint_base::panel::active(cx) {
+            self.follow_worktree_files(cx);
+        }
+        self.refresh_panel_access(cx);
         // Another folder: its own linters and servers, its own trust. A host another window
         // already works with (the Agents window's) keeps its servers and findings.
         if !self.folder.host.read(cx).serves_documents() {
@@ -4038,6 +4052,7 @@ impl Workspace {
         }
         // Open as Text and Open as Drawing only for a file that has both.
         self.keep_view_commands(&mut commands, cx);
+        self.keep_panel_commands(&mut commands, cx);
         // Run Worktree Setup only where it can run.
         if !self.worktree_setup_offered(cx) {
             commands.retain(|entry| entry.id.as_ref() != "glint.agent.runWorktreeSetup");
@@ -4074,7 +4089,11 @@ impl Workspace {
             let hidden: HashSet<&str> = hub
                 .extension_commands()
                 .iter()
-                .filter(|command| off.contains(&command.extension))
+                .filter(|command| {
+                    off.contains(&command.extension)
+                        || (extension_panels::registered(&command.id, cx)
+                            && !self.tooling.panel_extensions.contains(&command.extension))
+                })
                 .map(|command| command.id.as_str())
                 .collect();
             commands.retain(|entry| !hidden.contains(entry.id.as_ref()));

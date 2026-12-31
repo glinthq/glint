@@ -39,7 +39,14 @@ const MANIFEST = ["id", "name", "version", "publisher", "description", "license"
   "standsInFor", "contributes", "downloads", "code", "permissions"];
 const SAID = ["languageServers", "themes", "iconThemes", "snippets", "tools", "formatters", "mcpServers", "views"];
 /** They need code, and what code may do is said. */
-const OF_CODE = ["commands", "configuration"];
+const OF_CODE = ["commands", "configuration", "panels"];
+const PANEL_ACCESS: Record<string, Words> = {
+  chats: "Reads live chat titles, questions and activity in trusted projects",
+  tasks: "Reads tasks and pull request status in trusted projects",
+  reply: "Lets you answer chat questions from the panel",
+  storage: "Keeps panel data on this device",
+  notifications: "Shows panel notifications",
+};
 const TOOLS: Record<string, Words> = {
   prettier: "the formatter of JavaScript, TypeScript, CSS, JSON, Markdown and other files",
   biome: "the formatter and linter of JavaScript, TypeScript, JSON and CSS files",
@@ -165,6 +172,15 @@ export function sentences(extension: Extension, system: Target, lang: CatalogLan
     out.push(say("Runs code in Glint's sandbox"));
     for (const program of strings(permissions.programs)) out.push(say("May run {program}", { program }));
     if (strings(permissions.files).includes("project")) out.push(say("May read the project's files"));
+    for (const panel of all("panels")) {
+      const localized = lang === "ru" ? text(object(object(panel.l10n).ru).title) : "";
+      out.push(say("Adds the {name} panel", { name: localized || text(panel.title) }));
+      for (const right of list(panel.access)) {
+        const name = text(right);
+        if (Object.hasOwn(PANEL_ACCESS, name)) out.push(say(PANEL_ACCESS[name]));
+        else unknown = true;
+      }
+    }
   }
   // The ending when a pattern is one ("*.excalidraw"), else the pattern: glint/permissions.rs, files_of.
   const files = all("views").flatMap((view) => strings(view.files)).map((it) => (/^\*\.[^*?]*$/.test(it) ? it.slice(1) : it));

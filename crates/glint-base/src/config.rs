@@ -787,6 +787,16 @@ pub fn project_layer_value(root: &Path, key: &str, cx: &App) -> Option<serde_jso
     store.layer_value(LayerKind::Project, key).cloned()
 }
 
+/// Check the current project file before sharing sources or sending a
+/// reply. The settings watcher may still be reporting an earlier edit.
+pub fn panel_exclusions(root: &Path, cx: &App) -> Option<Vec<String>> {
+    cx.try_global::<AppConfig>()?
+        .settings
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .project_panel_exclusions(root)
+}
+
 /// Writes one key of the project settings of `root`, its
 /// `.glint/settings.json` (keeping comments and formatting; the file is made
 /// when there is none), and applies it right away when `root` is the project

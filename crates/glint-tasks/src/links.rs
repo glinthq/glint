@@ -549,7 +549,7 @@ fn read(path: &Path) -> (Stored, Option<String>) {
 
 /// A stable name for `text`: 64-bit FNV-1a in hex. Stable across Rust versions, unlike the
 /// standard library's hasher.
-pub(crate) fn key(text: &str) -> String {
+pub fn key(text: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.bytes() {
         hash ^= u64::from(byte);

@@ -37,6 +37,7 @@ pub mod component;
 pub mod download;
 pub mod installed;
 pub mod manifest;
+pub mod panel;
 pub mod permissions;
 pub mod stand_in;
 

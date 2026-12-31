@@ -4,7 +4,7 @@ A Glint extension is a folder with a manifest, `glint-extension.json`, and the f
 Version 1 of the manifest describes data: language servers, formatters and the programs they
 download, the programs of tools Glint drives, color themes, file icon themes and snippets. For these
 Glint's own code does the work. What data cannot say, code can: a server whose command depends on
-the project, or a command of your own (WebAssembly; see "Code" below). Linters Glint does not drive
+the project, a command of your own or a panel (see “Code” below). Linters Glint does not drive
 come later. Extensions are published in Glint's store (see "Publishing" below).
 
 ## Try it
@@ -82,7 +82,7 @@ The whole file is in `crates/glint-extensions/tests/fixtures/glint/typescript/`.
 | `icon` | no | A square PNG or SVG in the folder, at most 256 px. |
 | `keywords` | no | Words search finds it by. |
 | `standsInFor` | no | The Open VSX ids (lower case) whose work it does. |
-| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands`, `configuration` and `views`. |
+| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands`, `configuration`, `views` and `panels`. |
 | `downloads` | no | The programs it fetches, by name. |
 | `code` | no | `{ "wasm": "extension.wasm", "api": "0.1" }`: its code, and the API it was built for, `0.1` or `0.2` ("Code" below). |
 | `permissions` | no | What its code may do beyond its sandbox; only with `code`. |
@@ -310,10 +310,9 @@ connector's server. Uninstalling removes the server, that entry and the secrets 
 ## Code
 
 An extension can have code: a WebAssembly component, written in Rust, which Glint runs in a
-sandbox. It can do three things in this version: answer for a language server (its command,
-options and settings), run commands, and show a file as a picture. It has no panels, no network and no way to write files
-or start programs itself. Use it only for what the manifest's data cannot say; an extension
-without code starts nothing and asks for less.
+sandbox. It can supply a language server's command, options and settings, run commands,
+show a file as a picture and describe a native panel. It has no network and no way to write
+files or start programs itself. Use code only for what the manifest cannot express.
 
 ```jsonc
 "glint": ">=0.10.0",                                  // older Glints run no code
@@ -344,8 +343,10 @@ without code starts nothing and asks for less.
 
 1. Beside the manifest make a crate, a library with `crate-type = ["cdylib"]`, that depends on
    `glint-extension-api` from [glinthq/extensions](https://github.com/glinthq/extensions). Its
-   README has a whole extension in twenty lines, and `examples/` there has two:
-   `word-count` (a command) and `server-hook` (a server's command).
+   README has a whole extension in twenty lines. This checkout includes examples of
+   [a command](../infra/extensions-registry/examples/word-count),
+   [a server hook](../infra/extensions-registry/examples/server-hook) and
+   [a panel](../infra/extensions-registry/examples/panel).
 2. Build it and put the component where `code.wasm` says:
 
    ```bash
@@ -457,6 +458,205 @@ and another view is named by its id.
 "workbench.editorAssociations": { "*.flow": "default", "*.chart": "flow.diagram" }
 ```
 
+### Panels
+
+A panel is a tool tab. The extension chooses the sections, rows, labels and actions.
+Glint builds the controls with Glint Kit and handles focus, navigation and replies.
+A panel needs Glint 0.12, API 0.2 and the SDK feature `panels`. The feature adds the
+optional export in [panel.wit](../crates/glint-extension-host/wit/panels/panel.wit).
+Existing commands, hooks and file views need no changes.
+
+```jsonc
+"glint": ">=0.12.0",
+"code": { "wasm": "extension.wasm", "api": "0.2" },
+"contributes": {
+  "panels": [{
+    "id": "progress.show", "title": "Progress",
+    "l10n": { "ru": { "title": "Ход работы" } },
+    "statusBar": true, "access": ["tasks"]
+  }]
+}
+```
+
+Each panel id is a command id, starting with the extension id and a dot. Here the
+extension id is `progress`. Use the command in the palette or bind it in `keymap.json`.
+It opens the panel on the right and finds it again even after it moves. An extension
+can have up to eight panels. Leave out `statusBar` for a panel with no status item.
+The status item opens the same command. Until first use it shows the manifest title.
+
+#### Build and try the example
+
+[Activity](../infra/extensions-registry/examples/panel) is a standalone Rust example.
+In a Glint checkout with the pinned toolchain, run
+
+```bash
+rustup target add wasm32-wasip2
+scripts/build-extension-fixtures.sh
+```
+
+The script builds the examples and checks them against the store rules offline.
+In a build of this checkout, use **Extensions: Install Extension from Location…** on
+`target/extension-fixtures/panel`. Open a trusted project with Smart Mode on, then
+click **Activity** in the status bar. Review the access, try the filters, expand a
+task and open it. The local copy uses the checkout's version so it also works before
+release day. Keep the 0.12 minimum in the source you submit.
+
+To make your own, use `features = ["panels"]` on `glint-extension-api`, add
+`serde_json` and implement `Extension::update_panel`. For the manifest above the
+whole guest can be as small as this.
+
+```rust
+use glint_extension_api::Extension;
+use serde_json::{Value, json};
+
+struct Progress;
+
+impl Extension for Progress {
+    fn update_panel(_id: String, input: String) -> Result<String, String> {
+        let input: Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        let tasks = input["tasks"].as_array().ok_or("Expected tasks.")?;
+        let caption = if input["locale"] == "ru" { "Задачи" } else { "Tasks" };
+        let rows: Vec<_> = tasks.iter().take(40).map(|task| json!({
+            "id": task["id"], "target": task["id"],
+            "title": task["title"], "detail": task["project"]
+        })).collect();
+        Ok(json!({
+            "status": {"text": format!("{} {}", caption, tasks.len())},
+            "sections": [{"id":"work", "title":caption, "count":tasks.len(), "rows":rows}]
+        }).to_string())
+    }
+}
+
+glint_extension_api::register!(Progress);
+```
+
+#### Access and lifetime
+
+The manifest lists access **per panel**. The first time someone opens a panel with
+access, Glint asks for it before sending data. Each change to the requested access
+is checked at install or update. A linked folder that adds access must be installed
+again. Use the smallest set that works.
+
+| Access | What the panel gets |
+| --- | --- |
+| `chats` | Titles and activity of live chats, their relationships and pending questions |
+| `tasks` | Work summaries, stages, activity and available review status |
+| `reply` | With `chats`, the option to display Glint's answer controls on a current question |
+| `storage` | An independent local JSON value for this panel across restarts |
+| `notifications` | A plain message in Glint under the extension's name, at most once every 30 seconds |
+
+One active panel has a shared view across eligible project windows. The person can
+see titles and questions from **all** open, trusted projects that allow the extension
+and have Smart Mode on. Titles and questions may contain sensitive text. Closing a tab
+leaves an activated panel available in the session. Disabling it in a project removes
+that project's tab, status item and sources. With no eligible window, updates and timers
+stop. Disabling the extension globally or removing it drops its sessions and queued
+replies. A new session needs a new grant. Local state belongs to the extension id and
+panel id on the device. It can outlive the installation. Store preferences and opaque
+keys there, and avoid saving project content.
+
+Each call gets a fresh instance. Only `platform`, `log` and the extension's own
+`setting` work during the call. A panel reads the user's value or the declared default. Project overrides stay in their own project. It cannot run a Glint command, edit a document, open a
+URL or fetch a file. Do not print user data. The host writes log output to disk.
+
+#### Input
+
+The second argument is JSON text. Keys absent from a future version should be
+handled like unknown fields. All times except `offsetSeconds` use Unix milliseconds.
+
+| Key | Meaning |
+| --- | --- |
+| `version` | The panel JSON format, currently `1` |
+| `now`, `offsetSeconds`, `locale` | Current time, local UTC offset in seconds and `en` or `ru` |
+| `event` | One of the events below |
+| `memory`, `state` | The last successful response's temporary and saved values, initially `null` |
+| `chats`, `tasks` | Current arrays, empty without the corresponding access |
+| `partial` | A source failed or the input reached a limit. Keep unseen entries when reconciling saved data. |
+
+Glint projects the live chat list and the latest Work snapshots. When Work has
+not started, an authorized panel reads the task index in the background without
+starting the runner or scanning chat history. The snapshot has at most 1,024 chats and tasks combined, 512 tasks
+per folder, 16 question groups per chat and 3 MiB of source data. The complete call
+is limited to 4 MiB.
+
+- Both arrays have `id`, `title`, `project` (folder name), `projectId`, `status`,
+  `machine`, `updatedAt` and `pullRequest`. Use opaque ids to join rows. Labels can
+  repeat. A pull request has `number` and `state` when available. Unavailable fields
+  such as `machine` or `pullRequest` are `null`.
+- A chat also has `agent`, `session` (an opaque key when known), `parent` (chat id),
+  `task` (task id when both sources are allowed), `main`, `terminal`, `offline`,
+  `startedAt`, `questions`, `permissionCount` and `formCount`. Its status is
+  `waiting`, `working`, `finished` or `idle`. Its live id lasts only for this run.
+  `updatedAt` is the ordering time used by the chat list.
+- A question group has `id`, `acceptsText` and `items`. Each item has `text`,
+  `choices`, parallel `descriptions`, `multiple` and the optional zero-based
+  `recommended` index. Use a group's id as a row target for a reply. The guest gets
+  no protocol request ids, tool arguments, form contents or submitted answers.
+- `projectId`, `session` and a task's `id` stay the same after a restart and in later
+  versions of Glint, so saved preferences can refer to them.
+- A task also has `number`, `stage`, `ready`, `reviewed`, `template` and `created`
+  (the date as written). Its status is `waiting`, `working`, `queued`, `idle` or
+  `done`. Its pull request can include `checks`. Use the task id across folders.
+  A number belongs to one task directory in one project. Changing
+  `glint.work.folder` can give a new task the same number and a different id.
+
+Glint calls the panel when its sources change. Repeated source updates coalesce.
+Until the next view is in, the last one stays, without the rows of chats and tasks that
+are gone. It goes at once when a folder closes or no longer allows the extension.
+Each gesture arrives with the latest snapshot. Read `event.type` to tell them apart.
+
+| Type | Other fields |
+| --- | --- |
+| `open`, `sync`, `refresh`, `settings`, `timer` | None |
+| `filter`, `expand`, `collapse` | `id` of the filter or row |
+| `section` | `id`, `open` |
+| `action` | `id`, `owner` (section or row id, empty at the top) and `option` for a menu choice |
+| `reply` | Question group `id` and `sent` after the host tries to send an answer |
+
+#### Return value
+
+Return one complete JSON object, or a short error sentence. An empty object is
+valid. Unknown properties and invalid targets reject the whole response, including
+its state and timer. Return the previous state again to keep it. Glint validates
+the [view and its limits](../crates/glint-extensions/src/glint/panel.rs) before showing it.
+
+| Optional key | Value |
+| --- | --- |
+| `title`, `description`, `empty` | Header, subtitle and label when there are no sections |
+| `status` | With `statusBar`, a tag with `text`, optional `tooltip` and `tone` of `neutral`, `warning`, `danger` or `success` |
+| `filters` | Up to 64 objects with `id`, `label`, optional `selected` (at most one) and optional `target` to use a chat's mark |
+| `actions` | Buttons with `id`, `label` and an optional letter `key` or menu `options` with `id` and `label` |
+| `sections` | Up to 32 objects with `id`, `title`, optional `collapsed`, `count`, `actions` and `rows` |
+| `memory`, `state` | JSON of up to 64 KiB each. Omission resets the value. Only `state` needs `storage`. |
+| `wakeAt` | Request a `timer` event at a Unix millisecond timestamp. The interval is clamped to one second through one day. Return a later deadline again if needed. |
+| `notify` | With `notifications`, a short message for Glint's notification list |
+
+Section and row ids share a namespace. Each row has a unique `id` and a `title`. It may also have
+`detail`, `meta`, a `badge` (a tag), `target`, `body`, `details` (folds with
+`title` and `text`), `actions` and `reply`. Return at most 256 rows. Use stable ids
+of 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. A target must
+come from this snapshot. It lets the person open the corresponding chat or task.
+
+While the list has focus, the arrows or J and K move between rows. Enter opens a row
+and Escape collapses it. Only panel and row buttons without a menu take a shortcut.
+Use an ASCII letter other than J or K, or `?`. A row shortcut takes precedence over
+a panel shortcut. No key typed in a question input is forwarded to the extension.
+Bind `glint.extensions.refreshPanel` and `glint.extensions.undoPanelReply` in
+`keymap.json` to refresh the focused panel or cancel a pending reply.
+Use `glint.extensions.openPanelSource` to open the selected chat or task.
+
+With `reply` access, set `"reply": {"undoMs": 3000}` on a question row to allow
+three seconds for Undo. The default is zero and the maximum is one minute. Glint
+draws the chat's actual question, choices and text input. It checks the project,
+permissions, live chat and original request again before sending. The extension
+cannot supply a reply. The host limits each typed answer to 4096 UTF-8 bytes and
+keeps checked options alongside extra text on multiple-choice questions. A reply
+counts as sent only after the agent's input accepts the complete line. A failed
+write returns a still-current question to the person. A resumable session
+on another computer can appear as waiting. Open that chat to reply so its
+own queue can handle a disconnect. Commands, permission requests, special
+forms and merges stay in their usual interfaces.
+
 ### Settings
 
 `configuration` adds settings. A key starts with the extension's id and a dot, and has a `type`
@@ -467,8 +667,9 @@ value as JSON text. An extension reads its own keys only.
 
 ### Limits, and when it fails
 
-Glint loads the code at its first call, never at start. A hook has 2 seconds of its own running,
-a command 30, a drawing 10; waiting for the person or for a download is not counted. It has 256 MB of memory.
+Glint loads the code at its first call. A hook or panel update has 2 seconds of its own
+running, a command 30 and a drawing 10. Waiting for the person or a download does not count.
+The memory limit is 256 MiB. A panel can return up to 1 MiB of JSON or 4 KiB of error text.
 
 A call that fails, crashes or runs past a limit is said once, for example "The Lua Tools
 extension stopped: it ran past its time." The code starts afresh at its next call, so keep
@@ -489,6 +690,8 @@ tab before anything runs:
 - "Runs it as the formatter and linter of Python files, in trusted folders, with your
   user's rights" (a tool)
 - "Shows .flow files in a view of its own"
+- "Reads live chat titles, questions and activity in trusted projects"
+- "Keeps panel data on this device"
 - "Color themes: Dusk, Dusk Soft"
 - "Connects your agents to mcp.linear.app" and "Signs in through Glint (OAuth), once for every agent, or with
   a Linear API key kept in your keychain." (a connector)
@@ -504,9 +707,9 @@ Without the last one the code still sees the file you run its command on.
 The programs an extension starts are not sandboxed: a language server runs with your
 rights, as in every editor. Whatever its manifest says, an extension never runs a program
 other than its downloads or the programs its manifest names, never runs anything in a
-folder that is not trusted or with `glint.smartMode` off, never writes outside its
-downloads folder, never reaches the network except for its downloads, and never starts
-with Glint: it acts when a file of its languages opens or you run its command.
+folder that is not trusted or with `glint.smartMode` off, and never reaches the network
+except for its downloads. Glint manages downloads and the panel's optional saved state.
+An extension starts when a file of its languages opens or you invoke its command or panel.
 
 ## Turning an extension off
 

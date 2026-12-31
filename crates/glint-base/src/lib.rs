@@ -40,6 +40,7 @@ pub mod mcp_oauth;
 pub mod notes_page;
 pub mod notifications;
 pub mod open_menu;
+pub mod panel;
 pub mod persistence;
 pub mod project;
 pub mod tool_id;

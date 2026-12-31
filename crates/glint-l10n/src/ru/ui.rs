@@ -1052,6 +1052,114 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Sign in to {name} once, and every agent uses it: Claude Code, Codex, Cursor and every profile.",
         "Войдите в {name} один раз, и им будут пользоваться все агенты: Claude Code, Codex, Cursor и каждый профиль.",
     ),
+    // Native extension panels.
+    (
+        "",
+        "Could not write the reply to the agent.",
+        "Не удалось отправить ответ агенту.",
+    ),
+    (
+        "",
+        "Use at most 4096 bytes per answer.",
+        "Ответ не должен превышать 4096 байт.",
+    ),
+    (
+        "",
+        "Open a folder to use this panel.",
+        "Откройте папку, чтобы пользоваться этой панелью.",
+    ),
+    (
+        "",
+        "This panel is unavailable in this project.",
+        "Эта панель недоступна в этом проекте.",
+    ),
+    ("", "Extension {id}", "Расширение {id}"),
+    (
+        "",
+        "This extension stopped after repeated errors. Restart Glint to try again.",
+        "Расширение остановлено после нескольких ошибок. Перезапустите Glint, чтобы повторить попытку.",
+    ),
+    (
+        "",
+        "Refresh the panel or change its filters.",
+        "Обновите панель или измените фильтры.",
+    ),
+    ("", "Allow panel access", "Разрешить доступ панели"),
+    ("", "Open Task", "Открыть задачу"),
+    ("", "Nothing to show", "Пока ничего нет"),
+    ("", "Your answer", "Ваш ответ"),
+    (
+        "",
+        "This request is no longer available.",
+        "Этот запрос больше не доступен.",
+    ),
+    (
+        "",
+        "Reply to {name} pending",
+        "Ответ для {name} ожидает отправки",
+    ),
+    (
+        "",
+        "The panel is busy. Try again.",
+        "Панель занята. Попробуйте ещё раз.",
+    ),
+    (
+        "",
+        "Some sources are unavailable.",
+        "Часть источников недоступна.",
+    ),
+    ("", "Adds the {name} panel", "Добавляет панель «{name}»"),
+    ("", "Add the {name} panel", "добавить панель «{name}»"),
+    (
+        "",
+        "Reads live chat titles, questions and activity in trusted projects",
+        "Читает названия чатов, вопросы и состояние агентов в доверенных проектах",
+    ),
+    (
+        "",
+        "Read live chat titles, questions and activity in trusted projects",
+        "читать названия чатов, вопросы и состояние агентов в доверенных проектах",
+    ),
+    (
+        "",
+        "Reads tasks and pull request status in trusted projects",
+        "Читает задачи и состояние пул-реквестов в доверенных проектах",
+    ),
+    (
+        "",
+        "Read tasks and pull request status in trusted projects",
+        "читать задачи и состояние пул-реквестов в доверенных проектах",
+    ),
+    (
+        "",
+        "Lets you answer chat questions from the panel",
+        "Позволяет отвечать на вопросы чатов из панели",
+    ),
+    (
+        "",
+        "Let you answer chat questions from the panel",
+        "принимать ваши ответы на вопросы чатов из панели",
+    ),
+    (
+        "",
+        "Keeps panel data on this device",
+        "Сохраняет данные панели на этом устройстве",
+    ),
+    (
+        "",
+        "Keep panel data on this device",
+        "сохранять данные панели на этом устройстве",
+    ),
+    (
+        "",
+        "Shows panel notifications",
+        "Показывает уведомления панели",
+    ),
+    (
+        "",
+        "Show panel notifications",
+        "показывать уведомления панели",
+    ),
     // What an extension's code may do.
     (
         "",

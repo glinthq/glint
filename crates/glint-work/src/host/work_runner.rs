@@ -50,6 +50,11 @@ use glint_base::notifications::Notification;
 use glint_base::tools::ToolId;
 use glint_tabs::items::tools::AgentItem;
 
+/// A review saved with the task is available even without a running board.
+pub(super) fn saved_pull_request(entry: &TaskEntry) -> Option<PullRequestInfo> {
+    serde_json::from_value(entry.task.file.document.as_ref()?["pull_request"].clone()).ok()
+}
+
 /// What the runner keeps between passes.
 #[derive(Default)]
 pub(crate) struct Runner {
@@ -2814,12 +2819,13 @@ pub(super) trait WorkRunnerParts: WorkWindow {
             out.insert(
                 number,
                 ReviewData {
-                    pull_request: self.work().runner.pulls.get(&number).cloned().or_else(|| {
-                        serde_json::from_value(
-                            entry.task.file.document.as_ref()?["pull_request"].clone(),
-                        )
-                        .ok()
-                    }),
+                    pull_request: self
+                        .work()
+                        .runner
+                        .pulls
+                        .get(&number)
+                        .cloned()
+                        .or_else(|| saved_pull_request(entry)),
                     findings,
                     merge: self
                         .work()

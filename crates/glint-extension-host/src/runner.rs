@@ -90,7 +90,13 @@ impl Runner {
             &info.dir.join(&info.wasm),
             &info.api,
         )?;
-        let pre = InstancePre::new(&context.host.linker, &component, api).map_err(|error| {
+        let pre = InstancePre::new(
+            &context.host.linker,
+            &component,
+            api,
+            !info.panels.is_empty(),
+        )
+        .map_err(|error| {
             CallError::Load(LoadError::Invalid {
                 message: error.to_string(),
             })
@@ -128,10 +134,14 @@ impl Runner {
         let budget = ticks(match kind {
             Kind::Command => host.limits.command,
             Kind::Draw => host.limits.draw,
-            Kind::Hook | Kind::Start => host.limits.hook,
+            Kind::Hook | Kind::Start | Kind::Panel => host.limits.hook,
         });
         let _running = host.clock.running();
-        let (mut store, instance) = match self.instance.take() {
+        // A panel never inherits the heap of a command or another project, nor
+        // can a later command read the data passed to it.
+        let isolated = kind == Kind::Panel;
+        let prior = if isolated { None } else { self.instance.take() };
+        let (mut store, instance) = match prior {
             Some(instance) => instance,
             None => {
                 let mut store = Store::new(&host.engine, State::new(self.shared.context.clone()));
@@ -140,12 +150,12 @@ impl Runner {
                 // What the component does as it starts is part of the call that started it: a
                 // drawing gets no more by asking early.
                 let starting = match kind {
-                    Kind::Draw => Kind::Draw,
+                    Kind::Draw | Kind::Panel => kind,
                     Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
                 };
                 store.data_mut().begin(starting, budget);
                 store.set_epoch_deadline(budget);
-                let made = pre.instantiate(&mut store);
+                let made = pre.instantiate(&mut store, isolated);
                 store.data_mut().flush_output();
                 match made {
                     Ok(instance) => (store, instance),
@@ -159,7 +169,9 @@ impl Runner {
         store.data_mut().flush_output();
         match result {
             Ok(value) => {
-                self.instance = Some((store, instance));
+                if !isolated {
+                    self.instance = Some((store, instance));
+                }
                 Ok(value)
             }
             Err(error) => Err(self.stopped(&error)),
@@ -188,6 +200,10 @@ impl Runner {
         let off = stops.len() >= limits.stops;
         if off {
             self.shared.off.store(true, Ordering::SeqCst);
+            self.context()
+                .host
+                .services
+                .stopped(&self.context().info.id);
             self.context().log(
                 Level::Error,
                 "stopped three times in ten minutes: off until Glint restarts",
@@ -248,10 +264,13 @@ impl Runner {
             .map_err(CallError::Failed)?
             .map(|json| {
                 serde_json::from_str(&json).map_err(|error| {
-                    CallError::Unusable(format!(
-                        "The {} hook gave {what} that are not JSON: {error}",
-                        hooks.name
-                    ))
+                    CallError::invalid_json(
+                        format!(
+                            "The {} hook gave {what} that are not JSON: {error}",
+                            hooks.name
+                        ),
+                        error,
+                    )
                 })
             })
             .transpose()
@@ -276,6 +295,52 @@ impl Runner {
         .map_err(CallError::Failed)
     }
 
+    pub(crate) fn update_panel(
+        &mut self,
+        id: &str,
+        input: &serde_json::Value,
+        allowed: impl Fn() -> bool,
+    ) -> Result<serde_json::Value, CallError> {
+        if !allowed() {
+            return Err(CallError::Off);
+        }
+        let info = &self.context().info;
+        if !info.panels.iter().any(|known| known == id) {
+            return Err(CallError::Refused(format!(
+                "The {} extension has no panel {id}.",
+                info.name
+            )));
+        }
+        let input = input.to_string();
+        if input.len() > 4 * 1024 * 1024 {
+            return Err(CallError::Refused(format!(
+                "The input of panel {id} exceeds 4 MB."
+            )));
+        }
+        let text = self
+            .call(Kind::Panel, |store, instance| {
+                allowed()
+                    .then(|| instance.update_panel(store, id, &input))
+                    .transpose()
+            })?
+            .ok_or(CallError::Off)?
+            .map_err(|why| {
+                if why.len() <= 4096 {
+                    CallError::Failed(why)
+                } else {
+                    CallError::unusable(format!("Panel {id} returned an oversized error."))
+                }
+            })?;
+        if text.len() > 1024 * 1024 {
+            return Err(CallError::unusable(format!(
+                "Panel {id} returned more than 1 MB."
+            )));
+        }
+        serde_json::from_str(&text).map_err(|error| {
+            CallError::invalid_json(format!("Panel {id} returned invalid JSON: {error}"), error)
+        })
+    }
+
     pub(crate) fn draw(&mut self, view: &str, file: ViewFile) -> Result<Picture, CallError> {
         let info = &self.context().info;
         let name = info.name.clone();
@@ -291,7 +356,7 @@ impl Runner {
             .ok_or_else(no_view)?
             .map_err(CallError::Failed)?;
         if picture.svg.len() > LARGEST_PICTURE {
-            return Err(CallError::Unusable(format!(
+            return Err(CallError::unusable(format!(
                 "The {name} extension gave a picture larger than {} MB, the most Glint shows.",
                 LARGEST_PICTURE / (1024 * 1024)
             )));
@@ -333,7 +398,7 @@ impl Runner {
             }
         }
         if let Some(argument) = command.args.iter().find(|arg| arg.contains('\0')) {
-            return Err(CallError::Unusable(format!(
+            return Err(CallError::unusable(format!(
                 "The {} hook gave an argument Glint cannot pass on: {argument:?}",
                 server.name
             )));
@@ -349,7 +414,7 @@ impl Runner {
                 return Err(refused());
             }
             services.which(project, &command.program).ok_or_else(|| {
-                CallError::Unusable(format!(
+                CallError::unusable(format!(
                     "The {} hook asked to run {}, which was not found.",
                     server.name, command.program
                 ))

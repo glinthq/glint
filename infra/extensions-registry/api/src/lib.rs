@@ -77,6 +77,20 @@ pub mod bindings {
     });
 }
 
+/// Optional panel bindings. Use [`Extension::update_panel`] to supply a panel.
+#[doc(hidden)]
+#[cfg(feature = "panels")]
+pub mod panel_bindings {
+    wit_bindgen::generate!({
+        path: "wit/panels/panel.wit",
+        world: "panel",
+        pub_export_macro: true,
+        export_macro_name: "__export_panel",
+        default_bindings_module: "glint_extension_api::panel_bindings",
+        runtime_path: "glint_extension_api::__wit_bindgen::rt",
+    });
+}
+
 pub use bindings::glint::extension::host;
 pub use bindings::glint::extension::types::{
     Command, Document, Level, PickItem, Platform, TextEdit,
@@ -128,6 +142,13 @@ pub trait Extension {
         Err(format!("this extension has no command {id}"))
     }
 
+    /// Gives a native panel's view as JSON from a snapshot, its saved state and a
+    /// user or timer event. Each call runs in a fresh sandbox.
+    #[cfg(feature = "panels")]
+    fn update_panel(id: String, _input: String) -> Result<String, String> {
+        Err(format!("this extension has no panel {id}"))
+    }
+
     /// Draws `file` in the view `view`, one of the manifest's `contributes.views`. It runs
     /// again whenever the text changes. An error is a sentence for the person, shown where
     /// the picture would be. Of the host's functions only `platform`, `log` and `setting`
@@ -160,6 +181,31 @@ macro_rules! __draw {
 #[macro_export]
 #[cfg(not(feature = "v0_2"))]
 macro_rules! __draw {
+    ($extension:ty) => {};
+}
+
+/// Registers the extra export only in panel builds.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "panels")]
+macro_rules! __panel {
+    ($extension:ty) => {
+        impl $crate::panel_bindings::Guest for __GlintExtension {
+            fn update_panel(
+                id: ::std::string::String,
+                input: ::std::string::String,
+            ) -> ::std::result::Result<::std::string::String, ::std::string::String> {
+                <$extension as $crate::Extension>::update_panel(id, input)
+            }
+        }
+        $crate::panel_bindings::__export_panel!(__GlintExtension with_types_in $crate::panel_bindings);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "panels"))]
+macro_rules! __panel {
     ($extension:ty) => {};
 }
 
@@ -214,5 +260,6 @@ macro_rules! register {
         }
 
         $crate::bindings::__export_extension!(__GlintExtension with_types_in $crate::bindings);
+        $crate::__panel!($extension);
     };
 }

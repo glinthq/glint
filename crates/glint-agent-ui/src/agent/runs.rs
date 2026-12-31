@@ -636,10 +636,10 @@ impl AgentView {
         }
         let thread = self.session.thread();
         if self.is_working() {
-            return if thread.pending_permissions().is_empty() {
-                RunState::Working
-            } else {
+            return if thread.awaits_decision() {
                 RunState::Waiting
+            } else {
+                RunState::Working
             };
         }
         let last_end = thread

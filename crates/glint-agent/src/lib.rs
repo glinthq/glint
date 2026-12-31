@@ -119,7 +119,9 @@ pub use profile::Profile;
 pub use protocol::{Control, Decision, Incoming, PermissionRequest};
 pub use queue::{FollowUp, Queued, Went};
 pub use rewind::{FilesAnswer, FilesError, FindError, ForkPoint, Found, Plan, Rewound, WhyNot};
-pub use session::{GoalClearing, Session, choose_model, known_models, model_title};
+pub use session::{
+    GoalClearing, QuestionWrite, Session, WrittenQuestion, choose_model, known_models, model_title,
+};
 pub use side::{NoSide, Side, SideFailure, SideQuestion, SideState};
 pub use thread::{
     ChangeMark, Changed, Entry, EntryId, EntryKind, Level, Outdated, PendingPermission, Thread,
