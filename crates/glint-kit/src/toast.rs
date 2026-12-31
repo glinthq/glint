@@ -14,7 +14,8 @@
 //! hangs from the top and is its mirror image. `sonner` is this stack with another look.
 //!
 //! In shadcn's the icon, the button and the × stand in the middle of a toast's height. Here they are
-//! level with the first line, as in shadcn's `Alert`: Glint's toasts say more than a line or two.
+//! level with the first line, as in shadcn's `Alert`, and a button that would make the words narrow
+//! goes under them: Glint's toasts say more than a line or two.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -47,10 +48,12 @@ pub const TOAST_GAP: Pixels = rem(0.75);
 pub const TOAST_PEEK: Pixels = rem(0.75);
 /// How much narrower each is than the one before it (`--scale`).
 const SHRINK: f32 = 0.1;
-/// As high as the × (`size-7`): what stands beside the words is, and has its middle in the middle.
+/// The height of the × (`size-7`). The icon's place is as high, so that the two are level.
 const BESIDE: Pixels = rem(1.75);
-/// By how much that stands out over the first line of the words (`text-sm`), and as much under it.
+/// The margin with which that is level with a line of the words (`text-sm`), over it and under it.
 const OVER_LINE: Pixels = rem(-0.25);
+/// From the words to the buttons under them.
+const UNDER_WORDS: Pixels = rem(0.5);
 /// A toast of one line, without the border: `p-4` around the ×.
 const LOWEST: Pixels = rem(3.75);
 /// `transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms`.
@@ -170,8 +173,8 @@ impl ToastOptions {
         self
     }
 
-    /// A button, [`toast_action`]. One stands beside the words; several, for which the original
-    /// has no place, stand in a row under them.
+    /// A button, [`toast_action`]. One stands beside the words, if each of their lines has room
+    /// there; else it stands under them, as several do, for which the original has no place.
     pub fn action<E: IntoElement>(
         mut self,
         action: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -786,19 +789,28 @@ impl Toaster {
     fn content(&self, toast: &Shown, window: &mut Window, cx: &mut Context<Self>) -> ToastContent {
         let id = toast.id;
         let options = &toast.options;
-        let mut actions: SmallVec<[AnyElement; 1]> = options
+        let actions: SmallVec<[AnyElement; 1]> = options
             .actions
             .iter()
             .map(|action| action(window, cx))
             .collect();
-        // The buttons are found by one name wherever they stand.
-        let buttons = || div().debug_selector(|| "toast-buttons".into());
-        let beside = (actions.len() == 1)
-            .then(|| buttons().flex_none().my(OVER_LINE).child(actions.remove(0)));
+        // The row is as high as the words, and what is beside them stands out over it. Only a title
+        // by itself may be lower than the button beside it, and there the row is as high as the
+        // button.
+        let over = if actions.len() == 1 && options.description.is_none() {
+            px(0.)
+        } else {
+            OVER_LINE
+        };
+        let around = over - OVER_LINE;
         let words = toast_words()
             .id(("toast", id))
+            .debug_selector(|| "toast-words".into())
             .role(gpui_kit::Role::Label)
             .aria_label(said(options))
+            // As wide as their longest line, if there is room for it.
+            .flex_auto()
+            .my(around)
             .child(
                 ToastTitle::new()
                     .debug_selector(|| "toast-title".into())
@@ -810,32 +822,34 @@ impl Toaster {
                     .clone()
                     .map(|description| ToastDescription::new().child(description)),
             )
-            .when(!actions.is_empty(), |words| {
-                words.child(
-                    buttons()
-                        .flex()
-                        .flex_wrap()
-                        .gap(rem(0.375))
-                        .pt(rem(0.25))
-                        .children(actions),
-                )
-            })
             .test_support();
+        let buttons = (!actions.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "toast-buttons".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .gap(rem(0.375))
+                .mt(over)
+                // Several have a line of their own.
+                .when(actions.len() > 1, |buttons| buttons.w_full())
+                .children(actions)
+        });
         let icon = options.kind.map(|kind| {
             ToastIcon::new(kind)
                 .debug_selector(|| "toast-icon".into())
                 .flex()
                 .items_center()
                 .h(BESIDE)
-                .my(OVER_LINE)
+                .my(over)
         });
         let close = toast_close("close", cx)
-            .my(OVER_LINE)
+            .my(over)
             .accessibility_label(self.close_label.clone())
             .debug_selector(|| "toast-close".into())
             .on_click(cx.listener(move |toaster, _, _, cx| toaster.dismiss(id, cx)));
-        // The row is as high as the words. A single line, lower than the ×, stands in the middle of
-        // a toast that is as high as the original's.
+        // A single line, lower than the ×, stands in the middle of a toast that is as high as the
+        // original's.
         ToastContent::new().min_h(LOWEST).child(
             div()
                 .flex()
@@ -844,8 +858,19 @@ impl Toaster {
                 .items_start()
                 .gap(rem(0.75))
                 .children(icon)
-                .child(words)
-                .children(beside)
+                .child(
+                    // A button that leaves a line of the words no room goes under them.
+                    div()
+                        .flex()
+                        .flex_1()
+                        .flex_wrap()
+                        .min_w_0()
+                        .items_start()
+                        .gap_x(rem(0.75))
+                        .gap_y(UNDER_WORDS - around - over)
+                        .child(words)
+                        .children(buttons),
+                )
                 .child(close),
         )
     }
