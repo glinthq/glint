@@ -4,6 +4,7 @@
 //! [`super::machines_setup`], which also shows the list of what is left there.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use glint_l10n::{Locale, tr};
@@ -87,7 +88,10 @@ pub(crate) struct MachinesState {
     network: Option<Vec<Host>>,
     /// A scene's: nothing is asked, looked for or tried (glint-shot).
     pub(super) stood_in: bool,
-    _loops: Vec<Task<()>>,
+    /// Shows the open page again and again.
+    _refill: Option<Task<()>>,
+    /// Looks for the computers nearby while the page is open.
+    _search: Option<Task<()>>,
 }
 
 /// What a search of the network found.
@@ -305,8 +309,8 @@ impl Workspace {
                 }
             }
         });
-        let search = self.search_nearby(window, cx);
-        self.machines._loops = vec![refill, search];
+        self.machines._refill = Some(refill);
+        self.machines._search = Some(self.search_nearby(window, cx));
     }
 
     /// Closes the page and the list over it, giving the focus back. An installer that runs goes on,
@@ -316,7 +320,8 @@ impl Workspace {
         let Some((_, return_focus, _)) = self.machines.picker.take() else {
             return;
         };
-        self.machines._loops.clear();
+        self.machines._refill = None;
+        self.machines._search = None;
         self.machines.nearby.clear();
         self.drop_setup_card();
         match return_focus {
@@ -679,8 +684,15 @@ impl Workspace {
             return;
         }
         self.check_machine(&id, window, cx);
+        // Its code is used. A search that asked it before this would still list it.
+        self.machines.nearby.retain(|host| {
+            let here = |address: &SocketAddr| paired.addresses.contains(&address.to_string());
+            host.key.is_none_or(|key| key.to_hex() != paired.key)
+                && !host.addresses.iter().any(here)
+        });
         // A page closed meanwhile stays closed: the machine is in its list when it is opened.
         if let Some(page) = self.machines_page() {
+            self.machines._search = Some(self.search_nearby(window, cx));
             self.refill_machines(window, cx);
             page.update(cx, |page, cx| {
                 page.set_query("", window, cx);

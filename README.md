@@ -351,7 +351,7 @@ It runs on macOS and on Linux, where it draws through Vulkan: with no graphics c
 software driver is enough (`mesa-vulkan-drivers` on Debian and Ubuntu). The `win-*` and
 `linux-*` scenes draw the title bar, the ☰ menu and the key labels of those systems on either.
 
-`vendor/gpui-pre` is GPUI with two small patches, wired in through
+`vendor/gpui-pre` is GPUI with a few small patches, wired in through
 `[patch.crates-io]`; [vendor/README.md](vendor/README.md) lists the changes.
 
 More:

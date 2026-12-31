@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use crate::part::{Words, part, with_label};
-use crate::tokens::{self, colors, rem};
+use crate::tokens::{self, colors};
 
 /// How big a switch is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,11 +30,11 @@ pub enum SwitchSize {
 }
 
 impl SwitchSize {
-    /// `w-[32px] h-[18.4px]`, `w-[24px] h-[14px]`, and the thumb: `size-4`, `size-3`.
-    fn sides(self) -> (Pixels, Pixels, Pixels) {
+    /// `w-[32px] h-[18.4px]`, `w-[24px] h-[14px]`: the track, which says all of a switch's size.
+    fn sides(self) -> (Pixels, Pixels) {
         match self {
-            Self::Default => (px(32.), px(18.4), rem(1.)),
-            Self::Sm => (px(24.), px(14.), rem(0.75)),
+            Self::Default => (px(32.), px(18.4)),
+            Self::Sm => (px(24.), px(14.)),
         }
     }
 }
@@ -146,7 +146,7 @@ impl RenderOnce for Switch {
         let c = colors(cx).clone();
         let dark = tokens::is_dark(cx);
         let (refused_border, refused) = tokens::refused(cx);
-        let (width, height, thumb) = self.size.sides();
+        let (width, height) = self.size.sides();
         // `rounded-full`
         let corner = height / 2.;
         // `data-checked:bg-primary data-unchecked:bg-input dark:data-unchecked:bg-input/80`
@@ -164,14 +164,20 @@ impl RenderOnce for Switch {
         };
         // `data-disabled:opacity-50`: the thumb is mixed with the page, as in a button's words.
         let faded = if self.disabled { 0.5 } else { 1. };
-        // `data-unchecked:translate-x-0 data-checked:translate-x-[calc(100%-2px)]
-        // transition-transform`
-        let at = if self.checked { thumb - px(2.) } else { px(0.) };
-        let at = if tokens::animates(cx) {
+        // `transition-transform`: how far along the track the thumb is, 0 at its start and 1 at its
+        // end.
+        let along = if self.checked { 1. } else { 0. };
+        let along = if tokens::animates(cx) {
             let moves = Transition::new(tokens::CHANGE);
-            transition(ElementId::from((self.id, "thumb")), at, moves, window, cx)
+            transition(
+                ElementId::from((self.id, "thumb")),
+                along,
+                moves,
+                window,
+                cx,
+            )
         } else {
-            at
+            along
         };
         // `border border-transparent`
         let border = match self.invalid {
@@ -189,14 +195,20 @@ impl RenderOnce for Switch {
             .rounded(corner)
             .border_1()
             .bg(track.opacity(faded))
+            // The thumb takes its size and place from the track: it is as high as the track is
+            // inside its border, and the room beside it is shared out before and after it. So it
+            // comes as near to one end as to the other, whatever the size, the zoom and the screen.
+            // shadcn gives it numbers of its own, which fit the track only at 16 px to a rem.
+            .child(div().flex_grow(along))
             .child(
                 div()
                     .flex_none()
-                    .ml(at)
-                    .size(thumb)
-                    .rounded(thumb / 2.)
+                    .h_full()
+                    .aspect_square()
+                    .rounded_full()
                     .bg(tokens::mixed(ink, c.background, 1. - faded)),
             )
+            .child(div().flex_grow(1. - along))
             .when(self.invalid, |control| {
                 control.child(tokens::ring_line(px(3.), refused, corner))
             })

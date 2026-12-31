@@ -8,7 +8,7 @@ Glint is a native IDE for macOS, Windows and Linux written in Rust. Goals, in or
 
 - Rust `1.100.0` via `rust-toolchain.toml` (the machine default 1.89 cannot build GPUI).
 - UI: **GPUI** (Zed's GPU UI framework) through **gpui-kit `=0.13.0`**, which pins **gpui-pre
-  `=0.3.16`** (vendored with two patches, `vendor/README.md`). Import GPUI only via
+  `=0.3.16`** (vendored with Glint's patches, `vendor/README.md`). Import GPUI only via
   `use gpui_kit::*;` (it re-exports GPUI). One GPUI step at a time, when gpui-kit releases, in a
   branch of its own. Components: Glint's own, `glint-kit`, on `gpui_kit::base` (gpui-base). gpui-kit
   is taken without its `component` feature: gpui-component is not in the build, and `deny.toml`
@@ -612,7 +612,7 @@ the target goes on for the rest of its time.
   `cargo run -p glint-shot -- <dir>`.
 
 - Sources of the exact versions we build against (read these, not the internet):
-  `vendor/gpui-pre/` (gpui-pre 0.3.16 with Glint's patch; Cargo does not unpack a patched
+  `vendor/gpui-pre/` (gpui-pre 0.3.16 with Glint's patches; Cargo does not unpack a patched
   crate, so for its `examples/` download it: `curl -L
   https://static.crates.io/crates/gpui-pre/gpui-pre-0.3.16.crate | tar xz`),
   `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/` has

@@ -1,9 +1,9 @@
 # Vendored dependencies
 
-## gpui-pre 0.3.16 (GPUI) with the window-zoom, SVG and font patches
+## gpui-pre 0.3.16 (GPUI) with the window-zoom, SVG, font and clipping patches
 
 `vendor/gpui-pre` is [gpui-pre 0.3.16](https://crates.io/crates/gpui-pre) from crates.io
-(Apache-2.0, see `LICENSE-APACHE`) with three Glint patches. The root `Cargo.toml` uses it
+(Apache-2.0, see `LICENSE-APACHE`) with four Glint patches. The root `Cargo.toml` uses it
 through `[patch.crates-io]`, and `exclude = ["vendor"]` keeps it out of the workspace.
 
 ### Window zoom
@@ -72,6 +72,31 @@ Marked `Glint patch (family fallbacks)`. `Theme::resolve_fonts` in `glint-theme`
 
 Drop it when GPUI keeps fallbacks per family itself.
 
+### Clip edges
+
+**Why:** at a zoom or a screen scale that is not a power of two, a place that clips what is in it
+could show one line of the screen's pixels past its edge. Under the fade at the end of a chat that
+line was as bright as the text above the fade. GPUI rounds a clip outward, to the next pixel, and
+what it fills or lays out to the nearest one, and the two came apart twice:
+
+- layout puts every edge on a device pixel and says where it is in logical pixels, and on the way
+  back the number may come out a few ten-thousandths off;
+- a place with a border was clipped at the border's width as asked for, 2.88 device pixels at a zoom
+  of 144% on a Retina screen, while the border is laid out and painted 3 wide.
+
+**What the patch does**, marked `Glint patch (clip edges)`:
+
+- in `src/window.rs`, `cover_bounds` takes an edge that is less than 1/64 of a device pixel outside
+  a pixel for one that is on it. Any other edge is rounded outward as before. The bounds of shadows
+  go through the same function and lose the same extra pixel;
+- in `src/style.rs`, `overflow_mask` rounds a border's width as layout and paint do, for which
+  `src/elements/div.rs` gives it the scale.
+
+`crates/glint-kit/tests/window.rs` checks both (`what_is_cut_ends_at_the_edges_of_its_place`), and
+that an edge inside a pixel keeps the pixel (`a_cut_inside_a_pixel_keeps_the_pixel`).
+
+Drop it when GPUI rounds the edges of a clip and of a fill to the same pixel itself.
+
 ### Upgrading GPUI
 
 1. Copy `src`, `build.rs`, `README.md`, `LICENSE-APACHE`, `resources` and `Cargo.toml` from
@@ -79,7 +104,8 @@ Drop it when GPUI keeps fallbacks per family itself.
 2. Drop the example, bench and test targets from `Cargo.toml`.
 3. Re-apply the marked changes: `patch -p1` of the diff below applies most of them; check
    every marker is back: `Glint patch (window zoom)` (12 in 0.3.16),
-   `Glint patch (SVG pictures)` (1) and `Glint patch (family fallbacks)` (3).
+   `Glint patch (SVG pictures)` (1), `Glint patch (family fallbacks)` (3) and
+   `Glint patch (clip edges)` (2).
 4. One GPUI step at a time, when gpui-kit releases, in a branch of its own.
 
 Until 0.3.16, `vendor/gpui-component` held a patch that made submenus open on the side they

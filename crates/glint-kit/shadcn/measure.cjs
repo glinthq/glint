@@ -1,5 +1,6 @@
-// Reads the numbers of the original in Chromium, at 14 px to a rem, into nova.json, and takes its
-// pictures into pictures/ (git ignores them; the gallery sets them beside the kit's).
+// Reads the numbers of the original in Chromium, at 14 px to a rem (a switch's at the web's 16, as
+// app/src/index.css says), into nova.json, and takes its pictures into pictures/ (git ignores them;
+// the gallery sets them beside the kit's).
 //
 //   cd crates/glint-kit/shadcn/app && npm install && npm run build
 //   NODE_PATH=<where Playwright is> node ../measure.cjs [case...]

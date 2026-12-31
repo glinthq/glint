@@ -102,11 +102,12 @@ pub fn showing_a_code(hosts: Vec<Found>) -> Vec<Found> {
         .into_iter()
         .map(|host| {
             std::thread::spawn(move || {
-                let shows = host
-                    .addresses
-                    .iter()
-                    .any(|address| glint_link::pairing::shows_code(*address, glint_link::VERSION));
-                shows.then_some(host)
+                // The first answer settles it, a "no" too: a computer may have addresses that
+                // are not reached from here, and each of those takes the whole wait.
+                let shows = host.addresses.iter().find_map(|address| {
+                    glint_link::pairing::shows_code(*address, glint_link::VERSION)
+                });
+                (shows == Some(true)).then_some(host)
             })
         })
         .collect();
