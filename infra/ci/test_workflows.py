@@ -130,6 +130,9 @@ class Workflows(unittest.TestCase):
             ("release.yml", "macos", TAG, ["scripts/release-macos.sh", "actions/upload-artifact"]),
             ("store-tool.yml", "linux", DISPATCH, [
                 "cargo build --release --locked -p glint-extensions --bin glint-store", "actions/upload-artifact"]),
+            ("store-tool.yml", "previews", DISPATCH, [
+                "sudo apt-get install", "cargo build --release --locked -p glint-previews --bin glint-previews",
+                "actions/upload-artifact"]),
         ]:
             with self.subTest(workflow=name, job=job_id):
                 ran = steps_that_run(self.workflows[name]["jobs"][job_id], run)
@@ -189,6 +192,10 @@ class Workflows(unittest.TestCase):
         for job in [*jobs.values(), *self.workflows["store-tool.yml"]["jobs"].values()]:
             self.assertEqual([step["uses"] for step in job["steps"]
                               if "cache" in step.get("uses", "") or step.get("uses") == RUST_ACTION], [])
+        # Nor is it built where the other program of the store, with all of GPUI under it, was.
+        built = {job_id: re.findall(r"--bin (\S+)", commands(job))
+                 for job_id, job in self.workflows["store-tool.yml"]["jobs"].items()}
+        self.assertEqual(built, {"linux": ["glint-store"], "previews": ["glint-previews"]})
 
     def test_the_address_of_the_feed_is_checked_first(self):
         steps = self.workflows["release.yml"]["jobs"]["prepare"]["steps"]

@@ -1,0 +1,127 @@
+//! The 30 samples of an icon pack.
+
+use std::path::Path;
+
+use glint_previews::icons;
+use image::{Rgba, RgbaImage};
+use serde_json::json;
+
+use crate::support::{Dir, icon_pack, picture, png_of, sample, square};
+
+const CLEAR: Rgba<u8> = Rgba([0, 0, 0, 0]);
+
+fn has_a_drawing(tile: &RgbaImage) -> bool {
+    tile.pixels().any(|pixel| pixel.0[3] > 0)
+}
+
+/// A PNG of 80 × 40 pixels: `color` on the left half of its width, clear black on the right.
+fn half_png(color: [u8; 4]) -> Vec<u8> {
+    let picture = RgbaImage::from_fn(80, 40, |x, _| if x < 40 { Rgba(color) } else { CLEAR });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("a PNG");
+    bytes.into_inner()
+}
+
+#[test]
+fn samples_follow_the_pack_and_fall_back() {
+    let theme = json!({
+        "iconDefinitions": {
+            "red": { "iconPath": "./red.svg" }, "green": { "iconPath": "./green.svg" },
+            "blue": { "iconPath": "./blue.svg" }, "white": { "iconPath": "./white.svg" },
+            "wide": { "iconPath": "./wide.svg" }, "words": { "iconPath": "./words.svg" },
+            "half": { "iconPath": "./half.png" }, "named": { "iconPath": "./named.svg" },
+        },
+        "folderNames": { "src": "blue", "tests": "green" },
+        "folderNamesExpanded": { "src": "red" },
+        "fileNames": { "package.json": "red", "Dockerfile": "wide" },
+        "fileExtensions": { "json": "blue", "ts": "blue", "test.ts": "green", "js": "words", "png": "half", "mp4": "named" },
+        "languageIds": { "rust": "red", "typescript": "red" },
+        "light": { "folderNames": { "tests": "white" }, "fileExtensions": { "ts": "white" }, "languageIds": { "rust": "blue" } },
+    });
+    // It draws far outside its own bounds.
+    let wide = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="-99" width="299" height="16" fill="#ff0000"/></svg>"##;
+    let words = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><text x="1" y="12" font-family="No Such Font" font-size="12" fill="#ff0000">JS</text></svg>"##;
+    let named = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><image width="16" height="16" href="half.png"/></svg>"##;
+    let files = icon_pack(
+        "icons-squares",
+        &theme,
+        &[
+            ("red.svg", &square("#ff0000")),
+            ("green.svg", &square("#00ff00")),
+            ("blue.svg", &square("#0000ff")),
+            ("white.svg", &square("#ffffff")),
+            ("wide.svg", wide),
+            ("words.svg", words),
+            ("half.png", &half_png([255, 255, 255, 255])),
+            ("named.svg", named),
+        ],
+    );
+    let dir = Dir::new("samples");
+    let pack = glint_previews::pack::folder(&dir.unpacked("squares", &files)).expect("the pack");
+    assert_eq!(pack.entry.icons[0].count, 8);
+    let pack = serde_json::to_value(pack).expect("JSON");
+    let entry = &pack["icons"][0];
+
+    let [red, green, blue, white] =
+        [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255; 3]].map(|[r, g, b]| Rgba([r, g, b, 255]));
+    for (light, side, tests, typescript, rust) in [
+        (false, "dark", green, blue, red),
+        (true, "light", white, white, blue),
+    ] {
+        let picture = picture(&pack, &entry[side]);
+        let own = png_of(&icons::own(light).expect("Glint's own"));
+        for (name, color, why) in [
+            ("src/", red, "the open folder's own name"),
+            ("tests/", tests, "a folder's name"),
+            ("package.json", red, "a file's name, before its ending"),
+            ("tsconfig.json", blue, "an ending"),
+            ("index.ts", typescript, "an ending, before the language"),
+            ("theme.test.ts", green, "the longest ending"),
+            ("lib.rs", rust, "a language"),
+            ("Dockerfile", red, "a name, and a drawing cut at the sample"),
+        ] {
+            let tile = sample(&picture, name);
+            assert!(tile.pixels().all(|p| *p == color), "{side} {name}: {why}");
+        }
+        for name in [
+            "components/",
+            ".github/",
+            "App.tsx",
+            "deploy.yml",
+            "LICENSE",
+        ] {
+            let (tile, glints) = (sample(&picture, name), sample(&own, name));
+            assert!(tile == glints, "{side} {name}: a gap shows Glint's own");
+        }
+        // The letters are there, whatever font the icon names.
+        assert!(has_a_drawing(&sample(&picture, "server.js")), "{side}");
+        // A picture that the icon names by its path is not opened.
+        assert!(!has_a_drawing(&sample(&picture, "teaser.mp4")), "{side}");
+        // Twice as wide as high: in the middle, with no dark edge where it ends.
+        let tile = sample(&picture, "photo.png");
+        assert_eq!(*tile.get_pixel(5, 20), white);
+        for clear in [(5, 5), (5, 34), (30, 20)] {
+            assert_eq!(tile.get_pixel(clear.0, clear.1).0[3], 0, "{clear:?}");
+        }
+        assert!(
+            tile.pixels()
+                .all(|p| p.0[3] == 0 || p.0[..3] == [255, 255, 255])
+        );
+    }
+}
+
+/// The languages are written down in this crate, so that the program does not carry every grammar.
+#[test]
+fn sample_languages_are_glints() {
+    let names = icons::names();
+    assert_eq!(names.len(), 30);
+    for name in names.iter().filter(|name| !name.ends_with('/')) {
+        assert_eq!(
+            icons::language(name),
+            glint_syntax::detect(Path::new(name)).map(glint_syntax::LanguageId::as_str),
+            "{name}"
+        );
+    }
+}

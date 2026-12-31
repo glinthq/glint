@@ -1,7 +1,8 @@
-# Store tool: builds glint-store for glinthq/extensions, whose workflows check a pull request with it,
-# build the archives and sign the store's index. That repository keeps the program in its release
-# `tools` and pins its SHA-256, which this run prints, so anyone can see which commit the program that
-# signs the store was built from.
+# Store tool: builds the two programs of glinthq/extensions. Its workflows check a pull request with
+# glint-store, build the archives and sign the store's index with it; glint-previews makes the colors and
+# the pictures that the website shows of a theme or an icon pack. That repository keeps the programs in
+# its release `tools` and pins their SHA-256, which this run prints, so anyone can see which commit the
+# program that signs the store was built from.
 #
 # Started by hand, when the store needs a newer one. It publishes nothing and holds no secret.
 # infra/ci/test_workflows.py checks this file.
@@ -42,4 +43,35 @@ jobs:
         with:
           name: glint-store-linux-x86_64
           path: glint-store-linux-x86_64
+          if-no-files-found: error
+
+  # On a machine of its own: this program is built with GPUI, and the hundreds of crates and the packages
+  # that come with it stay away from the one that gets the store's key.
+  previews:
+    name: Previews
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # The headers of the libraries GPUI talks to, as the README lists them.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxcb1-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libasound2-dev
+
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      # Without the cache and outside the checkout, for the reasons above.
+      - name: glint-previews
+        run: |
+          cargo build --release --locked -p glint-previews --bin glint-previews --target-dir "$RUNNER_TEMP/target"
+          mv "$RUNNER_TEMP/target/release/glint-previews" glint-previews-linux-x86_64
+          sha256sum glint-previews-linux-x86_64 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glint-previews-linux-x86_64
+          path: glint-previews-linux-x86_64
           if-no-files-found: error
