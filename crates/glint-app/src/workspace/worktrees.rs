@@ -252,6 +252,15 @@ impl Workspace {
                 self.run_command("glint.machines.show", window, cx);
                 return true;
             }
+            if self.root(cx).is_none() {
+                let locale = glint_ui::locale(cx);
+                let why = glint_l10n::tr!(
+                    locale,
+                    "A chat on another machine works on a project from GitHub."
+                );
+                self.say_open_a_folder(why, cx);
+                return true;
+            }
             let from = self
                 .chat_in_front(false, window, cx)
                 .map(|chat| chat.entity_id());

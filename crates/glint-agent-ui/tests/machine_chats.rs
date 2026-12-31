@@ -181,6 +181,16 @@ fn commit(dir: &TempDir) {
 }
 
 /// A chat with nothing in it yet.
+/// What the settings say: `machines` to go to, and the one the last chat went to.
+fn options(machines: &[MachineSettings], kept: &str) -> WorktreeOptions {
+    WorktreeOptions {
+        git: git_options(),
+        machines: machines.to_vec(),
+        machine: kept.into(),
+        ..Default::default()
+    }
+}
+
 struct Chat {
     window: AnyWindowHandle,
     view: Entity<AgentView>,
@@ -197,12 +207,7 @@ impl Chat {
     ) -> Self {
         cx.executor().allow_parking();
         let root = project.path().to_path_buf();
-        let options = WorktreeOptions {
-            git: git_options(),
-            machines: machines.to_vec(),
-            machine: kept.into(),
-            ..Default::default()
-        };
+        let options = options(machines, kept);
         let (window, view) = open(cx, move |window, cx| {
             let mut view = AgentView::new(Some(root), "/nonexistent/claude", window, cx);
             view.set_worktree_options(options, Place::Local, cx);
@@ -586,8 +591,13 @@ fn a_failed_start_loses_nothing(cx: &mut TestAppContext) {
     let chat = Chat::open(cx, &project, &[home_pc()], "pc");
     let why = "npm ci in the worktree: exit 1";
     held(&pc.refusals).push(Refused::Step(why.into()));
-    chat.send(cx, "Fix the caret");
+    chat.submit(cx, "Fix the caret");
+    // The next chat is to work here, as the person picked in another one meanwhile.
+    chat.view.update(cx, |view, cx| {
+        view.set_worktree_options(options(&[home_pc()], ""), Place::Local, cx);
+    });
     chat.until(cx, "the refusal", |view| !view.messages_wait());
+    assert_eq!(chat.place(cx), (Place::Machine, "Home PC".into()));
     assert_eq!(
         chat.notes(cx),
         [format!("Could not start on Home PC: {why}")]

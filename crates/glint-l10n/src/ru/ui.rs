@@ -424,6 +424,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Open a folder first", "Сначала откройте папку"),
     (
         "",
+        "A chat on another machine works on a project from GitHub.",
+        "Чат на другой машине работает с проектом из GitHub.",
+    ),
+    (
+        "",
         "A dev server runs in a project's folder.",
         "Dev-сервер запускается в папке проекта.",
     ),

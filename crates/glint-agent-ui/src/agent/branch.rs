@@ -5,8 +5,9 @@
 //!
 //! Every call but the names is blocking, and goes over the network for a worktree there.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use anyhow::Context as _;
 use glint_platform::remote::{Error, Machine};
@@ -55,7 +56,7 @@ pub(super) struct Far {
     pub(super) worktree: String,
     /// The chat's record: its work is kept here under this name.
     pub(super) chat: String,
-    /// Held while git runs in the worktree there: two at once would write one index.
+    /// Held while git runs in the worktree there ([`Far::one_at_a_time`]).
     pub(super) one_at_a_time: Arc<Mutex<()>>,
 }
 
@@ -114,6 +115,20 @@ fn known(publish: Result<Publish, glint_project::git::GitError>) -> Option<Publi
 }
 
 impl Far {
+    /// The lock of the chat `chat`: whatever window or menu asks git there, one waits for the other,
+    /// as both sides keep what was read last under the chat's name.
+    pub(super) fn one_at_a_time(chat: &str) -> Arc<Mutex<()>> {
+        static LOCKS: Mutex<BTreeMap<String, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+        let mut locks = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(lock) = locks.get(chat).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let lock = Arc::default();
+        locks.insert(chat.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
     fn git(&self) -> Git {
         Git::new(self.machine.clone())
     }

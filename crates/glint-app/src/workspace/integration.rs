@@ -228,31 +228,49 @@ impl Workspace {
             let place = (current.read(cx).tool().read(cx).place()
                 == glint_agent_ui::agent::Place::Worktree)
                 .then_some(glint_agent_ui::agent::Place::Worktree);
-            self.open_agent_chat_beside(Some(current.entity_id()), None, None, place, window, cx);
-            let agents = self.items_of::<glint_tabs::items::tools::AgentItem>(cx);
-            agent = agents
-                .iter()
-                .find(|item| {
-                    item.entity_id() != current.entity_id() && self.is_shown(item.entity_id(), cx)
-                })
-                .cloned()
-                .or(agent);
+            agent = self.chat_beside(&current, place, window, cx).or(agent);
         }
         agent
     }
 
-    /// The chat for what is about the project's folder here: the one Add to Chat picks, else, when
-    /// that one is at work on another machine, a new one beside it.
+    /// A new blank chat beside `current`, in front.
+    fn chat_beside(
+        &mut self,
+        current: &Entity<glint_tabs::items::tools::AgentItem>,
+        place: Option<glint_agent_ui::agent::Place>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<glint_tabs::items::tools::AgentItem>> {
+        let current = current.entity_id();
+        self.open_agent_chat_beside(Some(current), None, None, place, window, cx);
+        self.items_of::<glint_tabs::items::tools::AgentItem>(cx)
+            .into_iter()
+            .find(|item| item.entity_id() != current && self.is_shown(item.entity_id(), cx))
+    }
+
+    /// The chat for what is about the project's folder here: the one Add to Chat picks. When that
+    /// one works on another machine, or is to go to one with its first message, a new one beside it
+    /// that works in the folder: a chat goes only where the person sent it.
     pub(super) fn chat_for_this_folder(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<glint_tabs::items::tools::AgentItem>> {
+        use glint_agent_ui::agent::Place;
+        let none = self
+            .items_of::<glint_tabs::items::tools::AgentItem>(cx)
+            .is_empty();
         let chat = self.chat_for_reference(false, window, cx)?;
-        match chat.read(cx).tool().read(cx).has_begun_elsewhere() {
-            true => self.chat_for_reference(true, window, cx),
-            false => Some(chat),
+        let view = chat.read(cx).tool().clone();
+        if !view.read(cx).runs_elsewhere() {
+            return Some(chat);
         }
+        if none {
+            // Made just now, for this.
+            view.update(cx, |view, cx| view.start_in(Place::Local, cx));
+            return Some(chat);
+        }
+        self.chat_beside(&chat, Some(Place::Local), window, cx)
     }
 
     /// A chat needs more room than an outline: widens a side panel that shows one and still has
@@ -277,8 +295,8 @@ impl Workspace {
 
     /// Gives `folder`'s comments on changed lines to a chat: the chat of the worktree a Review tab
     /// is bound to (`worktree`), else a chat working in the worktree at `folder`, else the chat Add
-    /// to Chat picks (in sight, the first, a new one), and never one at work on another machine,
-    /// which does not have these lines. The chat comes to the front. When no chat can take them, a
+    /// to Chat picks (in sight, the first, a new one), and never one that works on another machine
+    /// or is to go to one, which does not have these lines. The chat comes to the front. When no chat can take them, a
     /// toast says so and they stay.
     pub(crate) fn send_review_comments(
         &mut self,
@@ -424,7 +442,15 @@ impl Workspace {
                 }
                 return true;
             }
-            None => self.chat_for_reference(false, window, cx),
+            None => self.chat_for_this_folder(window, cx),
+        };
+        // Issues are looked for here, so a blank chat that is to go to another machine is left as
+        // it is. One at work there says why it cannot.
+        let chat = match chat {
+            Some(chat) if chat.read(cx).tool().read(cx).is_to_go_elsewhere() => {
+                self.chat_for_this_folder(window, cx)
+            }
+            chat => chat,
         };
         let Some(chat) = chat else {
             return true;
@@ -594,6 +620,12 @@ impl Workspace {
             .items_of::<AgentItem>(cx)
             .into_iter()
             .find(|chat| !before.contains(&chat.entity_id()))?;
+        let view = new.read(cx).tool().clone();
+        if view.read(cx).is_to_go_elsewhere() {
+            view.update(cx, |view, cx| {
+                view.start_in(glint_agent_ui::agent::Place::Local, cx)
+            });
+        }
         reviews(&new, cx).then_some(new)
     }
 
@@ -656,7 +688,7 @@ impl Workspace {
                     .find(|agent| self.is_shown(agent.entity_id(), cx))
                     .or_else(|| agents.first())
                     // A new chat gets them, then.
-                    .filter(|agent| !agent.read(cx).tool().read(cx).has_begun_elsewhere())
+                    .filter(|agent| !agent.read(cx).tool().read(cx).runs_elsewhere())
                     .cloned()?
             }
         };

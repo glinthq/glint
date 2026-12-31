@@ -3,7 +3,6 @@
 //! ([`super::worktree`]); what git does is [`super::branch`]'s.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use glint_agent::history::SessionSummary;
 use glint_agent::remote_chat::{Head, Over, Record, There};
@@ -43,13 +42,7 @@ impl WorkThere {
 }
 
 /// The branch of the chat of `record` on `machine`; its project is `project` here.
-fn branch_there(
-    project: PathBuf,
-    there: &There,
-    record: &Record,
-    machine: Machine,
-    one_at_a_time: Arc<Mutex<()>>,
-) -> ChatBranch {
+fn branch_there(project: PathBuf, there: &There, record: &Record, machine: Machine) -> ChatBranch {
     ChatBranch {
         project,
         name: there.branch.clone(),
@@ -64,7 +57,7 @@ fn branch_there(
             clone: there.project.clone(),
             worktree: there.worktree.clone(),
             chat: record.id().to_owned(),
-            one_at_a_time,
+            one_at_a_time: Far::one_at_a_time(record.id()),
         })),
     }
 }
@@ -150,9 +143,8 @@ impl AgentView {
         }
         let (there, record) = (self.session.there()?, self.session.record()?);
         let machine = self.session.remote()?.machine.clone();
-        let one_at_a_time = self.machine.one_at_a_time.clone();
         let project = self.project_root();
-        Some(branch_there(project, there, record, machine, one_at_a_time))
+        Some(branch_there(project, there, record, machine))
     }
 
     /// Why nothing can be done on the chat's machine now: it does not answer.
@@ -277,8 +269,10 @@ impl AgentView {
 
     // ----- removing -----
 
-    /// The chat's worktree on the other machine is over, now and when the chat is opened again.
+    /// The chat's worktree on the other machine is over, now and when the chat is opened again. Its
+    /// agent has nothing to work in, and holds no place there.
     pub(super) fn over_there(&mut self, over: Over) {
+        self.session.end_agent();
         self.session.worktree_there_is(over);
         self.worktree.ended = self.session.there().and_then(ended_there);
         self.worktree.preview = None;
@@ -383,8 +377,7 @@ impl AgentView {
                 .iter()
                 .find(|machine| machine.id == there.machine)?;
             let remote = app?.remote(machine).ok()?;
-            let one_at_a_time = Arc::default();
-            let branch = branch_there(folder, &there, &record, remote.machine, one_at_a_time);
+            let branch = branch_there(folder, &there, &record, remote.machine);
             Some(RemovalThere {
                 at_work: busy,
                 ..RemovalThere::of(branch)
@@ -447,20 +440,14 @@ impl AgentView {
                     }
                 })?;
             }
-            // The agent may have worked on since the person was told what goes.
-            let now = match branch.loss(&git) {
-                Ok(now) => Some(now),
-                Err(Unread::Refused(why)) => {
-                    log::warn!("agent chat: what a removed worktree has is not known: {why}");
-                    None
-                }
-                Err(error) => return Err(error),
-            };
-            if told.is_nothing() && now.as_ref().is_some_and(|now| !now.is_nothing()) {
-                return Ok(now);
+            // The agent may have worked on since the person was told what goes. What cannot be read
+            // now stays there: nobody knows what would be lost.
+            let now = branch.loss(&git)?;
+            if told.is_nothing() && !now.is_nothing() {
+                return Ok(Some(now));
             }
-            // A branch whose commits the base may not have stays there.
-            let merged = now.is_some_and(|now| now.unmerged_commits == 0);
+            // A branch whose commits the base does not have stays there.
+            let merged = now.unmerged_commits == 0;
             branch.remove_there(&git, merged).map(|()| None)
         });
         cx.spawn(async move |this, cx| {

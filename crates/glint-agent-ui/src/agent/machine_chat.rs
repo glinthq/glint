@@ -47,8 +47,6 @@ pub(super) struct MachineChat {
     _progress: Option<Task<()>>,
     /// What the chat did there, as it was read last ([`super::machine_work`]).
     pub(super) work: Option<Work>,
-    /// Held while git runs in the worktree there.
-    pub(super) one_at_a_time: Arc<Mutex<()>>,
     /// The work is being read.
     pub(super) reading: bool,
     /// Compares it with this computer's git again.
@@ -136,9 +134,9 @@ impl AgentView {
             || self.goes_there()
     }
 
-    /// Whether the chat has begun on another machine: it cannot do anything here any more.
-    pub fn has_begun_elsewhere(&self) -> bool {
-        self.runs_elsewhere() && !self.takes_a_chat()
+    /// Whether the chat is blank and goes to another machine with its first message.
+    pub fn is_to_go_elsewhere(&self) -> bool {
+        self.goes_there()
     }
 
     /// The chat's worktree on another machine is being made.
@@ -391,6 +389,9 @@ impl AgentView {
             self.session.remove_entry(failed);
             self.worktree.notes.remove(&failed);
         }
+        // The next chat may be sent elsewhere meanwhile: this one is bound to go here.
+        self.worktree.picked = Some(Place::Machine);
+        self.machine.picked = Some(machine.id.clone());
         let name = machine.shown_name().to_owned();
         let shown = self.session.show_message(text, &attachments);
         let note = self

@@ -284,7 +284,8 @@ const WORKS_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Ends the sessions there that nothing needs: of chats this computer has no record of any more (one
 /// was removed while the machine was away), and of chats that were closed with Glint a while ago:
-/// with nothing to do, or in a turn that is long over. `open` are the records of the chats that are open now.
+/// with nothing to do, or in a turn that is long over. `open` are the records of the chats that are
+/// open now.
 pub fn sweep(settings: &MachineSettings, open: &HashSet<String>) -> Result<(), Refusal> {
     let Some(folder) = records() else {
         return Ok(());
@@ -299,10 +300,14 @@ pub fn sweep(settings: &MachineSettings, open: &HashSet<String>) -> Result<(), R
         };
         let head = known.iter().find(|(record, _)| record.id() == chat);
         let needed = open.contains(chat)
-            || head.is_some_and(|(_, head)| {
-                let stays = if head.busy { WORKS_FOR } else { IDLE_FOR };
-                !head.modified().elapsed().is_ok_and(|since| since > stays)
-            });
+            || match head {
+                Some((_, head)) => {
+                    let stays = if head.busy { WORKS_FOR } else { IDLE_FOR };
+                    !head.modified().elapsed().is_ok_and(|since| since > stays)
+                }
+                // One that cannot be read now says nothing of its agent.
+                None => remote_chat::has(&folder, chat),
+            };
         if needed {
             continue;
         }

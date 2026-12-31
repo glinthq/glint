@@ -58,8 +58,7 @@ impl Workspace {
     /// when it has one), else on the project. Set Up with the Agent asks that chat, else the
     /// one ⌘L shows (the first, or a new one), brought into sight. A chat with no folder works
     /// in the home folder, which is no project's: it hides its Preview button, and here it
-    /// counts as no chat. So does one whose agent works on another machine; one that was only to
-    /// go there starts here for this.
+    /// counts as no chat. So does one whose agent works on another machine, or is to.
     pub(crate) fn run_preview_command(
         &mut self,
         id: &str,
@@ -91,7 +90,7 @@ impl Workspace {
                     chat.focus_prompt(window, cx);
                     chat.set_up_preview(cx);
                 }),
-                None => self.say_open_a_folder(cx),
+                None => self.say_a_server_needs_a_folder(cx),
             }
             return;
         }
@@ -109,7 +108,7 @@ impl Workspace {
             }),
         };
         let Some(target) = target else {
-            self.say_open_a_folder(cx);
+            self.say_a_server_needs_a_folder(cx);
             return;
         };
         let host: Host = Rc::new(WorkspaceWindow(cx.entity().downgrade()));
@@ -117,17 +116,21 @@ impl Workspace {
     }
 
     /// A Preview command found no folder to act on.
-    fn say_open_a_folder(&mut self, cx: &mut Context<Self>) {
+    fn say_a_server_needs_a_folder(&mut self, cx: &mut Context<Self>) {
+        let locale = glint_ui::locale(cx);
+        let why = glint_l10n::tr!(locale, "A dev server runs in a project's folder.");
+        self.say_open_a_folder(why, cx);
+    }
+
+    /// A command that needs a project's folder ran without one: `why` it does.
+    pub(super) fn say_open_a_folder(&mut self, why: &'static str, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
         self.notify(
             glint_base::notifications::Notification::info(glint_l10n::tr!(
                 locale,
                 "Open a folder first"
             ))
-            .message(glint_l10n::tr!(
-                locale,
-                "A dev server runs in a project's folder."
-            )),
+            .message(why),
             cx,
         );
     }

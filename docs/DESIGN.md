@@ -1700,8 +1700,8 @@ its tooltip ⌘↵ with the diff in focus, no key side by side; "Send to Chat" w
 and for a Review whose chat is closed). Send makes one message — "Comments on the changes:", then
 for each comment `path:line` (an old line's with "(removed)", and "(file no longer changed)" for a
 file Changes no longer lists), at most 20 quoted lines and the text, files in Changes' order — and
-gives it to the worktree's chat for a Review, else to the chat in sight, the first or a new one,
-which comes to the front. It goes as typed text does, and the comments clear;
+gives it to the worktree's chat for a Review, else to the chat in sight, the first or a new one
+(never one on another machine, which does not have these lines), which comes to the front. It goes as typed text does, and the comments clear;
 `glint.review.send: "field"` puts it after the field's text instead. When no chat can take it (a
 Review's chat is closed), a warning toast says "No chat can take the comments" and they stay.
 Comments belong to the folder: every diff of its working tree shows them, they follow their line's
@@ -2387,18 +2387,19 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
     uncommitted changes stay on this Mac · 2 commits are not pushed". The palette has New Chat on
     Another Machine (as built).
   - **Never moved by itself**: a kept machine that cannot take the chat stays in the button, in
-    amber, with the reason under the field and **Use This Mac**, which starts this one chat here and
-    leaves the pick for the next. A start that fails gives the message back to the field, as a
-    worktree's.
+    amber, with the reason under the field and **Use This Mac**. As built, that starts this one chat
+    here and leaves the pick for the next. A start that fails gives the message back to the field, as
+    a worktree's. What is about the files here (comments on changes, Find Issues, Set Up Preview)
+    goes, as built, to a chat that works here, or to a new one beside the chat for the machine.
   - **At work**: "Created glint/… on Home PC from main at 4496b66"; the ended turn says "Worked for
     41m on Home PC"; the chat's row in Chats names the machine. The trace names paths against the
     folder there, and a file opens read-only. A picture goes with a message; another file only when
     it is in the project there, else the field says "notes.txt is not on Home PC".
-  - **Away**: when the machine is silent for 15 seconds, above the field in amber, "Home PC does not
-    answer · as of 14:20", and in faint text "The agent may still be working there. Its changes come
-    here when the machine is back." The mockup's Try Again is left out, as built: Glint tries by
-    itself, at least every 10 seconds. A message written meanwhile waits in the queue and goes once.
-    What the agent did comes whole, after a restart of Glint too.
+  - **Away**: when the machine is silent for 15 seconds (as built), above the field in amber, "Home
+    PC does not answer · as of 14:20", and in faint text "The agent may still be working there. Its
+    changes come here when the machine is back." The mockup's Try Again is left out, as built: Glint
+    tries by itself, at least every 10 seconds. A message written meanwhile waits in the queue and
+    goes once. What the agent did comes whole, after a restart of Glint too.
   - **Taking the work**: the bar and Review read the work there, committed or not, with no checkout
     here. Merge and Pull Request first commit what is left there and push the branch, then act as a
     Worktree chat's; the card says "from Home PC". Resolve in Chat asks the agent there.

@@ -337,6 +337,13 @@ fn a_chat_runs_on_the_pc(cx: &mut TestAppContext) {
     let named = app.new_by(|app| app.run("glint.agent.newMachineChat"));
     let place = named.read_with(app.cx, |chat, _| chat.where_label());
     assert_eq!(place, "Home PC");
+
+    // With no folder open there is no project to take there.
+    app.goes_to_window(None);
+    let chats = app.chats().len();
+    app.run("glint.agent.newMachineChat");
+    common::notification("Open a folder first", &app.workspace, app.cx);
+    assert_eq!(app.chats().len(), chats);
 }
 
 /// A permission is given, a turn is steered, and stopped, and what is written meanwhile waits its
@@ -771,6 +778,7 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
     let pc = Pc::new(&project);
     pc.agent(NAME, 1, &[writes("scratch.rs", "s")]);
     pc.agent("the-other-one", 1, &[vec![Step::Wait("never".into())]]);
+    pc.agent("the-gone-one", 1, &[replies("Done.")]);
     let mut app = pc.open(&project, json!({}), cx);
     let ended = |chat: &Chat, cx: &mut VisualTestContext| {
         chat.read_with(cx, |chat, _| chat.worktree_ended().map(|it| it.text()))
@@ -781,6 +789,20 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
     assert_eq!(card.title, format!("Remove the worktree {BRANCH}?"));
     let line = "1 changed file that is not committed will be lost.";
     assert_eq!(card.lines, [line]);
+    // What is there cannot be read any more: nothing goes that nobody knows of.
+    let worktree = pc.worktree(NAME);
+    let dir = git(&worktree, &["rev-parse", "--absolute-git-dir"]);
+    let index = Path::new(&dir).join("index");
+    let kept = std::fs::read(&index).expect("git's index");
+    std::fs::write(&index, "no index").expect("a broken one");
+    app.press("Remove", &chat);
+    app.until("why not", |app| !app.errors(&chat).is_empty());
+    let why = app.errors(&chat).concat();
+    assert!(why.contains("Could not remove the worktree"), "{why}");
+    assert!(worktree.join("scratch.rs").exists());
+    std::fs::write(&index, kept).expect("git's index");
+    app.run("glint.agent.removeWorktree");
+    app.card_with("Remove", &chat);
     app.press("Remove", &chat);
     app.until("the removal", |app| ended(&chat, app.cx).is_some());
     let text = "This chat's worktree was removed.";
@@ -790,6 +812,15 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
     assert_eq!(git(&pc.clone(), &branches), "refs/heads/main");
     until_there("its agent's end", || pc.runs() == 0);
     app.close(chat);
+
+    // Somebody removed it there: its agent has nothing to work in.
+    let gone = app.chat_there("The gone one");
+    assert_eq!(pc.runs(), 1);
+    std::fs::remove_dir_all(pc.worktree("the-gone-one")).expect("the worktree");
+    app.run("glint.agent.removeWorktree");
+    app.until("its end", |app| ended(&gone, app.cx).is_some());
+    until_there("its agent's end", || pc.runs() == 0);
+    app.close(gone);
 
     // In a turn too: with the PC silent nobody knows when that ends.
     let other = app.blank_chat();
@@ -882,8 +913,13 @@ fn a_chat_left_at_work_gives_its_place_back(cx: &mut TestAppContext) {
     let records = glint_pickers::machines::chats::records().expect("a folder for its data");
     let (record, _) = remote_chat::list(&records).remove(0);
     let head = records.join(format!("{}.json", record.id()));
+    let text = std::fs::read_to_string(&head).expect("its record");
+    // One that cannot be read says nothing of its agent, which goes on.
+    std::fs::write(&head, "{").expect("a broken record");
+    let swept = app.cx.update(|_, cx| machine_chats::sweep(cx));
+    app.until("the look at the PC", |_| swept.is_ready());
+    assert_eq!(pc.runs(), 1);
     for (hours, runs) in [(23, 1), (25, 0)] {
-        let text = std::fs::read_to_string(&head).expect("its record");
         let mut kept: Value = serde_json::from_str(&text).expect("JSON");
         assert_eq!(kept["busy"], true);
         let ago = Duration::from_secs(hours * 60 * 60);
@@ -914,6 +950,21 @@ fn what_is_about_this_folder_stays_here(cx: &mut TestAppContext) {
     assert_eq!(why.as_deref(), Some("It works on another machine."));
 
     app.new_chats_talk_to("here", &[vec![]]);
+    // Nor does what is about this folder move a chat that is only to go there.
+    let aimed = app.blank_chat();
+    app.goes_there(&aimed);
+    for command in ["glint.review.findIssues", "glint.preview.setUp"] {
+        app.bring_to_front(&aimed);
+        let here = app.new_by(|app| app.run(command));
+        assert_eq!(app.said(&here).len(), 1, "{command}");
+        let place = |chat: &Chat, cx: &mut VisualTestContext| {
+            chat.read_with(cx, |chat, _| chat.where_label())
+        };
+        assert_eq!(place(&here, app.cx), "Local", "{command}");
+        assert_eq!(place(&aimed, app.cx), "Home PC", "{command}");
+        assert!(app.said(&aimed).is_empty(), "{command}");
+    }
+
     project.write("src/lib.rs", "pub fn a() { b() }\n");
     let tool = app.changes();
     let line = "pub fn a() { b() }";
@@ -984,4 +1035,9 @@ fn nothing_secret_is_sent(cx: &mut TestAppContext) {
         }
     }
     assert!(read > 10, "only {read} files there");
+    // git keeps what it has packed: every version of every file, whatever branch it is on.
+    let all = ["cat-file", "--batch", "--batch-all-objects", "--unordered"];
+    let kept = git(&pc.clone(), &all);
+    assert!(kept.contains("pub fn a()"), "{kept}");
+    assert!(!kept.contains("hunter2"), "{kept}");
 }
