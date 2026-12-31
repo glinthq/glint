@@ -245,6 +245,9 @@ class Workflows(unittest.TestCase):
     def test_how_the_store_uploads(self):
         workflows.check_how_the_store_uploads(self)
 
+    def test_the_stores_previews(self):
+        workflows.check_the_stores_previews(self)
+
     def test_the_rulesets(self):
         """What docs/OPEN-SOURCE.md promises about `main`, tags and branches, here and in the store's repository."""
         owner = [{"actor_id": 348170372, "actor_type": "User", "bypass_mode": "always"}]

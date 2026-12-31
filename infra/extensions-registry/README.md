@@ -77,13 +77,15 @@ version pinned in `components.sh`, and puts it into the archive. A `.wasm` file 
 is never taken.
 
 Building runs the author's build scripts and macros, so it is kept apart from everything worth
-stealing. `check.yml` and `publish.yml` each have two jobs:
+stealing. `check.yml` and `publish.yml` each have these two jobs:
 
 - `code` builds, each extension as a user of its own. It has no secret, and its token can only read
   this public repository;
 - the second job (`check`, or `publish` with the store key) takes the components as files. It builds
   no code and runs none: it always gives `glint-store` a `--component`, so an extension whose code
   did not build fails there and says so.
+
+`publish.yml` has a third, `previews` (below), which builds no code either.
 
 `bump.yml` can write to the repository, so it builds no code: an extension of the team's that has
 some is bumped by hand.
@@ -110,7 +112,12 @@ main alone may use:
   run again by hand loses nothing and builds nothing twice. One extension that fails to
   build does not hold the others back; the run goes red at its end and names it;
 - writes the index with the sequence in `index-state.json` plus one, and signs it;
-- uploads it to the release `index`, and commits the new sequence to `index-state.json`.
+- uploads it to the release `index`, and commits the new sequence to `index-state.json`;
+- makes `previews.json` for [the website](https://tryglint.dev/extensions/) with `glint-previews`, from
+  the archives of all theme and icon packs, and uploads it to the same release: the colors of every theme
+  and samples of every pack's icons, as Glint itself draws them. Nothing installs from it, so it is not
+  signed, and the job that makes it cannot see the store key. A pack that cannot be drawn makes the run
+  red; it is published all the same, and the website shows it without a picture.
 
 The index keeps each extension's five newest versions. `https://extensions.tryglint.dev`
 serves the release `index` and the archives (`infra/extensions-worker` in the Glint
@@ -195,10 +202,12 @@ Done once, by the owner, by hand:
    the secret `STORE_KEY` of an environment `store` (Settings → Environments) that admits the
    branch `main` and nothing else. A secret of the whole repository would be there for a workflow
    on any branch.
-3. The tool: run the workflow `Store tool` in Glint's repository, which builds `glint-store` on
-   GitHub's runner and prints its SHA-256. Upload the program to this repository's release `tools`
-   as `glint-store-linux-x86_64`, and write the SHA-256 into `GLINT_STORE_SHA256` in each workflow.
-   A newer tool goes the same way. Extensions with code need the tool of Glint 0.10.0 or newer:
-   renew it before these workflows first run, since an older one does not know `--component`.
+3. The tools: run the workflow `Store tool` in Glint's repository, which builds `glint-store` and
+   `glint-previews` on GitHub's runners and prints their SHA-256. Upload the programs to this
+   repository's release `tools` as `glint-store-linux-x86_64` and `glint-previews-linux-x86_64`, and
+   write the SHA-256 of the first into `GLINT_STORE_SHA256` in each workflow and that of the second into
+   `GLINT_PREVIEWS_SHA256` in `publish.yml`. A newer one goes the same way. Extensions with code need the
+   `glint-store` of Glint 0.10.0 or newer: renew it before these workflows first run, since an older one
+   does not know `--component`.
 4. The worker: deploy `infra/extensions-worker` (`npm run deploy` there) and point
    `extensions.tryglint.dev` at it. It reads a public repository's releases without a token.
