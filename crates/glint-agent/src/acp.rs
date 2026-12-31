@@ -2198,6 +2198,7 @@ impl Client {
                 return;
             }
         };
+        let question = matches!(kind, AskKind::Questions { .. });
         self.asks.insert(
             key.clone(),
             Ask {
@@ -2205,7 +2206,7 @@ impl Client {
                 kind,
             },
         );
-        thread.ask(key, request);
+        thread.ask(key, request, question);
     }
 }
 

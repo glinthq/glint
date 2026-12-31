@@ -229,6 +229,43 @@ fn the_agent_gets_the_answers(cx: &mut TestAppContext) {
     assert_eq!(chat.answer(cx)["behavior"], "deny");
 }
 
+/// The panel and the regular chat compete for one live question. Only the
+/// first valid answer can reach the agent.
+#[gpui_kit::test]
+fn panel_answers_only_a_live_question_once(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer::{Choice, Text};
+    let chat = asked(cx, &questions());
+    let question = cx.update(|cx| chat.view.read(cx).panel_questions().remove(0));
+    assert_eq!(question.items.len(), 3);
+    let answer = |cx: &mut TestAppContext, choices: &[glint_agent_ui::agent::panel::Answer]| {
+        cx.update(|cx| {
+            chat.view
+                .update(cx, |view, cx| view.answer_panel(&question, choices, cx))
+        })
+    };
+    assert!(!answer(cx, &[Choice(vec![0])]));
+    assert!(!answer(
+        cx,
+        &[Choice(vec![9]), Choice(vec![1]), Choice(vec![0])]
+    ));
+    assert!(!answer(
+        cx,
+        &[Choice(vec![0, 1]), Choice(vec![1]), Choice(vec![0])]
+    ));
+    let all = [
+        Choice(vec![1]),
+        Choice(vec![0, 1]),
+        Text("Only on this computer".into()),
+    ];
+    assert!(answer(cx, &all));
+    assert!(!answer(cx, &all));
+    let reply = chat.answer(cx);
+    let given = &reply["updatedInput"]["answers"];
+    assert_eq!(given["Where should the caret stop gliding?"], "Everywhere");
+    assert_eq!(given["Which themes need it?"], "Dark, Light");
+    assert_eq!(given["Add a setting?"], "Only on this computer");
+}
+
 #[gpui_kit::test]
 fn a_number_in_the_field_is_text(cx: &mut TestAppContext) {
     let chat = asked(cx, &questions());

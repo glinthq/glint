@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 mod goal;
+#[cfg(test)]
+mod panel_tests;
 
 use crate::agent::Agent;
 pub use crate::amounts::short_tokens;
@@ -151,6 +153,32 @@ pub struct TurnSummary {
 pub struct PendingPermission {
     pub request_id: String,
     pub request: PermissionRequest,
+    // A protocol may reuse an id after resolution or reconnection. Its
+    // earlier card must never resolve the new request, even for identical
+    // words. A clone shares this identity only while the request lives.
+    ticket: std::sync::Arc<()>,
+    question: bool,
+}
+
+impl PendingPermission {
+    fn new(request_id: String, request: PermissionRequest, question: bool) -> Self {
+        Self {
+            request_id,
+            request,
+            question,
+            ticket: std::sync::Arc::new(()),
+        }
+    }
+
+    /// Whether the protocol asked for answers, rather than approval to use a tool.
+    pub fn is_question(&self) -> bool {
+        self.question
+    }
+
+    /// Whether this is still the request that a control was built for.
+    pub fn same_request(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.ticket, &other.ticket)
+    }
 }
 
 #[derive(Default)]
@@ -1496,11 +1524,9 @@ impl Thread {
     }
 
     /// A permission request arrived from an agent that asks in its own words.
-    pub(crate) fn ask(&mut self, request_id: String, request: PermissionRequest) {
-        self.permissions.push(PendingPermission {
-            request_id,
-            request,
-        });
+    pub(crate) fn ask(&mut self, request_id: String, request: PermissionRequest, question: bool) {
+        self.permissions
+            .push(PendingPermission::new(request_id, request, question));
         self.touch();
     }
 
@@ -1653,10 +1679,12 @@ impl Thread {
             Incoming::ControlRequest {
                 request_id,
                 request: ControlRequest::CanUseTool(request),
-            } => self.permissions.push(PendingPermission {
-                request_id,
-                request,
-            }),
+            } => {
+                // In Claude's protocol this built-in tool is the question request.
+                let question = request.tool_name == "AskUserQuestion";
+                self.permissions
+                    .push(PendingPermission::new(request_id, request, question));
+            }
             Incoming::ControlRequest {
                 request: ControlRequest::Elicitation(question),
                 ..
