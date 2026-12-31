@@ -17,7 +17,7 @@
 //!
 //! [`machines`], [`machine_setup`] and [`add_machine`] pick nothing: they are the known machines and what is asked of
 //! one over SSH or the link, a task sent there and brought back included, what a machine lacks and installing it. They
-//! block, so they are called off the main thread.
+//! block, so they are called off the main thread. [`account`] is what the pages say of an agent's account.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -25,6 +25,7 @@
 // GPUI derive macros (`Action`, `IntoElement`) emit `gpui::` paths.
 extern crate gpui_kit as gpui;
 
+pub mod account;
 pub mod add_machine;
 pub mod agents_picker;
 pub mod branches;
@@ -33,6 +34,7 @@ pub mod formatter_picker;
 pub mod host_card;
 pub mod locale_picker;
 pub mod locations_picker;
+mod machine_parts;
 pub mod machine_setup;
 pub mod machines;
 pub mod machines_picker;

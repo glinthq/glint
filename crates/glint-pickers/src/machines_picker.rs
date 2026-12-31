@@ -22,12 +22,13 @@ use glint_ui::picker::{KeyHint, Picker, PickerDelegate, PickerRow};
 use glint_ui::{HighlightedLabel, IconName, icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div, px,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, SharedString, Styled as _, Task, Window, div, px,
 };
 
+use crate::account::{Account, mark};
+use crate::machine_parts::{auto_locked, auto_select, state_line};
 use crate::machine_setup::{Found, Left, Program, Reach, Report, Who, ours_is_older, system_name};
-use crate::profiles_picker::{Account, mark};
 
 /// The id of this computer among the machines.
 pub const HERE: &str = "local";
@@ -144,8 +145,8 @@ pub struct Shown {
 /// What the page asks the workspace to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MachineAct {
-    /// Pair with the computer that shows this code.
-    Pair(String),
+    /// Pair with the computer that shows this code: this one nearby, when one was chosen.
+    Pair(String, Option<Nearby>),
     /// Check this SSH target and add it.
     ConnectOver(String),
     /// The page that adds a machine over SSH.
@@ -202,8 +203,8 @@ pub struct MachinesPicker {
     renaming: Option<String>,
     /// The machine that Forget asks about, until the person answers.
     forgetting: Option<String>,
-    /// The name of the computer nearby that was chosen: its code is still to be typed.
-    chosen: Option<String>,
+    /// The computer nearby that was chosen, while its row is selected: its code is still to be typed.
+    chosen: Option<Nearby>,
 }
 
 impl MachinesPicker {
@@ -237,13 +238,42 @@ impl MachinesPicker {
         }
         self.shown = shown;
         self.fill();
-        if let Some(was) = was
-            && let Some(at) =
-                (0..self.rows.len()).find(|ix| self.identity(*ix).as_ref() == Some(&was))
-        {
+        self.select_again(was);
+        true
+    }
+
+    /// Selects the row that was selected before the rows were made again (`was`), if it is still
+    /// there.
+    fn select_again(&mut self, was: Option<String>) {
+        let is = |ix: &usize| was.is_some() && self.identity(*ix) == was;
+        if let Some(at) = (0..self.rows.len()).find(is) {
             self.selected = at;
         }
-        true
+        self.drop_choice();
+    }
+
+    /// The computer nearby is chosen only while its row is selected.
+    fn drop_choice(&mut self) {
+        let selected = match self.rows.get(self.selected) {
+            Some(Row::Nearby(ix)) => self.shown.nearby.get(*ix),
+            _ => None,
+        };
+        if self.chosen.as_ref() != selected {
+            self.chosen = None;
+        }
+    }
+
+    /// The code in the field, once it is whole.
+    pub fn code(&self) -> Option<String> {
+        match self.renaming {
+            Some(_) => None,
+            None => code_in(&self.query),
+        }
+    }
+
+    /// The computer nearby that the code is for, when the person chose one.
+    pub fn chosen(&self) -> Option<&Nearby> {
+        self.chosen.as_ref()
     }
 
     /// The selected machine's id.
@@ -256,6 +286,7 @@ impl MachinesPicker {
         let is = |row: &Row| matches!(row, Row::Machine(ix) if self.shown.machines[*ix].id == id);
         if let Some(at) = self.rows.iter().position(is) {
             self.selected = at;
+            self.drop_choice();
         }
     }
 
@@ -305,7 +336,7 @@ impl MachinesPicker {
         Some(tr!(
             locale,
             "Type the code that {name} shows.",
-            name = chosen
+            name = &chosen.name
         ))
     }
 
@@ -331,7 +362,10 @@ impl MachinesPicker {
     fn identity(&self, ix: usize) -> Option<String> {
         Some(match self.rows.get(ix)? {
             Row::Heading(_) => return None,
-            Row::Nearby(ix) => format!("nearby {}", self.shown.nearby.get(*ix)?.name),
+            Row::Nearby(ix) => {
+                let nearby = self.shown.nearby.get(*ix)?;
+                format!("nearby {:?} {}", nearby.via, nearby.name)
+            }
             Row::Machine(ix) => format!("machine {}", self.shown.machines.get(*ix)?.id),
             Row::Target(_) => "target".to_owned(),
             Row::AddOverSsh => "add".to_owned(),
@@ -455,7 +489,7 @@ impl MachinesPicker {
     fn open_row(&mut self, window: &mut Window, cx: &mut Context<Picker<Self>>) {
         match self.rows.get(self.selected).cloned() {
             Some(Row::Nearby(ix)) => {
-                self.chosen = Some(self.shown.nearby[ix].name.clone());
+                self.chosen = self.shown.nearby.get(ix).cloned();
                 cx.notify();
             }
             Some(Row::Target(target)) => self.run(MachineAct::ConnectOver(target), window, cx),
@@ -511,74 +545,6 @@ pub fn begin_rename(
     picker.delegate.select(id);
     picker.focus(window, cx);
     cx.notify();
-}
-
-/// The colour of the dot before a machine's state.
-fn state_color(report: &Report, t: &glint_theme::Theme) -> Hsla {
-    match (&report.reach, report.left()) {
-        (Reach::Unchecked | Reach::Checking, _) | (Reach::Online, Left::Asking) => t.text.faint,
-        (Reach::Unreachable(_) | Reach::VersionsDiffer(_), _) => t.status.error,
-        (Reach::Online, Left::Things(0)) => t.status.success,
-        (Reach::Online, Left::Things(_)) => t.status.warning,
-    }
-}
-
-/// A state with its dot.
-pub(crate) fn state_line(
-    report: &Report,
-    text: impl Into<SharedString>,
-    t: &glint_theme::Theme,
-) -> gpui_kit::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .min_w_0()
-        .child(
-            div()
-                .size(px(6.))
-                .flex_none()
-                .rounded_full()
-                .bg(state_color(report, t)),
-        )
-        .child(div().min_w_0().child(text.into()))
-}
-
-/// The two values of New tasks for a machine: the select, and beside it why it cannot be changed.
-pub(crate) fn auto_select(
-    id: &'static str,
-    auto: bool,
-    locked: Option<String>,
-    locale: Locale,
-    on_pick: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let values = [
-        tr!(locale, "Only when I choose it"),
-        tr!(locale, "Auto may start them here"),
-    ];
-    let select = Select::new(id)
-        .size(SelectSize::Sm)
-        .accessibility_label(tr!(locale, "New tasks"))
-        .options(values.map(SelectOption::new))
-        .selected(usize::from(auto))
-        .disabled(locked.is_some())
-        .on_change(move |ix, window, cx| on_pick(*ix == 1, window, cx));
-    div()
-        .id(SharedString::from(format!("{id}-why")))
-        .flex()
-        .child(select)
-        .when_some(locked, |cell, why| {
-            cell.tip(move |_, _| glint_ui::tooltip(why.clone()))
-        })
-        .into_any_element()
-}
-
-/// Why the New tasks of a machine cannot be changed: it is the last one, or the project chose.
-pub(crate) fn auto_locked(by_project: bool, last: bool, locale: Locale) -> Option<String> {
-    if by_project {
-        return Some(tr!(locale, "This project's own settings choose the machines.").to_owned());
-    }
-    last.then(|| tr!(locale, "Auto needs one machine").to_owned())
 }
 
 /// The most agents at once that the list offers; a larger number of the settings is listed too.
@@ -802,7 +768,8 @@ impl MachinesPicker {
             Account::SignedIn(who) => who.clone(),
             Account::Unknown => tr!(locale, "Did not say").to_owned(),
         };
-        let signed_out = *account == Account::SignedOut;
+        // One that did not say may be signed out: signing in answers it either way.
+        let can_sign_in = matches!(account, Account::SignedOut | Account::Unknown);
         div()
             .flex()
             .items_center()
@@ -818,13 +785,13 @@ impl MachinesPicker {
                 div()
                     .min_w_0()
                     .truncate()
-                    .text_color(match signed_out {
+                    .text_color(match can_sign_in {
                         true => t.status.warning,
                         false => t.text.secondary,
                     })
                     .child(says),
             )
-            .when(signed_out, |row| {
+            .when(can_sign_in, |row| {
                 let act = MachineAct::SignIn(machine.id.clone(), who.key.clone());
                 let id = ("machines-sign-in", ix);
                 row.child(Self::act_button(id, tr!(locale, "Sign In"), act, cx).xsmall())
@@ -868,9 +835,8 @@ impl MachinesPicker {
                         .outline()
                         .small()
                         .label(tr!(locale, "Cancel"))
-                        .on_click(cx.listener(|picker, _, _, cx| {
-                            picker.delegate.forgetting = None;
-                            cx.notify();
+                        .on_click(cx.listener(|picker, _, window, cx| {
+                            picker.delegate.escape(window, cx);
                         })),
                 )
                 .into_any_element();
@@ -893,8 +859,7 @@ impl MachinesPicker {
                         .small()
                         .label(tr!(locale, "Cancel"))
                         .on_click(cx.listener(|picker, _, window, cx| {
-                            picker.delegate.renaming = None;
-                            clear_field(window, cx);
+                            picker.delegate.escape(window, cx);
                         })),
                 )
                 .into_any_element();
@@ -972,6 +937,7 @@ impl PickerDelegate for MachinesPicker {
             }
         }
         self.selected = ix;
+        self.drop_choice();
     }
 
     fn section_header(&self, ix: usize) -> Option<SharedString> {
@@ -989,11 +955,12 @@ impl PickerDelegate for MachinesPicker {
     ) -> Task<()> {
         let typed = self.query != query;
         self.query = query.to_owned();
-        let was = self.selected_machine().map(str::to_owned);
+        let was = match self.rows.get(self.selected) {
+            Some(Row::Machine(_) | Row::Nearby(_)) => self.identity(self.selected),
+            _ => None,
+        };
         self.fill();
-        if let Some(was) = was {
-            self.select(&was);
-        }
+        self.select_again(was);
         if self.renaming.is_some() {
             return Task::ready(());
         }
@@ -1005,16 +972,17 @@ impl PickerDelegate for MachinesPicker {
                 .position(|row| matches!(row, Row::Target(_)))
         {
             self.selected = at;
+            self.drop_choice();
         }
         if typed && matches!(self.shown.pairing, Pairing::Failed(_)) {
             self.shown.pairing = Pairing::None;
             self.run(MachineAct::DropError, window, cx);
         }
-        if let Some(code) = code_in(query)
+        if let Some(code) = self.code()
             && self.tried.as_deref() != Some(code.as_str())
         {
             self.tried = Some(code.clone());
-            self.run(MachineAct::Pair(code), window, cx);
+            self.run(MachineAct::Pair(code, self.chosen.clone()), window, cx);
         }
         Task::ready(())
     }
@@ -1081,7 +1049,7 @@ impl PickerDelegate for MachinesPicker {
         if let Some(code) = code_in(&self.query) {
             if self.shown.pairing != Pairing::Trying {
                 self.tried = Some(code.clone());
-                self.run(MachineAct::Pair(code), window, cx);
+                self.run(MachineAct::Pair(code, self.chosen.clone()), window, cx);
             }
             return;
         }
@@ -1094,6 +1062,19 @@ impl PickerDelegate for MachinesPicker {
     /// A machine is only selected: what it has and lacks is under the list.
     fn clicked(&mut self, _secondary: bool, window: &mut Window, cx: &mut Context<Picker<Self>>) {
         self.open_row(window, cx);
+    }
+
+    /// The question of Forget and the new name close first, as their Cancel does.
+    fn escape(&mut self, window: &mut Window, cx: &mut Context<Picker<Self>>) -> bool {
+        if self.renaming.take().is_some() {
+            clear_field(window, cx);
+            return true;
+        }
+        let asked = self.forgetting.take().is_some();
+        if asked {
+            cx.notify();
+        }
+        asked
     }
 
     fn status(&self) -> Option<SharedString> {

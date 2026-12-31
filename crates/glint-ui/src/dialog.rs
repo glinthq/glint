@@ -25,6 +25,8 @@ use glint_kit::dialog::{
 };
 use glint_kit::scroll_area::ScrollArea;
 use glint_l10n::tr;
+
+use crate::{IconName, icon};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, Interactivity,
@@ -67,6 +69,7 @@ pub struct DialogCard {
     has_cross: bool,
     width: Pixels,
     title: Option<SharedString>,
+    title_icon: Option<IconName>,
     title_end: Option<AnyElement>,
     description: Option<SharedString>,
     body: Vec<AnyElement>,
@@ -91,6 +94,7 @@ impl DialogCard {
             id,
             width,
             title: None,
+            title_icon: None,
             title_end: None,
             description: None,
             body: Vec::new(),
@@ -128,6 +132,13 @@ impl DialogCard {
     /// The title.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// The icon of the thing named by the title, before it. What is under the title stays in line with
+    /// its words.
+    pub fn title_icon(mut self, glyph: IconName) -> Self {
+        self.title_icon = Some(glyph);
         self
     }
 
@@ -200,7 +211,7 @@ impl RenderOnce for DialogCard {
                     )
                     .into_any_element()
             } else {
-                DialogHeader::new()
+                let words = DialogHeader::new()
                     .debug_selector(move || name)
                     .flex_none()
                     .children(self.title.map(|words| {
@@ -224,8 +235,27 @@ impl RenderOnce for DialogCard {
                     .children(
                         self.description
                             .map(|description| DialogDescription::new().child(description)),
-                    )
-                    .into_any_element()
+                    );
+                match self.title_icon {
+                    None => words.into_any_element(),
+                    Some(glyph) => {
+                        let color = glint_theme::theme(cx).text.secondary;
+                        div()
+                            .flex_none()
+                            .flex()
+                            .gap(ROW_GAP)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .h(TITLE_LINE)
+                                    .child(icon(glyph, px(16.), color)),
+                            )
+                            .child(words.flex_1().min_w_0())
+                            .into_any_element()
+                    }
+                }
             }
         });
         let body = (!self.body.is_empty()).then(|| {

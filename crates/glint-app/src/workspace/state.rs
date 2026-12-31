@@ -55,7 +55,7 @@ pub(super) struct Popups {
         Option<FocusHandle>,
         Subscription,
     )>,
-    /// The open pairing page: the host, Connect by Code or Add Machine.
+    /// The open page of this computer as a host, or Add over SSH.
     pub(super) link_page: link_page::LinkPageState,
     /// What the status bar's usage popover shows while it is open.
     pub(super) usage_open: Option<glint_agent_ui::agent::usage::Shown>,

@@ -293,6 +293,32 @@ pub enum OriginRefused {
     Unreachable(Error),
 }
 
+impl std::fmt::Display for OriginRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OriginRefused::Key { host } => {
+                write!(f, "{host} did not accept the SSH key of the machine.")
+            }
+            OriginRefused::SignIn { host } => {
+                write!(f, "git on the machine is not signed in to {host}.")
+            }
+            OriginRefused::Said(line) => f.write_str(line),
+            OriginRefused::Unreachable(source) => write!(f, "{source}"),
+        }
+    }
+}
+
+impl std::error::Error for OriginRefused {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            OriginRefused::Unreachable(source) => Some(source),
+            OriginRefused::Key { .. } | OriginRefused::SignIn { .. } | OriginRefused::Said(_) => {
+                None
+            }
+        }
+    }
+}
+
 /// Asks from the machine whether its git can read `url`, a project's `origin` here, with the
 /// machine's own sign-in: a password in `url` stays here. git may not ask anything there, where
 /// nobody would see the question. Blocking.

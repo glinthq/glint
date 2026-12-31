@@ -479,7 +479,7 @@ fn switch_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
         step(move |ws, window, cx| f(ws, window, cx))
     };
     let paused_page = step(|ws, window, cx| {
-        use glint_pickers::profiles_picker::Account;
+        use glint_pickers::account::Account;
         glint_base::config::set_user_settings_text(
             &PROFILE_SETTINGS.replace(
                 r#""name": "Claude · work", "agent": "claude", "model": "opus"}"#,
@@ -533,7 +533,7 @@ fn switch_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
 /// The Agent Profiles page with a signed-out profile selected, in English and in Russian, and the
 /// agent menu listing profiles under their agent.
 fn profile_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
-    use glint_pickers::profiles_picker::Account;
+    use glint_pickers::account::Account;
     let files = || {
         let f = open_files.clone();
         step(move |ws, window, cx| f(ws, window, cx))

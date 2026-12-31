@@ -96,7 +96,8 @@ its modules are not in a cycle, and a module in no cycle can be read and changed
 - glint-base: `config`, `persistence` and `notifications` at the bottom, then `project` and `windows`, then
   `actions` and `command_hub`, then `extensions`.
 - glint-extensions-ui: what a list answered (`open_vsx`, `mcp_registry`, `extensions_store`), then `extensions_picker`.
-  glint-pickers: no picker names another; only `add_machine` names `machines`.
+  glint-pickers: `account` and `machines`, then `add_machine` and `machine_setup`, then `machine_parts`, then the
+  pickers and the cards; none of these names another.
 - glint-project-host: `blame` and `documents`, `language` and its picker, `markdown` and `problem_detail`, then
   `project_host`, then `extension_host`. glint-tabs: `main_chat`, `chats`, `items`, then `preview`.
   glint-work: `task_news`, `loops` and `youtrack`, then `host`, whose files name each other.
@@ -748,7 +749,8 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
 - **glint-pickers** — the palette (`popup`) and the pickers, delegates of glint-ui's picker. A
   picker calls the function it was made with. `machines`, the known machines and what is asked of
   one over SSH or the link, a task sent there included, is here too: `add_machine` needs it, and so
-  does Work. It stands on glint-base.
+  does Work. So is `machine_setup`: what a machine has and lacks for tasks, and what installs it there. It
+  stands on glint-base.
 - **glint-project-host** — what belongs to a folder rather than to the window that shows it
   (`project_host::ProjectHost`): the open documents, the language servers, linters and formatters,
   links; git blame; which language a file is in; Markdown read for whoever draws it; and the code of

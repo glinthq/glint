@@ -314,6 +314,11 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
             RolesShot::RolesProfiles,
             glint_l10n::Locale::En,
         ),
+        (
+            "ru-work-roles-profiles",
+            RolesShot::RolesProfiles,
+            glint_l10n::Locale::Ru,
+        ),
         ("work-reviewer", RolesShot::Reviewer, glint_l10n::Locale::En),
         (
             "work-sent-back",
@@ -375,7 +380,7 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
             let load = |busy, limit| Says::Room(Load { busy, limit });
             let auto = vec![("pc".into(), load(0, 4)), ("local".into(), load(1, 2))];
             if let Some(dialog) = ws.new_task_dialog().cloned() {
-                dialog.update(cx, |dialog, cx| dialog.stand_in_auto(auto, cx));
+                dialog.update(cx, |dialog, cx| dialog.set_auto(auto, cx));
             }
         }));
         if open {

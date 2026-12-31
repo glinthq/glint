@@ -27,8 +27,8 @@ use glint_project::git::GitOptions;
 use glint_project::git::remote_machine::{self, OriginRefused};
 use glint_settings::settings::MachineSettings;
 
+use crate::account::Account;
 use crate::machines::{self, Refusal};
-use crate::profiles_picker::Account;
 
 /// A program that tasks need on a machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -365,8 +365,13 @@ impl Report {
     pub fn header_here(&self, locale: Locale) -> String {
         let missing: Vec<&str> = self.missing().into_iter().map(Program::name).collect();
         if missing.is_empty() {
-            return match self.left() {
-                Left::Things(1..) => tr!(locale, "Nobody is signed in to Claude here").to_owned(),
+            return match (self.left(), self.claude_account().1) {
+                (Left::Things(1..), Account::Unknown) => {
+                    tr!(locale, "Claude Code did not say who is signed in here").to_owned()
+                }
+                (Left::Things(1..), _) => {
+                    tr!(locale, "Nobody is signed in to Claude here").to_owned()
+                }
                 _ => self.header_in(locale),
             };
         }
@@ -1053,6 +1058,12 @@ mod tests {
             ],
         );
         assert_eq!(report.header_in(Locale::En), "1 thing left");
+        // This computer says what it is.
+        let nobody = "Nobody is signed in to Claude here";
+        assert_eq!(report.header_here(Locale::En), nobody);
+        report.hear(Answer::Account("claude".into(), Account::Unknown));
+        let silent = "Claude Code did not say who is signed in here";
+        assert_eq!(report.header_here(Locale::En), silent);
         report.hear(Answer::Account(
             "claude".into(),
             Account::SignedIn("me@home.dev".into()),

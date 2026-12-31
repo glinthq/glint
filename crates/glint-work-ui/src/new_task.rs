@@ -1060,10 +1060,12 @@ impl NewTaskDialog {
             .collect()
     }
 
-    /// `auto` is what each machine says to Auto now, in place of what its host said (glint-shot).
-    pub fn stand_in_auto(&mut self, auto: Vec<(String, Says)>, cx: &mut Context<Self>) {
-        self.auto = auto;
-        cx.notify();
+    /// What each machine says to Auto now: it changes while the dialog is open.
+    pub fn set_auto(&mut self, auto: Vec<(String, Says)>, cx: &mut Context<Self>) {
+        if self.auto != auto {
+            self.auto = auto;
+            cx.notify();
+        }
     }
 
     /// The choices of Where, (value, the whole sentence, whether it can take the task) (tests).

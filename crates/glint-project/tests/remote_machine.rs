@@ -481,7 +481,12 @@ fn the_origin_is_asked_for_there() {
     assert_eq!(asked(SSH_URL), Ok(()), "a host it had not seen");
     world.ssh_is(".deny", true);
     let host = "github.com".to_owned();
-    assert_eq!(asked(SSH_URL), Err(OriginRefused::Key { host }));
+    let refused = asked(SSH_URL).expect_err("no key");
+    assert_eq!(
+        refused.to_string(),
+        "github.com did not accept the SSH key of the machine."
+    );
+    assert_eq!(refused, OriginRefused::Key { host });
     let gone = world.root.join("gone.git").display().to_string();
     assert!(
         matches!(asked(&gone), Err(OriginRefused::Said(why)) if why.contains("repository")),

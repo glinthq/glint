@@ -208,6 +208,12 @@ pub trait PickerDelegate: Sized + 'static {
         self.confirm(secondary, window, cx);
     }
 
+    /// Esc, before it closes the picker: a delegate that has a step of its own open (a question, a new
+    /// name being typed) closes that instead, and says so.
+    fn escape(&mut self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) -> bool {
+        false
+    }
+
     /// Enter with no rows listed: a delegate whose rows are still being read can keep it for
     /// them.
     fn confirm_without_rows(&mut self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) {}
@@ -863,8 +869,10 @@ impl<D: PickerDelegate> Render for Picker<D> {
                 this.enter(action.secondary, window, cx);
                 cx.stop_propagation();
             }))
-            .capture_action(cx.listener(|this, _: &Escape, _, cx| {
-                this.dismiss(cx);
+            .capture_action(cx.listener(|this, _: &Escape, window, cx| {
+                if !this.delegate.escape(window, cx) {
+                    this.dismiss(cx);
+                }
                 cx.stop_propagation();
             }))
             .capture_action(cx.listener(|this, _: &Backspace, window, cx| {

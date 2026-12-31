@@ -926,7 +926,12 @@ fn a_click_selects_a_machine(cx: &mut TestAppContext) {
     click(row(0), cx);
     assert_eq!((field(cx).as_ref(), name(cx).as_str()), ("", "Home PC"));
     assert_eq!(selected(cx).as_deref(), Some("local"));
+    // Esc gives up the new name, not the page.
     click(row(1), cx);
+    click("machines-rename", cx);
+    keys("escape", cx);
+    assert_eq!((field(cx).as_ref(), name(cx).as_str()), ("", "Home PC"));
+    assert_eq!(selected(cx).as_deref(), Some("home-pc"));
     click("machines-rename", cx);
     typed(" 2", cx);
     keys("enter", cx);
@@ -1040,14 +1045,16 @@ fn this_computer_installs_in_its_terminal(cx: &mut TestAppContext) {
     assert_eq!(shown, 1);
 }
 
-/// The six digits pair by themselves. A wrong code says so and can be typed again; then the machine
-/// is in the settings, Auto does not start tasks there, and the list of what is left there opens.
-#[gpui_kit::test]
-fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
-    let root = project("code");
+/// The page of a window with no other machine, once it lists the computer nearby that shows a code:
+/// that computer, the window, the page and the code.
+fn beside_a_pc(
+    name: &str,
+    cx: &mut TestAppContext,
+) -> (There, Entity<Workspace>, VisualTestContext, Page, String) {
+    let root = project(name);
     let there = There::new("Home PC");
-    let (ws, mut cx) = page_window(cx, &root, Path::new(""), &[], "");
-    let cx = &mut cx;
+    let (ws, mut window) = page_window(cx, &root, Path::new(""), &[], "");
+    let cx = &mut window;
     let (code, _) = there.host.new_code().expect("a code");
     let hosts = vec![pairing::found(&there.host, "Home PC")];
     cx.update(|_, cx| ws.update(cx, |ws, _| ws.stand_in_network(hosts)));
@@ -1061,11 +1068,35 @@ fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
                 "Home PC · on this network · shows a code",
             ]
     });
-    let status = |cx: &mut TestAppContext| cx.update(|cx| page.read(cx).delegate.status_text());
-    let wrong = if code == "000000" { "111111" } else { "000000" };
-    typed(wrong, cx);
+    (there, ws, window, page, code)
+}
+
+/// Six digits that are not `code`.
+fn another_code(code: &str) -> &'static str {
+    if code == "000000" { "111111" } else { "000000" }
+}
+
+/// What the page says of the code.
+fn status(page: &Page, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| page.read(cx).delegate.status_text())
+}
+
+/// `text` in the field at once, with no time for what it starts to end.
+fn put(page: &Page, text: &str, cx: &mut VisualTestContext) {
+    let text = text.to_owned();
+    cx.update(|window, cx| page.update(cx, |page, cx| page.set_query(text, window, cx)));
+}
+
+/// The six digits pair by themselves. A wrong code says so and can be typed again; then the machine
+/// is in the settings, Auto does not start tasks there, and the list of what is left there opens.
+#[gpui_kit::test]
+fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
+    let (_there, ws, mut cx, page, code) = beside_a_pc("code", cx);
+    let cx = &mut cx;
+    typed(another_code(&code), cx);
     until(cx, "the wrong code said", |cx| {
-        status(cx).as_deref() == Some("Wrong code. Check the code on the PC.")
+        let status = cx.update(|cx| page.read(cx).delegate.status_text());
+        status.as_deref() == Some("Wrong code. Check the code on the PC.")
     });
     assert_eq!(user_setting("glint.machines", cx), Some(json!([])));
 
@@ -1083,6 +1114,86 @@ fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
     assert_eq!(machines[0]["name"], "Home PC");
     assert_eq!(user_setting("glint.work.runOn", cx), Some(json!(["local"])));
     assert!(!shown(&card, cx).auto);
+}
+
+/// A code put right while the wrong one is still tried is tried after it, with no Enter.
+#[gpui_kit::test]
+fn a_code_put_right_while_it_is_tried(cx: &mut TestAppContext) {
+    let (there, ws, mut cx, page, code) = beside_a_pc("put-right", cx);
+    let cx = &mut cx;
+    put(&page, another_code(&code), cx);
+    assert_eq!(status(&page, cx).as_deref(), Some("Pairing…"));
+    put(&page, &code, cx);
+    until(cx, "paired", |cx| {
+        cx.update(|cx| ws.read(cx).setup_card().is_some())
+    });
+    assert_eq!(there.host.clients().len(), 1);
+}
+
+/// The page closed once the other computer took the code: the machine is kept, and nothing opens over
+/// what the person went on to.
+#[gpui_kit::test]
+fn a_machine_that_pairs_after_the_page_closed(cx: &mut TestAppContext) {
+    let (there, ws, mut cx, page, code) = beside_a_pc("closed", cx);
+    let cx = &mut cx;
+    put(&page, &code, cx);
+    while there.host.clients().is_empty() {
+        assert!(cx.executor().tick(), "nothing pairs any more");
+    }
+    assert_eq!(status(&page, cx).as_deref(), Some("Pairing…"));
+    cx.update(|window, cx| ws.update(cx, |ws, cx| ws.close_machines(window, cx)));
+    super::common::settle(cx);
+    let machines = user_setting("glint.machines", cx).expect("the machines");
+    assert_eq!(machines[0]["name"], "Home PC", "{machines}");
+    cx.update(|_, cx| {
+        assert!(ws.read(cx).machines_page().is_none());
+        assert!(ws.read(cx).setup_card().is_none());
+    });
+}
+
+/// A computer nearby that is chosen gets the code, no other one does; the words about it go once
+/// another row is selected, and once it is paired.
+#[gpui_kit::test]
+fn the_code_goes_to_the_computer_chosen(cx: &mut TestAppContext) {
+    let (there, ws, mut cx, page, home) = beside_a_pc("chosen", cx);
+    let cx = &mut cx;
+    let office = There::new("Office PC");
+    let (code, _) = office.host.new_code().expect("a code");
+    let hosts = vec![
+        pairing::found(&there.host, "Home PC"),
+        pairing::found(&office.host, "Office PC"),
+    ];
+    cx.update(|_, cx| ws.update(cx, |ws, _| ws.stand_in_network(hosts)));
+    until(cx, "both computers", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|cx| page.read(cx).delegate.row_texts())[2].starts_with("Office PC")
+    });
+    let asks = Some("Type the code that Office PC shows.".to_owned());
+    click(("glint-picker-row", 2usize), cx);
+    assert_eq!(status(&page, cx), asks);
+    click(("glint-picker-row", 4usize), cx);
+    assert_eq!(status(&page, cx), None);
+
+    click(("glint-picker-row", 2usize), cx);
+    put(&page, &home, cx);
+    until(cx, "the wrong code said", |cx| {
+        let status = cx.update(|cx| page.read(cx).delegate.status_text());
+        status.as_deref() == Some("Wrong code. Check the code on the PC.")
+    });
+    assert!(there.host.clients().is_empty(), "Home PC was not chosen");
+    put(&page, "", cx);
+    assert_eq!(status(&page, cx), asks);
+    put(&page, &code, cx);
+    until(cx, "paired", |cx| {
+        cx.update(|cx| ws.read(cx).setup_card().is_some())
+    });
+    let card = card(&ws, cx);
+    assert_eq!(shown(&card, cx).name, "Office PC");
+    keys("escape", cx);
+    super::common::settle(cx);
+    assert_eq!(status(&page, cx), None);
+    let selected = cx.update(|_, cx| page.read(cx).delegate.selected_machine().map(str::to_owned));
+    assert_eq!(selected.as_deref(), Some("office-pc"));
 }
 
 /// What the page says of a code that did not pair is what the other computer said: it shows none, the
@@ -1327,7 +1438,7 @@ esac"#
         cx.update(|cx| card.read(cx).setup().report.account("codex").cloned())
     };
     until(cx, "Codex's account", |cx| {
-        use glint_pickers::profiles_picker::Account;
+        use glint_pickers::account::Account;
         matches!(codex(cx), Some(Account::SignedIn(_)))
     });
 }
@@ -1555,6 +1666,13 @@ fn forget_names_what_runs_there(cx: &mut TestAppContext) {
     assert!(question(cx).expect("it asks").contains("Fix the caret"));
     click("machines-forget-no", cx);
     assert_eq!(question(cx), None);
+    click("machines-forget", cx);
+    keys("escape", cx);
+    assert_eq!(question(cx), None);
+    assert!(
+        cx.update(|_, cx| ws.read(cx).machines_page().is_some()),
+        "the page stays"
+    );
     assert_eq!(names(cx), ["Home PC", "Old PC"]);
 
     select(&page, "old", cx);

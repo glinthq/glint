@@ -1054,6 +1054,10 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         // Where each task's agent is and how busy each machine is.
         self.work_mut().runner.machines.used = used;
         self.work_mut().runner.machines.held_by = held_by;
+        if let Some(dialog) = self.new_task_dialog().cloned() {
+            let auto = self.auto_for_a_new_task(settings);
+            dialog.update(cx, |dialog, cx| dialog.set_auto(auto, cx));
+        }
         let machine_counts = self.machine_counts(settings, cx);
         let away = self.work().runner.machines.away.clone();
         let moves = self.work().runner.machines.moves_failed.clone();

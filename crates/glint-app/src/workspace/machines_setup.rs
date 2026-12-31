@@ -15,11 +15,11 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Focusable as _, Task, Wind
 
 use super::Workspace;
 use glint_base::config;
+use glint_pickers::account::Account;
 use glint_pickers::machine_setup::{
     self, Answer, Asking, Found, Install, InstallNews, Program, Reach, Report,
 };
 use glint_pickers::machines_picker::{HERE, Shown};
-use glint_pickers::profiles_picker::Account;
 use glint_pickers::setup_card::{
     Installing, LAST_LINES, Setup, SetupAct, SetupCard, SetupHost, SignInStep,
 };

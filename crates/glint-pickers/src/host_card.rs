@@ -294,6 +294,7 @@ impl Render for HostCard {
             .track_focus(&self.focus)
             .on_close(cx.listener(|this, _, window, cx| this.act(HostAct::Close, window, cx)))
             .title(title)
+            .title_icon(IconName::Server)
             .title_end(Self::switch("host-switch", title, on, HostAct::Host, cx))
             .description(match self.hosting.for_a_mac {
                 true => tr!(locale, "Your Mac runs its tasks here"),

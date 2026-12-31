@@ -20,8 +20,8 @@ use gpui_kit::{
     Subscription, Window, div, px,
 };
 
+use crate::machine_parts::{auto_locked, auto_select, state_line};
 use crate::machine_setup::{Fix, Left, Mark, Need, Program, Reach, Report, Row, ours_is_older};
-use crate::machines_picker::{auto_locked, auto_select, state_line};
 
 /// Width of the card.
 const WIDTH: f32 = 560.;
@@ -684,7 +684,10 @@ impl Render for SetupCard {
         let state = state_line(&setup.report, state, &t)
             .debug_selector(|| "machine-setup-state".into())
             .text_size(t.font.ui_size_sm)
-            .text_color(t.text.secondary);
+            .text_color(match (&setup.report.reach, setup.report.left()) {
+                (Reach::Online, Left::Things(1..)) => t.status.warning,
+                _ => t.text.secondary,
+            });
         let this = cx.entity().downgrade();
         let auto = auto_select(
             "machine-setup-auto",
@@ -705,6 +708,7 @@ impl Render for SetupCard {
             .track_focus(&self.focus)
             .on_close(cx.listener(|this, _, window, cx| this.act(SetupAct::Done, window, cx)))
             .title(setup.name.clone())
+            .title_icon(IconName::Monitor)
             .title_end(state)
             .footer_start(
                 div()

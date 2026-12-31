@@ -17,9 +17,8 @@ use gpui_kit::{
 use super::Workspace;
 use glint_base::config;
 use glint_base::notifications::Notification;
-use glint_pickers::profiles_picker::{
-    Account, ProfileEntry, ProfileOutcome, ProfilesHost, ProfilesPicker,
-};
+use glint_pickers::account::Account;
+use glint_pickers::profiles_picker::{ProfileEntry, ProfileOutcome, ProfilesHost, ProfilesPicker};
 
 gpui_kit::actions!(
     workspace,

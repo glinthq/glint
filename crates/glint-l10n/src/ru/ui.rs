@@ -3022,6 +3022,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Ready for tasks", "Готова к задачам"),
     (
         "",
+        "Claude Code did not say who is signed in here",
+        "Claude Code не сообщил, кто здесь вошёл",
+    ),
+    (
+        "",
         "Nobody is signed in to Claude here",
         "Здесь никто не вошёл в Claude",
     ),

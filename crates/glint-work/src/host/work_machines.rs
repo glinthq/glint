@@ -125,7 +125,7 @@ enum Reach {
     Asking(#[allow(dead_code)] Task<()>),
     /// It answers.
     Online,
-    /// It did not answer (why is in the log, and on the Agent Profiles page's Check).
+    /// It did not answer (why is in the log, and on the Machines page's Check).
     Lost,
 }
 

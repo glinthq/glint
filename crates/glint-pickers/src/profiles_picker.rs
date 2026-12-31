@@ -22,18 +22,7 @@ use gpui_kit::{
     ParentElement, SharedString, Styled, Task, Window, div, px,
 };
 
-/// What a profile's account is, as far as Glint knows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Account {
-    /// Being asked of the agent.
-    Checking,
-    /// No account is signed in.
-    SignedOut,
-    /// Signed in: the email and the plan, or what the agent says of it.
-    SignedIn(String),
-    /// The agent is not installed, or did not answer.
-    Unknown,
-}
+use crate::account::{Account, mark};
 
 /// One row of the page.
 #[derive(Clone, Debug, PartialEq)]
@@ -368,22 +357,6 @@ fn shown(label: &str, outcome: &ProfileOutcome, locale: Locale) -> String {
         }
         _ => label.to_owned(),
     }
-}
-
-/// The agent's mark, as the chat's cards draw it.
-pub(crate) fn mark(agent: Agent, t: &glint_theme::Theme) -> AnyElement {
-    let mark = match agent {
-        Agent::Codex => glint_ui::AgentMark::OpenAi,
-        _ => glint_ui::AgentMark::Claude,
-    };
-    div()
-        .size(px(16.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(mark.render(px(14.), t.appearance))
-        .into_any_element()
 }
 
 impl PickerDelegate for ProfilesPicker {

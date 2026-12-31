@@ -287,7 +287,9 @@ impl Workspace {
             });
         picker.update(cx, |picker, cx| picker.focus(window, cx));
         self.machines.picker = Some((picker, return_focus, subscription));
-        self.machines.pairing = Pairing::None;
+        if self.machines.pair.is_none() {
+            self.machines.pairing = Pairing::None;
+        }
         if self.machines.stood_in {
             return;
         }
@@ -306,13 +308,14 @@ impl Workspace {
         self.machines._loops = vec![refill, search];
     }
 
-    /// Closes the page and the list over it, giving the focus back. An installer that runs goes on.
+    /// Closes the page and the list over it, giving the focus back. An installer that runs goes on,
+    /// and so does a pairing: the other computer may have taken the code already, and then it knows
+    /// this one.
     pub fn close_machines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((_, return_focus, _)) = self.machines.picker.take() else {
             return;
         };
         self.machines._loops.clear();
-        self.machines.pair = None;
         self.machines.nearby.clear();
         self.drop_setup_card();
         match return_focus {
@@ -462,7 +465,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         match act {
-            MachineAct::Pair(code) => self.pair_with_code(code, window, cx),
+            MachineAct::Pair(code, chosen) => self.pair_with_code(code, chosen, window, cx),
             MachineAct::ConnectOver(target) => self.open_ssh_page(Some(target), window, cx),
             MachineAct::AddOverSsh => self.open_ssh_page(None, window, cx),
             MachineAct::Check(id) => {
@@ -556,20 +559,33 @@ impl Workspace {
         }
     }
 
-    /// Pairs with the computer that shows `code`: one found already, else one found now. Then the
-    /// list of what is left there opens.
-    fn pair_with_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.machines.pairing == Pairing::Trying || self.machines.stood_in {
+    /// Pairs with the computer that shows `code`: one found already, else one found now; only with
+    /// `chosen`, when the person chose one. Then the list of what is left there opens. While a code is
+    /// tried another one waits in the field ([`Self::pair_with_the_next`]).
+    fn pair_with_code(
+        &mut self,
+        code: String,
+        chosen: Option<Nearby>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.machines.pair.is_some() || self.machines.stood_in {
             return;
         }
         let Some(data) = glint_base::persistence::data_dir() else {
             return;
         };
         let locale = glint_ui::locale(cx);
-        let known = self.machines.nearby.clone();
+        let is_asked = move |host: &Host| {
+            let is = |chosen: &Nearby| chosen.name == host.name && chosen.via == host.via;
+            chosen.as_ref().is_none_or(is)
+        };
+        let mut known = self.machines.nearby.clone();
+        known.retain(&is_asked);
         let search = self.search(cx);
         let taken = taken_ids(None, cx);
         self.machines.pairing = Pairing::Trying;
+        let tried = code.clone();
         let paired = cx.background_spawn(async move {
             let connect =
                 |hosts: &[Host]| glint_base::link::connect_by_code(&data, &code, hosts, &taken);
@@ -583,7 +599,7 @@ impl Workspace {
             // Typed before the search ended, or the computer showed its code after it. Those tried
             // already are not asked again: each takes only so many wrong codes.
             let Searched { any, mut showing } = search();
-            showing.retain(|host| !known.contains(host));
+            showing.retain(|host| is_asked(host) && !known.contains(host));
             match first {
                 Some(error) if showing.is_empty() => Err(error),
                 None if showing.is_empty() && any => Err(glint_link::Error::NoCode),
@@ -593,9 +609,11 @@ impl Workspace {
         self.machines.pair = Some(cx.spawn_in(window, async move |this, cx| {
             let paired = paired.await;
             this.update_in(cx, |this, window, cx| {
+                this.machines.pair = None;
                 this.machines.pairing = Pairing::None;
                 match paired {
                     Ok(connected) => this.keep_paired(&connected.settings, window, cx),
+                    Err(_) if this.pair_with_the_next(&tried, window, cx) => {}
                     Err(error) => {
                         this.machines.pairing = Pairing::Failed(pairing_error(&error, locale));
                     }
@@ -605,6 +623,27 @@ impl Workspace {
             .ok();
         }));
         self.refill_machines(window, cx);
+    }
+
+    /// Tries the code that is in the field now, when it is another one than `tried`, which did not
+    /// pair: the person put it right meanwhile. Whether there is one.
+    fn pair_with_the_next(
+        &mut self,
+        tried: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let next = self.machines_page().and_then(|page| {
+            let page = &page.read(cx).delegate;
+            Some((page.code()?, page.chosen().cloned()))
+        });
+        match next {
+            Some((code, chosen)) if code != tried => {
+                self.pair_with_code(code, chosen, window, cx);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Writes the machine that was just paired to the settings, and opens the list of what is left
@@ -627,11 +666,16 @@ impl Workspace {
         if !self.say_if_not_written(written, cx) {
             return;
         }
-        if let Some(page) = self.machines_page() {
-            page.update(cx, |page, cx| page.set_query("", window, cx));
-        }
         self.check_machine(&id, window, cx);
-        self.open_machine_setup(&id, window, cx);
+        // A page closed meanwhile stays closed: the machine is in its list when it is opened.
+        if let Some(page) = self.machines_page() {
+            self.refill_machines(window, cx);
+            page.update(cx, |page, cx| {
+                page.set_query("", window, cx);
+                page.delegate.select(&id);
+            });
+            self.open_machine_setup(&id, window, cx);
+        }
     }
 
     pub(super) fn render_machines(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

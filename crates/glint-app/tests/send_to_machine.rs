@@ -749,6 +749,30 @@ fn auto_takes_a_new_task_there(cx: &mut TestAppContext) {
     sent.host.stop();
 }
 
+/// New Task open while somebody sits down at the PC: Auto names the machine it would take now, not the
+/// one it would have taken when the dialog opened.
+#[gpui_kit::test]
+fn new_task_names_the_machine_of_now(cx: &mut TestAppContext) {
+    let sent = Sent::new("auto-now", "stage: inbox");
+    let (_window, ws) = sent.open(cx, r#"["pc", "local"]"#, "");
+    emit(cx, &ws, WorkEvent::NewTask);
+    for (in_use, machine) in [
+        (false, "Home PC"),
+        (true, this_machine()),
+        (false, "Home PC"),
+    ] {
+        cx.update(|cx| ws.update(cx, |ws, cx| ws.set_machine_load("pc", 10, 10, in_use, cx)));
+        let now = format!("Auto · now: {machine}");
+        until(cx, &now, |cx| {
+            cx.update(|cx| {
+                let dialog = ws.read(cx).new_task_dialog().expect("New Task");
+                dialog.read(cx).where_choices(glint_l10n::Locale::En)[0].1 == now
+            })
+        });
+    }
+    sent.host.stop();
+}
+
 /// What the agent did while Glint here was closed is here once, in its order and with its time, as
 /// it opens again: the task is in review and asks the owner once.
 #[gpui_kit::test]
