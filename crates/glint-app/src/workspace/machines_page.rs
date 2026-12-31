@@ -19,7 +19,7 @@ use super::Workspace;
 use super::machines_setup::SetupState;
 use glint_base::actions::MachinesShow;
 use glint_base::config;
-use glint_pickers::machine_setup::Report;
+use glint_pickers::machine_setup::{Needs, Report};
 use glint_pickers::machines_picker::{
     HERE, MachineAct, MachineEntry, MachinesHost, MachinesPicker, Nearby, Pairing, Reached, Shown,
 };
@@ -417,6 +417,7 @@ impl Workspace {
             }
         };
         let here = this_machine_name(glint_theme::platform(cx), glint_ui::locale(cx));
+        let needs = Needs::of(&self.task_agents(cx));
         let mut machines = vec![entry(HERE, &here, Reached::Here)];
         machines[0].report = self.report_here(cx);
         for machine in &settings.glint.machines {
@@ -425,6 +426,9 @@ impl Workspace {
                 MachineKind::Ssh => Reached::Ssh(machine.ssh.trim().to_owned()),
             };
             machines.push(entry(&machine.id, machine.shown_name(), reached));
+        }
+        for machine in &mut machines {
+            machine.report.needs = needs;
         }
         Shown {
             machines,

@@ -89,6 +89,18 @@ pub trait WorkSending: WorkWindow {
         run_on(&self.work_settings(cx).glint)
     }
 
+    /// The agents that the project's roles run with: a task that names none gets them. The reviewer's
+    /// counts while there is one.
+    fn task_agents(&self, cx: &gpui_kit::App) -> Vec<glint_agent::Agent> {
+        let settings = &self.work_settings(cx).glint;
+        let defaults = super::work::role_defaults(settings);
+        let roles = glint_tasks::Role::ALL.into_iter();
+        roles
+            .filter(|role| *role != glint_tasks::Role::Review || settings.work_reviewer)
+            .map(|role| super::work_runner::pick_or_default(defaults.of(role), settings, cx).agent)
+            .collect()
+    }
+
     /// The tasks whose agent works on the machine `id` now, by their titles.
     fn tasks_working_on(&self, id: &str) -> Vec<String> {
         let work = self.work();

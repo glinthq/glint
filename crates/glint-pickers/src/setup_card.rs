@@ -15,7 +15,7 @@ use glint_ui::{DialogCard, IconButton, IconName, icon};
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Focusable,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
     Subscription, Window, div, px,
 };
@@ -236,7 +236,7 @@ impl SetupCard {
 
     /// A button of a row that does `act`.
     fn button(
-        id: &'static str,
+        id: impl Into<ElementId>,
         label: impl Into<SharedString>,
         act: SetupAct,
         cx: &mut Context<Self>,
@@ -423,14 +423,12 @@ impl SetupCard {
                 }
             }
             Fix::SignIn(key) => {
-                let sign_in = Self::button(
-                    "machine-setup-sign-in",
-                    tr!(locale, "Sign In"),
-                    SetupAct::SignIn(key),
-                    cx,
-                )
-                .icon_start(IconName::LogIn)
-                .disabled(busy);
+                // Several accounts can wait for their sign-in at once, and two buttons of one id
+                // share the keyboard's focus.
+                let id = SharedString::from(format!("machine-setup-sign-in-{key}"));
+                let sign_in = Self::button(id, tr!(locale, "Sign In"), SetupAct::SignIn(key), cx)
+                    .icon_start(IconName::LogIn)
+                    .disabled(busy);
                 let sign_in = match row.mark {
                     Mark::Left => sign_in.primary(),
                     _ => sign_in,

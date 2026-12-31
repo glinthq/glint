@@ -3371,8 +3371,11 @@ runner places a new task ("local" and machine ids); a machine whose chats fill i
 - **What is left on a machine** takes the place of the page after pairing and on Check, and Done or Esc
   brings the page back. It is a card with a computer's icon, the machine's name, and "2 things left" in amber
   or "Ready for tasks" at the end of its title. A row each for Git, Claude Code, the Claude accounts, GitHub
-  and Codex: a green tick, an amber mark for what is left, an empty ring for Codex, which is optional and
-  never counted. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from here: **Install** shows its command first, then its last lines
+  and Codex: a green tick, an amber mark for what is left, an empty ring for the agent that is optional and
+  never counted. That is Codex while the project's roles run with Claude Code. Where the settings give them
+  Codex it is Claude Code, and Codex and its account are counted in its place; roles that run with both need
+  both. The agents that are needed stand after Git, the optional one last. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from
+  here: **Install** shows its command first, then its last lines
   under the row; **Sign In** opens the page in this computer's browser and takes or shows the code; **How to
   Fix** opens what to do about GitHub. The ring of arrows in the footer asks everything again, Done closes
   the card at any time.
