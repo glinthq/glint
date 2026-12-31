@@ -267,6 +267,36 @@ fn panel_answers_only_a_live_question_once(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn panel_honours_skip(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer;
+    let chat = asked(cx, &questions());
+    let q = cx.update(|cx| chat.view.read(cx).panel_questions().remove(0));
+    assert!(cx.update(|cx| chat.view.update(cx, |v, cx| v.answer_panel(
+        &q,
+        &[Answer::Skip, Answer::Skip, Answer::Skip],
+        cx
+    ))));
+    assert_eq!(chat.answer(cx)["behavior"], "deny");
+}
+
+#[gpui_kit::test]
+fn stopping_a_turn_refuses_an_already_offered_panel_answer(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer;
+    let chat = asked(cx, &questions());
+    cx.update(|cx| {
+        chat.view.update(cx, |v, cx| {
+            let q = v.panel_questions().remove(0);
+            v.stop(cx);
+            assert!(!v.answer_panel(
+                &q,
+                &[Answer::Choice(vec![0]), Answer::Skip, Answer::Skip],
+                cx
+            ));
+        })
+    });
+}
+
+#[gpui_kit::test]
 fn a_number_in_the_field_is_text(cx: &mut TestAppContext) {
     let chat = asked(cx, &questions());
     // The card came while the person was in the message field, and left them there.

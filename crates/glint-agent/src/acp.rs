@@ -658,7 +658,17 @@ impl Client {
     }
 
     fn respond(&mut self, id: &Value, result: Value) {
-        self.line(json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string());
+        self.try_respond(id, result);
+    }
+
+    fn try_respond(&mut self, id: &Value, result: Value) -> bool {
+        let line = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+        if self.ready {
+            self.process.try_send(line)
+        } else {
+            self.line(line);
+            true
+        }
     }
 
     fn refuse(&mut self, id: &Value, method: &str) {
@@ -1195,10 +1205,20 @@ impl Client {
         true
     }
 
-    /// Answers what the agent asked.
-    pub fn decide(&mut self, request_id: &str, decision: &Decision) {
+    /// The protocol still owns a question under this id, even if the
+    /// visible thread has yet to process cancellation.
+    pub(crate) fn can_answer_question(&self, id: &str) -> bool {
+        self.ready
+            && self
+                .asks
+                .get(id)
+                .is_some_and(|ask| matches!(ask.kind, AskKind::Questions { .. }))
+    }
+
+    /// Answers what the agent asked, if the process still takes messages.
+    pub fn decide(&mut self, request_id: &str, decision: &Decision) -> bool {
         let Some(ask) = self.asks.remove(request_id) else {
-            return;
+            return false;
         };
         let result = match (&ask.kind, decision) {
             (AskKind::Permission { options }, Decision::Allow { permissions, .. }) => {
@@ -1267,10 +1287,14 @@ impl Client {
                 ..
             }
         );
-        self.respond(&ask.id, result);
+        if !self.try_respond(&ask.id, result) {
+            self.asks.insert(request_id.to_owned(), ask);
+            return false;
+        }
         if stop {
             self.interrupt();
         }
+        true
     }
 
     /// Applies what the agent sent. Returns whether anything happened, and

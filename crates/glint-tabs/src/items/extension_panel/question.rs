@@ -75,24 +75,20 @@ impl Form {
                         .iter()
                         .map(|answer| {
                             let value = answer.answer();
-                            if let Some(text) = value.freeform() {
-                                return Answer::Text(text.to_string());
-                            }
                             let picked = value
                                 .choices()
                                 .iter()
                                 .filter_map(|choice| choice.parse().ok())
                                 .collect::<Vec<usize>>();
-                            if picked.is_empty() {
-                                Answer::Skip
-                            } else {
-                                Answer::Choice(picked)
+                            let text = value.freeform().filter(|value| !value.trim().is_empty());
+                            match (picked.is_empty(), text) {
+                                (true, None) => Answer::Skip,
+                                (false, None) => Answer::Choice(picked),
+                                (true, Some(text)) => Answer::Text(text.to_string()),
+                                (false, Some(text)) => Answer::Mixed(picked, text.to_string()),
                             }
                         })
                         .collect::<Vec<_>>();
-                    if answers.iter().all(|v| matches!(v, Answer::Skip)) {
-                        return;
-                    }
                     let action = Interaction::Answer {
                         target: current.target.clone(),
                         question: Box::new(current.question.clone()),
@@ -122,6 +118,16 @@ impl Form {
         self.target == id && self.question.same_request(question) && self.undo_ms == undo_ms
     }
 
+    pub(super) fn still_current(
+        &self,
+        targets: &std::collections::HashMap<String, super::Target>,
+    ) -> bool {
+        targets
+            .get(&self.target)
+            .and_then(|target| target.question.as_ref())
+            .is_some_and(|q| self.question.same_request(q))
+    }
+
     pub(super) fn draw(&self, cx: &App) -> Questionnaire {
         let state = &self.state;
         let locale = glint_ui::locale(cx);
@@ -145,12 +151,19 @@ impl Form {
                 .title(QuestionnaireTitle::new().child(SharedString::from(item.text.clone())))
                 .child(QuestionnaireChoices::new().children(answers))
                 .when(self.question.accepts_text, |it| {
-                    it.child(QuestionnaireInput::new(state, name))
+                    it.child(
+                        QuestionnaireInput::new(state, name)
+                            .debug_selector(move || format!("panel-input-{index}")),
+                    )
                 })
         });
         let actions = QuestionnaireActions::new(state)
             .previous(questionnaire_previous(state).label(tr!(locale, "Previous")))
-            .skip(questionnaire_skip(state).label(tr!(locale, "Skip")))
+            .skip(
+                questionnaire_skip(state)
+                    .debug_selector(|| "panel-skip".into())
+                    .label(tr!(locale, "Skip")),
+            )
             .next(questionnaire_next(state).label(tr!(locale, "Next")))
             .submit(
                 questionnaire_submit(state)

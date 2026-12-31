@@ -551,7 +551,17 @@ impl Client {
     }
 
     fn respond(&mut self, id: &Value, result: Value) {
-        self.line(json!({ "id": id, "result": result }).to_string());
+        self.try_respond(id, result);
+    }
+
+    fn try_respond(&mut self, id: &Value, result: Value) -> bool {
+        let line = json!({ "id": id, "result": result }).to_string();
+        if self.ready {
+            self.process.try_send(line)
+        } else {
+            self.line(line);
+            true
+        }
     }
 
     /// The models the menu offers, once listed.
@@ -807,10 +817,20 @@ impl Client {
         }
     }
 
-    /// Answers what the server asked.
-    pub fn decide(&mut self, request_id: &str, decision: &Decision) {
+    /// The protocol still owns a question under this id, even if the
+    /// visible thread has yet to process cancellation.
+    pub(crate) fn can_answer_question(&self, id: &str) -> bool {
+        self.ready
+            && self
+                .asks
+                .get(id)
+                .is_some_and(|ask| matches!(ask.kind, AskKind::Questions { .. }))
+    }
+
+    /// Answers what the server asked, if the process still takes messages.
+    pub fn decide(&mut self, request_id: &str, decision: &Decision) -> bool {
         let Some(ask) = self.asks.remove(request_id) else {
-            return;
+            return false;
         };
         let result = match (&ask.kind, decision) {
             (
@@ -852,7 +872,11 @@ impl Client {
             // Answered by `answer_mcp_question`.
             (AskKind::Elicitation, _) => json!({ "action": "cancel" }),
         };
-        self.respond(&ask.id, result);
+        if !self.try_respond(&ask.id, result) {
+            self.asks.insert(request_id.to_owned(), ask);
+            return false;
+        }
+        true
     }
 
     /// Starts signing in with ChatGPT: the server answers with the page to

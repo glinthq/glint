@@ -2710,6 +2710,61 @@ impl Session {
         self.tell_codex();
     }
 
+    /// Whether this particular question can still be answered. Interrupt
+    /// cancels protocol requests before the last turn event reaches Glint.
+    pub fn accepts_question(&self, id: &str, ticket: u64) -> bool {
+        if self.thread.is_stopping() || self.lost_machine() {
+            return false;
+        }
+        let mut requests = self
+            .thread
+            .pending_permissions()
+            .iter()
+            .filter(|p| p.request_id == id);
+        if !requests
+            .next()
+            .is_some_and(|p| p.is_question() && p.ticket() == ticket)
+            || requests.next().is_some()
+        {
+            return false;
+        }
+        if let Some(client) = &self.codex {
+            client.can_answer_question(id)
+        } else if let Some(client) = &self.acp {
+            client.can_answer_question(id)
+        } else {
+            self.process.is_some()
+        }
+    }
+
+    /// Submit an answer to the exact question offered earlier. This path
+    /// never grants permissions, accepts a plan or interrupts the session.
+    pub fn answer_question(&mut self, id: &str, ticket: u64, decision: Decision) -> bool {
+        if !self.accepts_question(id, ticket) {
+            return false;
+        }
+        let allowed = match &decision {
+            Decision::Allow { permissions, .. } if permissions.is_empty() => true,
+            Decision::Deny {
+                interrupt: false, ..
+            } => false,
+            _ => return false,
+        };
+        let sent = if let Some(client) = &mut self.codex {
+            client.decide(id, &decision)
+        } else if let Some(client) = &mut self.acp {
+            client.decide(id, &decision)
+        } else {
+            self.process
+                .as_ref()
+                .is_some_and(|p| p.try_send(protocol::decision_line(id, &decision)))
+        };
+        if sent {
+            self.thread.permission_resolved(id, allowed);
+        }
+        sent
+    }
+
     /// Answers a permission request.
     pub fn decide(&mut self, request_id: &str, decision: Decision) {
         let allowed = matches!(decision, Decision::Allow { .. });

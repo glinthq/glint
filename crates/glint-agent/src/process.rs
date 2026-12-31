@@ -669,7 +669,13 @@ impl<M: Send + 'static> Process<M> {
 
     /// Sends one line (a message in the CLI's protocol).
     pub fn send(&self, line: String) {
-        self.commands.send(Command_::Line(line)).ok();
+        self.try_send(line);
+    }
+
+    /// Whether the process thread accepted a line. A delayed decision
+    /// must not consume a request if this thread is already gone.
+    pub(crate) fn try_send(&self, line: String) -> bool {
+        self.commands.send(Command_::Line(line)).is_ok()
     }
 
     /// Sends the line `make` gives, made on the process's own thread, after the lines sent

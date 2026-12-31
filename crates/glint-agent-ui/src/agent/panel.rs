@@ -39,6 +39,8 @@ pub struct Question {
 pub enum Answer {
     /// Indices into the original choices.
     Choice(Vec<usize>),
+    /// A multiple choice can include an extra answer in the text field.
+    Mixed(Vec<usize>, String),
     /// What the person wrote.
     Text(String),
     /// The person submitted a partial set of answers.
@@ -125,13 +127,16 @@ impl Question {
     }
 
     fn decision(&self, request: &PendingPermission, answers: &[Answer]) -> Option<Decision> {
-        if answers.len() != self.items.len() || answers.iter().all(|v| matches!(v, Answer::Skip)) {
+        if answers.len() != self.items.len() {
             return None;
+        }
+        if answers.iter().all(|v| matches!(v, Answer::Skip)) {
+            return Some(super::question::skipped());
         }
         let mut result = serde_json::Map::new();
         for (q, answer) in self.items.iter().zip(answers) {
             let label = match answer {
-                Answer::Choice(indices) => {
+                Answer::Choice(indices) | Answer::Mixed(indices, _) => {
                     if indices.is_empty() || (!q.multiple && indices.len() > 1) {
                         return None;
                     }
@@ -143,6 +148,16 @@ impl Question {
                         }
                         labels.push(q.choices.get(*i)?.as_str());
                     }
+                    if let Answer::Mixed(_, text) = answer {
+                        if !q.multiple
+                            || !self.accepts_text
+                            || text.trim().is_empty()
+                            || text.len() > 4096
+                        {
+                            return None;
+                        }
+                        labels.push(text.as_str());
+                    }
                     labels.join(", ")
                 }
                 Answer::Text(text)
@@ -151,6 +166,9 @@ impl Question {
                     text.clone()
                 }
                 Answer::Text(_) => return None,
+                // ACP resolves exact option labels. Passing the prose used
+                // by other agents could accidentally select that option.
+                Answer::Skip if !self.accepts_text => continue,
                 Answer::Skip => super::question::SKIPPED.into(),
             };
             result.insert(q.text.clone(), Value::String(label));
@@ -173,8 +191,11 @@ impl AgentView {
             .thread()
             .pending_permissions()
             .iter()
-            .filter_map(|p| Question::from_request(p, !self.agent().speaks_acp()))
+            .filter(|p| p.is_question())
+            // The extra group lets the host flag a partial snapshot.
             .take(17)
+            .filter(|p| self.session.accepts_question(&p.request_id, p.ticket()))
+            .filter_map(|p| Question::from_request(p, !self.agent().speaks_acp()))
             .collect()
     }
 
@@ -207,7 +228,14 @@ impl AgentView {
         let Some(decision) = current.decision(live, answers) else {
             return false;
         };
-        self.decide(&question.request_id, decision, cx);
+        if !self
+            .session
+            .answer_question(&question.request_id, question.ticket, decision)
+        {
+            return false;
+        }
+        self.check_tab(cx);
+        cx.notify();
         true
     }
 }
