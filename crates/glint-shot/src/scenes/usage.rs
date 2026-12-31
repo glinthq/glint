@@ -267,8 +267,8 @@ pub(crate) const PROFILE_SETTINGS: &str = r#"{
 }"#;
 
 /// Every signed-in account's limits at the status bar's left end — two Claude Code accounts and
-/// Codex's default (38% and 72%, 12%); one amber and one over; the popover open from the bar; and a
-/// window too narrow for the bars.
+/// Codex's default (38% and 72%, 30%); one amber and one over; the popover open from the bar, where
+/// Codex's numbers are older than the others; and a narrow window.
 fn status_usage_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
     use glint_agent::Agent;
     use glint_agent::usage::{LimitStatus, Source, Window, WindowKind};
@@ -280,7 +280,8 @@ fn status_usage_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
         || step(|_, _, cx| glint_base::config::set_user_settings_text(PROFILE_SETTINGS, cx));
     // (agent, profile, 5-hour share, status, weekly share)
     type Account = (Agent, Option<&'static str>, f32, LimitStatus, f32);
-    let numbers = |accounts: &'static [Account]| {
+    // `codex_ago`: how many minutes ago Codex's numbers were read; the others' 3.
+    let numbers = |accounts: &'static [Account], codex_ago: u64| {
         step(move |_, _, cx| {
             let now = std::time::SystemTime::now();
             let at = |hours: u64| {
@@ -293,13 +294,17 @@ fn status_usage_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
                 std::time::UNIX_EPOCH + std::time::Duration::from_secs(unix / 60 * 60)
             };
             for (agent, profile, five, status, weekly) in accounts {
+                let (source, ago) = match agent {
+                    Agent::Codex => (Source::Codex, codex_ago),
+                    _ => (Source::Anthropic, 3),
+                };
                 let window = |kind, used: f32, status, hours| Window {
                     kind,
                     status,
                     used: Some(used),
                     resets_at: Some(at(hours)),
-                    seen_at: now - std::time::Duration::from_secs(3 * 60),
-                    source: Source::Anthropic,
+                    seen_at: now - std::time::Duration::from_secs(ago * 60),
+                    source,
                 };
                 glint_agent_ui::agent::usage::record_as(
                     *agent,
@@ -324,6 +329,14 @@ fn status_usage_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
         ),
         (Agent::Codex, None, 0.12, LimitStatus::Allowed, 0.30),
     ];
+    let popover = || {
+        vec![
+            files(),
+            settings(),
+            numbers(CALM, 40),
+            step(|ws, _, cx| ws.set_usage_open(true, cx)),
+        ]
+    };
     const TIGHT: &[Account] = &[
         (Agent::Claude, None, 0.86, LimitStatus::Warning, 0.52),
         (
@@ -336,25 +349,31 @@ fn status_usage_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
         (Agent::Codex, None, 0.12, LimitStatus::Allowed, 0.30),
     ];
     vec![
-        scene("status-usage-bar", vec![files(), settings(), numbers(CALM)]),
+        scene(
+            "status-usage-bar",
+            vec![files(), settings(), numbers(CALM, 3)],
+        ),
         scene(
             "status-usage-bar-amber-over",
-            vec![files(), settings(), numbers(TIGHT)],
+            vec![files(), settings(), numbers(TIGHT, 3)],
         ),
-        scene(
-            "status-usage-bar-popover",
-            vec![
-                files(),
-                settings(),
-                numbers(CALM),
-                step(|ws, _, cx| ws.set_usage_open(true, cx)),
-            ],
-        ),
+        Scene {
+            locale: glint_l10n::Locale::Ru,
+            ..scene(
+                "ru-status-usage-bar-amber-over",
+                vec![files(), settings(), numbers(TIGHT, 3)],
+            )
+        },
+        scene("status-usage-bar-popover", popover()),
+        Scene {
+            locale: glint_l10n::Locale::Ru,
+            ..scene("ru-status-usage-bar-popover", popover())
+        },
         Scene {
             width: 600.,
             ..scene(
                 "status-usage-bar-narrow",
-                vec![files(), settings(), numbers(CALM)],
+                vec![files(), settings(), numbers(CALM, 3)],
             )
         },
     ]
@@ -507,6 +526,7 @@ fn switch_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
         .map(|(key, account)| (key.to_owned(), account))
         .collect();
         ws.stand_in_profile_accounts(accounts);
+        page_numbers(cx);
         ws.open_profiles(window, cx);
         if let Some(picker) = ws.profiles_picker() {
             picker.update(cx, |picker, cx| {
@@ -530,6 +550,53 @@ fn switch_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
     ]
 }
 
+/// Some accounts' limits for the Agent Profiles page: both of `work`, near its weekly one, the
+/// weekly ones alone of Claude Code's own account, and none of Codex's `team`.
+fn page_numbers(cx: &mut gpui_kit::App) {
+    use glint_agent::Agent;
+    use glint_agent::usage::WindowKind;
+    let now = std::time::SystemTime::now();
+    let window = |kind: WindowKind, share: f32| {
+        let hours = if kind == WindowKind::FiveHour { 2 } else { 80 };
+        glint_agent::usage::Window {
+            kind,
+            status: glint_agent::usage::LimitStatus::Allowed,
+            used: Some(share),
+            resets_at: Some(now + Duration::from_secs(hours * 3600 + 48 * 60)),
+            seen_at: now,
+            source: glint_agent::usage::Source::Chat,
+        }
+    };
+    for (agent, profile, windows) in [
+        (
+            Agent::Claude,
+            None,
+            vec![
+                window(WindowKind::Weekly, 0.46),
+                window(WindowKind::WeeklyOpus, 0.31),
+            ],
+        ),
+        (
+            Agent::Claude,
+            Some("work"),
+            vec![
+                window(WindowKind::FiveHour, 0.38),
+                window(WindowKind::Weekly, 0.84),
+            ],
+        ),
+        (
+            Agent::Codex,
+            None,
+            vec![
+                window(WindowKind::FiveHour, 0.12),
+                window(WindowKind::Weekly, 0.30),
+            ],
+        ),
+    ] {
+        glint_agent_ui::agent::usage::record_as(agent, profile, windows, cx);
+    }
+}
+
 /// The Agent Profiles page with a signed-out profile selected, in English and in Russian, and the
 /// agent menu listing profiles under their agent.
 fn profile_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
@@ -540,8 +607,8 @@ fn profile_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
     };
     let settings =
         || step(|_, _, cx| glint_base::config::set_user_settings_text(PROFILE_SETTINGS, cx));
-    let page = || {
-        step(|ws, window, cx| {
+    let page = |selected: &'static str| {
+        step(move |ws, window, cx| {
             let accounts = [
                 ("claude", Account::SignedIn("anna@example.com · max".into())),
                 ("codex", Account::SignedIn("Logged in using ChatGPT".into())),
@@ -559,41 +626,24 @@ fn profile_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
             .map(|(key, account)| (key.to_owned(), account))
             .collect();
             ws.stand_in_profile_accounts(accounts);
-            let now = std::time::SystemTime::now();
-            let window_at = |share: f32| glint_agent::usage::Window {
-                kind: glint_agent::usage::WindowKind::FiveHour,
-                status: glint_agent::usage::LimitStatus::Allowed,
-                used: Some(share),
-                resets_at: Some(now + Duration::from_secs(2 * 3600)),
-                seen_at: now,
-                source: glint_agent::usage::Source::Chat,
-            };
-            glint_agent_ui::agent::usage::record_as(
-                glint_agent::Agent::Claude,
-                None,
-                vec![window_at(0.62)],
-                cx,
-            );
-            glint_agent_ui::agent::usage::record_as(
-                glint_agent::Agent::Claude,
-                Some("work"),
-                vec![window_at(0.18)],
-                cx,
-            );
+            page_numbers(cx);
             ws.open_profiles(window, cx);
             if let Some(picker) = ws.profiles_picker() {
                 picker.update(cx, |picker, cx| {
-                    picker.delegate.select("personal");
+                    picker.delegate.select(selected);
                     cx.notify();
                 });
             }
         })
     };
     vec![
-        scene("agent-profiles", vec![files(), settings(), page()]),
+        scene(
+            "agent-profiles",
+            vec![files(), settings(), page("personal")],
+        ),
         Scene {
             locale: glint_l10n::Locale::Ru,
-            ..scene("ru-agent-profiles", vec![files(), settings(), page()])
+            ..scene("ru-agent-profiles", vec![files(), settings(), page("work")])
         },
         Scene {
             signed_in: true,

@@ -2609,29 +2609,36 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
   ("resets 18:40"; where the line is too short for it, the time alone, never the model menu pushed
   to the next line). No number yet: no meter, though Show Usage Limits still opens the popover,
   which says "No numbers yet." The hover names the agent, the window and the reset. A click (or
-  Agent: Show Usage Limits) opens a 280px popover: per agent (tightest first) its mark and name, a
-  row per window (name, percent, a 4px bar in the accent or the tone, "resets in 2h 48m"), and a
-  faint source line ("From the last turn, 12 min ago"); under Claude Code with `fromChats`, "Show
-  numbers between turns too…" explains in one sentence what `ask` sends, and OK sets it. A second
-  ring after it is the chat's context (no percent; hover "48k of 200k tokens in this chat's
-  context"; amber from 80%), drawn only when the agent named its window's size. A turn the limit
-  stopped ends with an amber card in place of the CLI's error ("Claude Code's 5-hour limit is used
-  up. It resets at 18:40.") with **Retry at 18:40**; at 90% context a quiet line at the top of the
+  Agent: Show Usage Limits) opens a popover, 372px wide (404 in Russian): a block per account, its
+  mark and name, then a line per limit: its name, a 4px bar in the accent or the tone, the percent,
+  and when it starts over ("in 2h 48m", past a day "Mon 09:00"). "used" and "resets" stand once,
+  over the first block's columns; a limit with no percent has the service's words ("Near the
+  limit") in place of both. The order never follows the numbers, so no row jumps: Claude Code's
+  default account, its profiles as the settings list them, then Codex's; of an account the 5-hour
+  limit, the weekly one, then a model's. The foot has **Agent Profiles…**, how old the numbers are
+  ("3 min ago"; its hover says where they are from) and, with `ask`, a Refresh icon that spins while
+  every account is asked. An account whose numbers are older than the newest says its own age beside
+  its name. Under Claude Code with `fromChats`, "Show numbers between turns too…" explains in one
+  sentence what `ask` sends, and OK sets it. A second ring after it is the chat's context (no
+  percent; hover "48k of 200k tokens in this chat's context"; amber from 80%), drawn only when the
+  agent named its window's size. A turn the limit stopped ends with an amber card in place of the
+  CLI's error ("Claude Code's 5-hour limit is used up. It resets at 18:40.") with **Retry at
+  18:40**; at 90% context a quiet line at the top of the
   field's frame, over the text, offers **Compact** and ×. A compaction's notice says why ("Context
   compacted (148k tokens → summary)", "Compacted on request") and opens to its summary when the
   agent sent one. `glint.agent.usageLimits` = `off` hides all of it.
 - **Usage in the status bar** (after Orca): at the bar's left end, before the breadcrumbs, one ghost
   xsmall button per signed-in Claude Code and Codex account that has a number, in a fixed order
-  (Claude Code's default, its profiles, then Codex's): the agent's 12px mark, a 48px bar in the
-  accent (amber from 80%, red over the limit) and the percent in muted text, or "resets 18:40" in
-  red. The profile's name follows the percent only when an agent has two or more items ("38% Work").
-  The items keep their width; the breadcrumbs are cut first, and below a 640px window the bars go
-  and mark and percent stay. Hover: "Claude Code · Work: 62% of the 5-hour limit used, resets at
-  18:40". A click opens the usage popover above it, whose header (here and in the chat) has **Agent
-  Profiles…** and, with `ask`, a Refresh icon that spins while every account is asked. `ask` is the
-  default: every 15 minutes while a window is in front Glint asks Anthropic with each Claude Code
-  profile's own sign-in and each Codex profile's own `codex app-server`. `workbench.statusBar.usage`
-  hides the items.
+  (the popover's): the agent's 12px mark and one number in muted text, the percent of the account's
+  fullest limit. No bar (the owner, 2026-12-31: "maybe we make this panel narrower?"). An added
+  profile's name stands between them without the agent's in front ("work 72%"), at most 120px wide;
+  a mark alone is the agent's default account. From 80% the number is amber and says which limit it
+  is ("84% wk", "91% 5h"); used up it is red and says until when ("until 18:40"). The items keep
+  their width; the breadcrumbs are cut first. Hover: "Claude Code · work: 62% of the 5-hour limit
+  used, resets at 18:40". A click opens the usage popover above it with that account alone, and with
+  every account in a window narrower than 640px. `ask` is the default: every 15 minutes while a
+  window is in front Glint asks Anthropic with each Claude Code profile's own sign-in and each Codex
+  profile's own `codex app-server`. `workbench.statusBar.usage` hides the items.
 - **Switching profile on a limit**: when another profile of the same agent has room, a turn the
   limit stopped ends with a quiet muted line in place of the card, a clock icon first: "Claude ·
   personal limit used up (resets 18:40). Continuing on Claude · work." The old profile's name is a
@@ -3302,14 +3309,19 @@ without Glint; `glint.agent.profiles` (user settings only) adds more.
 - **A role** naming a profile this machine lacks runs with the default agent, and its row says
   so: "Claude · work not on this machine", the whole sentence in its tooltip.
 - **The Agent Profiles page** (⇧⌘P Agents: Profiles) is a picker like MCP Servers: a row per
-  profile, the default ones first, with the agent's mark, the name, "<agent> · <model>" under it and
-  the account at the right ("Not signed in" when none). Under the list, the selected profile's
-  account, model, usage ("—" before a chat of it ran) and folder, and its actions: Sign In (opens a
-  chat of that profile beside and signs in there), Sign Out, Rename to what the field holds, a Model
-  menu, Remove… (asks first and says the folder stays on disk). The foot adds a Claude or Codex
-  profile named by the field. ↵ signs a signed-out profile in, ⌘↵ removes an added one. **Pause**
-  and **Resume** sit after Sign In/Out: a paused profile's row reads "Claude · work · paused", and a
-  switch on a usage limit never goes on with it (it can still be picked by hand).
+  profile in the usage popover's order, with the agent's mark, the name, the account beside it
+  ("anna@example.com · max") and at the right two columns that do not move: the 5-hour limit and the
+  fullest of the others, each its short name, a 48px bar and the percent ("near limit" or "used up"
+  where the service gave none). "no numbers yet" stands there before a chat of it ran, and "Not
+  signed in" with a **Sign In** button when no account is.
+  Under the list, the selected profile's limits as in the popover, then "Model of new chats" (a
+  menu), the switch **Switch here when another account runs out**, its folder, and its actions: Sign
+  In (opens a chat of that profile beside and signs in there), Sign Out, Rename to what the field
+  holds, Remove… (asks first and says the folder stays on disk). The foot adds a Claude or Codex
+  profile named by the field, and stays in view when the details scroll in a low window. ↵ signs a
+  signed-out profile in, ⌘↵ removes an added one. With its switch off a profile is `paused`: its row
+  says "by hand only" before the account, and a switch on a usage limit never goes on with it. With
+  `glint.agent.switchOnLimit` = `off` every switch is off and dim, and says where that is set.
 
 ## Agents on another machine
 

@@ -29,6 +29,7 @@ pub struct Progress {
     base: BaseProgress,
     value: f32,
     color: Option<Hsla>,
+    track: Option<Hsla>,
     label: Option<ProgressLabel>,
     shown: Option<ProgressValue>,
 }
@@ -43,6 +44,7 @@ impl Progress {
             id,
             value: 0.,
             color: None,
+            track: None,
             label: None,
             shown: None,
         }
@@ -58,6 +60,13 @@ impl Progress {
     /// A color of its own, a state's.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// A color of its own for the part that is not full, on a surface filled like the kit's track,
+    /// where that would not be seen.
+    pub fn track(mut self, color: Hsla) -> Self {
+        self.track = Some(color);
         self
     }
 
@@ -94,11 +103,15 @@ impl RenderOnce for Progress {
         if let Some(color) = self.color {
             indicator = indicator.bg(color);
         }
+        let mut track = ProgressTrack::new().child(indicator);
+        if let Some(color) = self.track {
+            track = track.bg(color);
+        }
         // `flex flex-wrap gap-3`
         dressed(self.base, |base| base.flex().flex_wrap().gap(rem(0.75)))
             .children(self.label)
             .children(self.shown)
-            .child(ProgressTrack::new().child(indicator))
+            .child(track)
     }
 }
 

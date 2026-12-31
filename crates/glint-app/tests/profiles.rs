@@ -25,7 +25,7 @@ use glint_work::host::work_asks::*;
 use glint_work_ui::WorkEvent;
 use gpui_kit::base::input::SelectAll;
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use serde_json::{Value, json};
 
 use super::work_runner::{self, Fakes, RESULT};
@@ -99,13 +99,21 @@ esac
     ) -> (Entity<Workspace>, VisualTestContext) {
         cx.executor().allow_parking();
         let (workspace, cx) = common::window(Some(project.root()), options(), cx);
-        let settings = json!({
+        common::settings(&self.settings(profiles, json!({})), cx);
+        (workspace, cx.clone())
+    }
+
+    /// The settings of such a window, with these added.
+    fn settings(&self, profiles: &[Value], more: Value) -> String {
+        let mut settings = json!({
             "glint.agent.claudePath": self.0.path("claude"),
             "glint.agent.codexPath": "/nonexistent/codex",
             "glint.agent.profiles": profiles,
         });
-        common::settings(&settings.to_string(), cx);
-        (workspace, cx.clone())
+        if let (Value::Object(settings), Value::Object(more)) = (&mut settings, more) {
+            settings.extend(more);
+        }
+        settings.to_string()
     }
 
     /// Its starts but for `auth status`, each with the folder it had.
@@ -310,14 +318,22 @@ fn open_page(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Page 
     page
 }
 
-/// The page's rows: the name, the account, the usage.
+/// The page's rows: the name, the account beside it, and what stands at the end: the limits, or that
+/// nobody is signed in.
 fn rows(page: &Page, cx: &mut VisualTestContext) -> Vec<(String, String, String)> {
     cx.update(|_, cx| page.read(cx).delegate.rows())
 }
 
 fn accounts(page: &Page, cx: &mut VisualTestContext) -> Vec<String> {
     let rows = rows(page, cx).into_iter();
-    rows.map(|(_, account, _)| account).collect()
+    let said = rows.map(|(_, account, end)| if account.is_empty() { end } else { account });
+    said.collect()
+}
+
+/// Turns the selected profile's switch: whether a chat goes on there on a usage limit.
+fn turn_the_switch(cx: &mut VisualTestContext) {
+    frame(cx);
+    click("profiles-switch", cx);
 }
 
 /// What the selected profile's buttons say.
@@ -338,38 +354,52 @@ fn press(words: &str, cx: &mut VisualTestContext) {
     click(("profiles-action", at), cx);
 }
 
-/// The default profiles come first, then the added ones, each with its account, its usage, its
-/// folder and its model. The command that opens the page closes it.
+/// Claude Code's profiles come before Codex's, an agent's default one first, each with its account,
+/// its limits, its folder and its model. With the limits off nothing is said of them. The command
+/// that opens the page closes it.
 #[gpui_kit::test]
 fn the_page_lists_profiles(cx: &mut TestAppContext) {
     let project = Project::rust();
     let claude = Claude::new(&[]);
     let own = common::isolate().join("claude/account");
     std::fs::write(own, "me@example.com").expect("signed in");
+    std::fs::create_dir_all(work()).expect("its folder");
+    std::fs::write(work().join("account"), "work@example.com").expect("signed in");
     let (workspace, mut cx) = claude.window(&project, &claude.profiles(), cx);
     let cx = &mut cx;
     let limit = vec![five_hours(LimitStatus::Allowed, 0.4)];
     cx.update(|_, cx| usage::record_as(Agent::Claude, Some("work"), limit, cx));
     let page = open_page(&workspace, cx);
-    let listed = [
-        ("Claude Code", "me@example.com · max", "—"),
-        ("Codex", "Not installed", "—"),
-        ("Claude · work", "Not signed in", "5-hour 40%"),
-        ("home", "Not signed in", "—"),
-    ];
-    let listed = listed.map(|(name, account, usage)| (name.into(), account.into(), usage.into()));
-    assert_eq!(rows(&page, cx), listed);
-    keys("down down down", cx);
+    let no_numbers = "no numbers yet";
+    let listed = |own: &str, work: &str| {
+        [
+            ("Claude Code", "me@example.com · max", own),
+            ("Claude · work", "work@example.com · max", work),
+            ("home", "", "Not signed in"),
+            ("Codex", "Not installed", ""),
+        ]
+        .map(|(name, account, end)| (name.into(), account.into(), end.into()))
+    };
+    assert_eq!(rows(&page, cx), listed(no_numbers, "5h 40%"));
+    keys("down down", cx);
     let home = cx.update(|_, cx| page.read(cx).delegate.selected_entry().cloned());
     let home = home.expect("home");
     assert_eq!(home.folder, Some(claude.home()));
     assert_eq!(home.model.as_deref(), Some("sonnet"));
+    let off = claude.settings(
+        &claude.profiles(),
+        json!({ "glint.agent.usageLimits": "off" }),
+    );
+    common::settings(&off, cx);
+    run("glint.agent.profiles.open", &workspace, cx);
+    let page = open_page(&workspace, cx);
+    assert_eq!(rows(&page, cx), listed("", ""));
     run("glint.agent.profiles.open", &workspace, cx);
     assert!(cx.update(|_, cx| workspace.read(cx).profiles_picker().is_none()));
 }
 
-/// Sign In opens a chat of that profile, which signs in there, and Sign Out acts on that profile's
-/// folder alone.
+/// Sign In, in the row or in the details, opens a chat of that profile, which signs in there, and
+/// Sign Out acts on that profile's folder alone.
 #[gpui_kit::test]
 fn sign_in_and_out_per_profile(cx: &mut TestAppContext) {
     let project = Project::rust();
@@ -379,24 +409,30 @@ fn sign_in_and_out_per_profile(cx: &mut TestAppContext) {
     let cx = &mut cx;
     let page = open_page(&workspace, cx);
     assert_eq!(
-        accounts(&page, cx)[2..],
+        accounts(&page, cx)[1..3],
         ["Not signed in", "me@example.com · max"]
     );
-    keys("down down", cx);
-    press("Sign In", cx);
+    // The row's own button, while another row is the selected one.
+    click(("profile-sign-in", 1_usize), cx);
     assert_eq!(chat(&workspace, cx).1, "Claude · work");
     wait(cx, "the sign-in", |_| !claude.log().is_empty());
 
     let page = open_page(&workspace, cx);
     let both = ["work@example.com · max", "me@example.com · max"];
-    assert_eq!(accounts(&page, cx)[2..], both);
-    keys("down down down", cx);
+    assert_eq!(accounts(&page, cx)[1..3], both);
+    keys("down down", cx);
     press("Sign Out", cx);
     wait(cx, "the sign-out", |cx| {
-        accounts(&page, cx)[3] == "Not signed in"
+        accounts(&page, cx)[2] == "Not signed in"
     });
-    assert_eq!(accounts(&page, cx)[2], "work@example.com · max");
-    let log = [("login", work()), ("logout", claude.home())];
+    assert_eq!(accounts(&page, cx)[1], "work@example.com · max");
+    press("Sign In", cx);
+    wait(cx, "the second sign-in", |_| claude.log().len() == 3);
+    let log = [
+        ("login", work()),
+        ("logout", claude.home()),
+        ("login", claude.home()),
+    ];
     let log = log.map(|(what, folder)| format!("{what}|{}", folder.display()));
     assert_eq!(claude.log(), log);
 }
@@ -428,17 +464,17 @@ fn the_page_adds_renames_and_removes(cx: &mut TestAppContext) {
     click(("profiles-add", 0_usize), cx);
     let client = json!({ "id": "claude-client", "name": "Claude · client", "agent": "claude" });
     assert_eq!(written(cx), json!([refused, work, home, client]));
-    let row = ("Claude · client", "Not signed in", "—");
+    let row = ("Claude · client", "", "Not signed in");
     let row = (row.0.to_owned(), row.1.to_owned(), row.2.to_owned());
-    assert_eq!(rows(&page, cx)[4], row);
-    assert_eq!(buttons(cx), ["Sign In", "Pause", "Rename…", "Remove…"]);
+    assert_eq!(rows(&page, cx)[3], row);
+    assert_eq!(buttons(cx), ["Sign In", "Rename…", "Remove…"]);
     click("profiles-model", cx);
     common::choose_option("opus", cx);
     let mut client = client;
     client["model"] = "opus".into();
     assert_eq!(written(cx), json!([refused, work, home, client]));
 
-    keys("up up up up", cx);
+    keys("up up up", cx);
     let rename = |old: &str, new: &str, cx: &mut VisualTestContext| {
         press("Rename…", cx);
         let field = cx.update(|_, cx| page.read(cx).delegate.query().to_owned());
@@ -451,15 +487,15 @@ fn the_page_adds_renames_and_removes(cx: &mut TestAppContext) {
     rename("Claude Code", "Team", cx);
     let team = json!({ "id": "claude", "name": "Team" });
     assert_eq!(written(cx), json!([refused, work, home, client, team]));
-    press("Pause", cx);
+    turn_the_switch(cx);
     let paused = json!({ "id": "claude", "name": "Team", "paused": true });
     assert_eq!(written(cx), json!([refused, work, home, client, paused]));
-    press("Resume", cx);
+    turn_the_switch(cx);
     assert_eq!(written(cx), json!([refused, work, home, client, team]));
     rename("Team", "Claude Code", cx);
     assert_eq!(written(cx), json!([refused, work, home, client]));
 
-    keys("down down down", cx);
+    keys("down down", cx);
     press("Remove…", cx);
     click("profiles-remove-no", cx);
     keys("cmd-enter", cx);
@@ -469,8 +505,8 @@ fn the_page_adds_renames_and_removes(cx: &mut TestAppContext) {
     assert!(claude.home().is_dir(), "its folder stays");
 }
 
-/// A chat whose account is used up passes a paused profile over, the default one too. The person
-/// can still pick it.
+/// A chat whose account is used up passes a paused profile over, the default one too, and its row
+/// says so. The person can still pick it.
 #[gpui_kit::test]
 fn a_paused_profile_is_passed_over_but_can_be_picked(cx: &mut TestAppContext) {
     let project = Project::rust();
@@ -485,15 +521,20 @@ fn a_paused_profile_is_passed_over_but_can_be_picked(cx: &mut TestAppContext) {
         let next = cx.update(|_, cx| switch::next_of(Agent::Claude, from, cx));
         next.map(|account| account.name())
     };
-    open_page(&workspace, cx);
+    let page = open_page(&workspace, cx);
     assert_eq!(next(None, cx).as_deref(), Some("Claude · work"));
-    keys("down down", cx);
-    press("Pause", cx);
+    keys("down", cx);
+    turn_the_switch(cx);
     assert_eq!(next(None, cx).as_deref(), Some("home"));
     assert_eq!(next(Some("home"), cx).as_deref(), Some("Claude Code"));
-    keys("up up", cx);
-    press("Pause", cx);
+    keys("up", cx);
+    turn_the_switch(cx);
     assert_eq!(next(Some("home"), cx), None);
+    let (goes, stays) = (
+        "me@example.com · max",
+        "by hand only · me@example.com · max",
+    );
+    assert_eq!(accounts(&page, cx)[..3], [stays, stays, goes]);
     let [mut paused, home] = claude.profiles();
     paused["paused"] = true.into();
     let default = json!({ "id": "claude", "paused": true });
@@ -509,7 +550,85 @@ fn a_paused_profile_is_passed_over_but_can_be_picked(cx: &mut TestAppContext) {
     assert_eq!(claude.log(), [format!("chat 1|{}", work().display())]);
 
     open_page(&workspace, cx);
-    keys("down down", cx);
-    press("Resume", cx);
+    keys("down", cx);
+    turn_the_switch(cx);
     assert_eq!(next(None, cx).as_deref(), Some("Claude · work"));
+}
+
+/// In a window too low for the details they scroll, and the buttons that add a profile stay under
+/// them where a click finds them.
+#[gpui_kit::test]
+fn the_buttons_that_add_a_profile_stay_in_a_low_window(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let claude = Claude::new(&[]);
+    let (workspace, mut cx) = claude.window(&project, &claude.profiles(), cx);
+    let cx = &mut cx;
+    let limits = [
+        WindowKind::FiveHour,
+        WindowKind::Weekly,
+        WindowKind::WeeklyOpus,
+    ];
+    let limits = limits.map(|kind| Limit {
+        kind,
+        ..five_hours(LimitStatus::Allowed, 0.4)
+    });
+    cx.update(|_, cx| usage::record_as(Agent::Claude, Some("work"), limits.to_vec(), cx));
+    cx.simulate_resize(size(px(900.), px(420.)));
+    open_page(&workspace, cx);
+    keys("down", cx);
+    frame(cx);
+    let before = written(cx).as_array().map_or(0, Vec::len);
+    click(("profiles-add", 0_usize), cx);
+    let after = written(cx).as_array().map_or(0, Vec::len);
+    assert_eq!(after, before + 1);
+}
+
+/// A page that stays open says what is left now, not what was left when it opened: a limit that
+/// started over meanwhile is gone.
+#[gpui_kit::test]
+fn an_open_page_follows_the_clock(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let claude = Claude::new(&[]);
+    let own = common::isolate().join("claude/account");
+    std::fs::write(own, "me@example.com").expect("signed in");
+    let (workspace, mut cx) = claude.window(&project, &claude.profiles(), cx);
+    let cx = &mut cx;
+    let page = open_page(&workspace, cx);
+    let limit = Limit {
+        resets_at: Some(SystemTime::now() + Duration::from_secs(3)),
+        ..five_hours(LimitStatus::Rejected, 1.)
+    };
+    cx.update(|_, cx| usage::record_as(Agent::Claude, None, vec![limit], cx));
+    frame(cx);
+    assert_eq!(rows(&page, cx)[0].2, "5h 100%");
+    until(cx, "the limit starts over", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(60));
+        rows(&page, cx)[0].2 == "no numbers yet"
+    });
+}
+
+/// With `glint.agent.switchOnLimit` = `off` no chat goes on with another account, so the switch is
+/// dim, does nothing, and says where that is set.
+#[gpui_kit::test]
+fn the_switch_is_dim_when_switching_is_off(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let claude = Claude::new(&[]);
+    let (workspace, mut cx) = claude.window(&project, &claude.profiles(), cx);
+    let cx = &mut cx;
+    let said = "agent-profiles-switching-off";
+    open_page(&workspace, cx);
+    frame(cx);
+    assert_eq!(cx.debug_bounds(said), None);
+    let off = claude.settings(
+        &claude.profiles(),
+        json!({ "glint.agent.switchOnLimit": "off" }),
+    );
+    common::settings(&off, cx);
+    run("glint.agent.profiles.open", &workspace, cx);
+    open_page(&workspace, cx);
+    frame(cx);
+    assert!(cx.debug_bounds(said).is_some());
+    let before = written(cx);
+    turn_the_switch(cx);
+    assert_eq!(written(cx), before);
 }
