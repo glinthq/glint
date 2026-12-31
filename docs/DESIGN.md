@@ -3096,7 +3096,8 @@ external merge adds "Branch merged" and leaves the card in its column.
 - **Task** (right island, in front of Structure): the task of the tab in front of the focused
   island. Above its tabs a header: the title in two lines at most with the ⋯ menu; one muted line
   with the number, the stage chip coloured by whose turn it is ("Review · your turn" amber), the
-  pull request link and its checks; one with `base ← branch`, how the branch stands and `+N −M`. No
+  pull request link and its checks; one with `base ← branch`, how the branch stands and `+N −M`
+  in the git colours (the owner, 2026-12-31), with a dot between, as "up to date" is green too. No
   property grid. The Overview, top to bottom:
   - **Next step**, always first: a card that says whose turn it is and why, in words, with the
     moves that change it. The person's turn is amber (Merge into main, Send Back…, which opens a

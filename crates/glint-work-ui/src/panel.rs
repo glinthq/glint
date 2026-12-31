@@ -1717,6 +1717,7 @@ impl TaskPanel {
                 _ => (None, t.text.faint),
             };
             let (a, r) = b.totals();
+            let dot = state.is_some() && b.has_changes();
             div()
                 .flex()
                 .flex_wrap()
@@ -1732,8 +1733,16 @@ impl TaskPanel {
                             .child(tr!(locale, "Branch merged")),
                     )
                 })
-                .children(state.map(|s| div().text_color(color).child(s)))
-                .when(b.has_changes(), |d| d.child(format!("+{a} −{r}")))
+                .child(
+                    // "Up to date" is as green as the lines added: a dot keeps them apart, also
+                    // when the line wraps.
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .children(state.map(|s| div().text_color(color).child(s)))
+                        .children(dot.then_some("·"))
+                        .children(b.has_changes().then(|| super::line_counts(a, r, &t))),
+                )
         });
         div()
             .debug_selector(|| "task-header".into())
@@ -2652,14 +2661,10 @@ fn changed_row(
                 .text_color(t.text.faint)
                 .children(dir),
         )
-        .children(file.lines.map(|(a, r)| {
-            div()
-                .flex()
-                .gap(px(4.))
-                .text_size(t.font.ui_size_sm)
-                .child(div().text_color(t.git.added).child(format!("+{a}")))
-                .child(div().text_color(t.git.deleted).child(format!("−{r}")))
-        }))
+        .children(
+            file.lines
+                .map(|(a, r)| super::line_counts(a, r, t).text_size(t.font.ui_size_sm)),
+        )
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(WorkEvent::OpenDiff {
                 task,
