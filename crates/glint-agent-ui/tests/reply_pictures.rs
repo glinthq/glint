@@ -86,6 +86,7 @@ fn chat_of(cx: &mut TestAppContext, lines: &[Value]) -> Chat {
         folder: chat.dir.path().to_path_buf(),
         branch: None,
         profile: None,
+        machine: None,
     };
     cx.update(|cx| {
         chat.view

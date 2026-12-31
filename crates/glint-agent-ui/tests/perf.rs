@@ -66,6 +66,7 @@ fn searching_a_thousand_chats() {
                     folder: "project".into(),
                     branch: None,
                     profile: None,
+                    machine: None,
                 };
                 Arc::new(Indexed::of(Record::of(&summary, None, parts)))
             })

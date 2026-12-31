@@ -1393,7 +1393,9 @@ impl Session {
         now: Instant,
     ) {
         use codex::Command;
-        let named = |words: &str| codex::commands::with_mentions(words, attachments, &self.cwd);
+        let here = self.remote.is_none();
+        let named =
+            |words: &str| codex::commands::with_mentions(words, attachments, &self.cwd, here);
         let command = match command {
             Command::Review(words) => Command::Review(named(&words)),
             Command::SetGoal(words) => Command::SetGoal(named(&words)),
@@ -2005,7 +2007,8 @@ impl Session {
                 uuid
             }
         };
-        let (prompt, images) = attachment::compose(text, attachments, &self.cwd);
+        let (prompt, images) =
+            attachment::compose(text, attachments, &self.cwd, self.remote.is_none());
         self.tell(protocol::user_line(&prompt, &images, &uuid), Some(entry));
         self.goes_again(beside);
         entry
@@ -2075,7 +2078,8 @@ impl Session {
         if let Some(entry) = entry {
             self.thread.name_message(entry, uuid.clone());
         }
-        let (prompt, images) = attachment::compose(&text, &attachments, &self.cwd);
+        let (prompt, images) =
+            attachment::compose(&text, &attachments, &self.cwd, self.remote.is_none());
         self.tell(protocol::user_line(&prompt, &images, &uuid), entry);
         self.goes_again(beside);
         true

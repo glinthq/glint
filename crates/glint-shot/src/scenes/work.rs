@@ -742,6 +742,7 @@ fn round_chats(
                 folder: root.to_path_buf(),
                 branch: None,
                 profile: None,
+                machine: None,
             };
             let mut row = Row::past(&summary, root);
             if works && n == 7 {
@@ -1290,6 +1291,7 @@ fn roles_steps(shot: RolesShot) -> Vec<Step> {
                     folder: root.to_path_buf(),
                     branch: None,
                     profile: None,
+                    machine: None,
                 };
                 let mut row = Row::past(&summary, &root);
                 row.state = state;
@@ -1472,6 +1474,7 @@ fn turn_state(
             folder: root.to_path_buf(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let mut row = Row::past(&summary, root);
         row.state = Some(state);
@@ -1611,6 +1614,7 @@ fn board_steps(shot: BoardShot) -> Vec<Step> {
                     folder: root.clone(),
                     branch: None,
                     profile: None,
+                    machine: None,
                 };
                 let mut row =
                     glint_agent_ui::agent::chats_list::Row::past(&summary, &summary.folder);

@@ -58,14 +58,17 @@ impl Workspace {
     /// when it has one), else on the project. Set Up with the Agent asks that chat, else the
     /// one ⌘L shows (the first, or a new one), brought into sight. A chat with no folder works
     /// in the home folder, which is no project's: it hides its Preview button, and here it
-    /// counts as no chat.
+    /// counts as no chat. So does one whose agent works on another machine.
     pub(crate) fn run_preview_command(
         &mut self,
         id: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let in_a_folder = |chat: &Entity<AgentView>, cx: &App| chat.read(cx).root().is_some();
+        let in_a_folder = |chat: &Entity<AgentView>, cx: &App| {
+            let chat = chat.read(cx);
+            chat.root().is_some() && !chat.runs_elsewhere()
+        };
         let in_front = self
             .chat_in_front(false, window, cx)
             .filter(|item| in_a_folder(item.read(cx).tool(), cx));

@@ -468,6 +468,8 @@ pub const MACHINE_SCOPED_KEYS: &[&str] = &[
     // send work, or its own program, to another computer.
     "glint.machines",
     "glint.sshPath",
+    // The one of them that chats go to.
+    "glint.agent.machine",
     // Whether this computer runs programs for another Glint, where, and on which port: a cloned
     // repository does not open this computer to anyone.
     "glint.host.enabled",

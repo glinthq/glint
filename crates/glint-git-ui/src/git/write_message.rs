@@ -363,13 +363,16 @@ pub fn offer(folder: &Path, has_changes: bool, trusted: bool, cx: &App) -> Offer
 }
 
 /// Which changes a message describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     /// What is staged, or every change when nothing is (the Git tool: Commit then commits
     /// them all).
     StagedFirst,
     /// Every uncommitted change (a worktree's Merge and Pull Request cards commit them all).
     All,
+    /// What the second of two commits changed since the first: a worktree on another machine, whose
+    /// uncommitted changes are here as a commit.
+    Between(String, String),
 }
 
 /// The changes `scope` describes, as a diff: files git does not track yet are added as new
@@ -377,6 +380,9 @@ pub enum Scope {
 pub fn changes(repo: &Repository, scope: Scope) -> Result<Vec<u8>, GitError> {
     let git = |args: &[&str]| repo.run(args);
     const PLAIN: [&str; 2] = ["--no-color", "--no-ext-diff"];
+    if let Scope::Between(from, to) = &scope {
+        return git(&["diff", PLAIN[0], PLAIN[1], from, to, "--"]);
+    }
     if scope == Scope::StagedFirst {
         let staged = git(&["diff", "--cached", PLAIN[0], PLAIN[1]])?;
         if !staged.is_empty() {

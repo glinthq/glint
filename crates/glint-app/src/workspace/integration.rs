@@ -820,20 +820,39 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let path = worktree.path.clone();
+        self.show_review(&path, window, cx, |ctx, window, cx| {
+            glint_tabs::items::tools::ChangesItem::for_worktree(ctx, worktree, window, cx)
+        });
+    }
+
+    /// The Changes tab bound to `path`, a worktree or a chat's work on another machine: the one that
+    /// is open, or a new one that `make` makes.
+    fn show_review(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        make: impl FnOnce(
+            &glint_base::tools::ToolContext,
+            &mut Window,
+            &mut Context<glint_tabs::items::tools::ChangesItem>,
+        ) -> glint_tabs::items::tools::ChangesItem,
+    ) {
         use glint_tabs::items::tools::ChangesItem;
         if let Some(open) = self.items_of::<ChangesItem>(cx).into_iter().find(|item| {
             item.read(cx)
                 .worktree()
-                .is_some_and(|bound| bound.path == worktree.path)
+                .is_some_and(|bound| bound.path == path)
         }) {
             self.focus_item(open.entity_id(), window, cx);
             return;
         }
         let ctx = self.tool_context(cx);
         let chat = self
-            .worktree_chat(&worktree.path, cx)
+            .worktree_chat(path, cx)
             .map(|chat| chat.read(cx).tool().clone());
-        let item = cx.new(|cx| ChangesItem::for_worktree(&ctx, worktree, window, cx));
+        let item = cx.new(|cx| make(&ctx, window, cx));
         // Its header shows the chat's Pull Request place.
         if let Some(chat) = chat {
             let tool = item.read(cx).tool().clone();
@@ -854,6 +873,20 @@ impl Workspace {
         self.schedule_save(cx);
     }
 
+    /// Opens a Changes tab with what a chat did on another machine; the one that shows that chat's
+    /// already is brought to the front. It follows the chat: what it does there meanwhile shows.
+    pub fn review_there(
+        &mut self,
+        work: glint_agent_ui::agent::WorkThere,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = work.key.clone();
+        self.show_review(&key, window, cx, |ctx, window, cx| {
+            glint_tabs::items::tools::ChangesItem::for_work_there(ctx, work, window, cx)
+        });
+    }
+
     /// The Changes tab of a worktree asked to merge it: its chat comes to the front with
     /// its merge card open (the merge is done from the chat, in one place).
     pub fn merge_worktree_from_changes(
@@ -862,15 +895,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        use glint_tabs::items::tools::AgentItem;
-        let chat = self.items_of::<AgentItem>(cx).into_iter().find(|chat| {
-            chat.read(cx)
-                .tool()
-                .read(cx)
-                .chat_worktree()
-                .is_some_and(|worktree| worktree.path == path)
-        });
-        if let Some(chat) = chat {
+        if let Some(chat) = self.worktree_chat(path, cx) {
             self.focus_item(chat.entity_id(), window, cx);
             let view = chat.read(cx).tool().clone();
             view.update(cx, |view, cx| view.open_merge_card(window, cx));
@@ -892,7 +917,8 @@ impl Workspace {
         }
     }
 
-    /// The chat that works in the worktree at `path`.
+    /// The chat that works in the worktree at `path`, or on another machine under that name
+    /// (`AgentView::branch_key`).
     pub(crate) fn worktree_chat(
         &self,
         path: &Path,
@@ -904,8 +930,8 @@ impl Workspace {
                 chat.read(cx)
                     .tool()
                     .read(cx)
-                    .chat_worktree()
-                    .is_some_and(|worktree| worktree.path == path)
+                    .branch_key()
+                    .is_some_and(|key| key == path)
             })
     }
 
@@ -990,7 +1016,7 @@ impl Workspace {
         let agents = self.items_of::<AgentItem>(cx);
         if let Some(session) = &session
             && let Some(open) = agents.iter().find(|agent| {
-                agent.read(cx).tool().read(cx).session().session_id() == Some(session.id.as_str())
+                agent.read(cx).tool().read(cx).known_session() == Some(session.id.as_str())
             })
         {
             self.focus_item(open.entity_id(), window, cx);
@@ -1789,6 +1815,7 @@ impl Workspace {
                 self.schedule_save(cx);
             }
             request @ (Request::AgentPlacePicked { .. }
+            | Request::AgentMachinePicked { .. }
             | Request::AgentRunsPicked { .. }
             | Request::AgentPullRequestDraft { .. }
             | Request::AgentPullRequestAutoFix { .. }
@@ -1821,6 +1848,7 @@ impl Workspace {
             } => self.fix_findings(&folder, &ids, worktree, window, cx),
             Request::ShowFindings { worktree } => self.show_findings(worktree, window, cx),
             Request::ReviewWorktree { worktree } => self.review_worktree(worktree, window, cx),
+            Request::ReviewThere { work } => self.review_there(work, window, cx),
             Request::OpenFolderInNewWindow { path } => self.open_workspace(path, window, cx),
             Request::OpenGit => self.focus_tool(ToolId::Git, window, cx),
             Request::RevealPath { path } => (self.reveal.clone())(&path, cx),
@@ -3074,12 +3102,30 @@ pub(crate) fn remember_chat_choice(
         )
     };
     match request {
-        Request::AgentPlacePicked { worktree } => glint_base::config::write_user_setting(
-            "glint.agent.worktree",
-            serde_json::Value::Bool(*worktree),
+        Request::AgentPlacePicked { worktree } => {
+            // A machine kept from an earlier chat would win over it.
+            let kept = !config::settings(cx).glint.agent_machine.is_empty();
+            let cleared = if kept {
+                config::remove_user_setting("glint.agent.machine", cx)
+            } else {
+                Ok(())
+            };
+            cleared
+                .and_then(|()| {
+                    config::write_user_setting(
+                        "glint.agent.worktree",
+                        serde_json::Value::Bool(*worktree),
+                        cx,
+                    )
+                })
+                .map_err(|error| unchanged("Cannot remember Local or Worktree", &error))
+        }
+        Request::AgentMachinePicked { id } => config::write_user_setting(
+            "glint.agent.machine",
+            serde_json::Value::String(id.clone()),
             cx,
         )
-        .map_err(|error| unchanged("Cannot remember Local or Worktree", &error)),
+        .map_err(|error| unchanged("Cannot remember where the chat works", &error)),
         Request::AgentRunsPicked { runs } => {
             glint_agent_ui::agent::set_kept_runs(runs.clone(), cx);
             let value = serde_json::Value::Array(

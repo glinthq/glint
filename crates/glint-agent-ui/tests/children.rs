@@ -604,6 +604,7 @@ fn summary(folder: &Path, id: &str, title: &str) -> SessionSummary {
         folder: folder.to_path_buf(),
         branch: None,
         profile: None,
+        machine: None,
     }
 }
 

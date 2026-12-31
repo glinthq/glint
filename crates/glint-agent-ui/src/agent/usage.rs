@@ -286,7 +286,7 @@ pub fn short_name(kind: &WindowKind, locale: Locale) -> String {
     }
 }
 
-fn weekday(day: u32, locale: Locale) -> &'static str {
+pub(super) fn weekday(day: u32, locale: Locale) -> &'static str {
     match day {
         0 => tr!(locale, "Mon"),
         1 => tr!(locale, "Tue"),
@@ -1310,7 +1310,7 @@ impl AgentView {
     /// Hands the windows this chat's agent reported to the app's one model.
     pub(super) fn share_usage(&mut self, cx: &mut Context<Self>) {
         // Another machine's agent is signed in there, maybe with another account.
-        if self.session.remote().is_some() {
+        if self.runs_elsewhere() {
             return;
         }
         let agent = self.session.agent();
@@ -1325,7 +1325,7 @@ impl AgentView {
     /// What this chat goes by: the limits of this machine's accounts, or, on another machine,
     /// what its own agent said of the account there.
     pub(super) fn known_usage(&self, cx: &App) -> Usage {
-        if self.session.remote().is_none() {
+        if !self.runs_elsewhere() {
             return usage(cx);
         }
         let profile = self.session.profile().map(|profile| profile.id.as_str());
@@ -1339,7 +1339,7 @@ impl AgentView {
     /// Somebody signed in from this chat, maybe with another account.
     pub(super) fn usage_signed_in(&mut self, cx: &mut Context<Self>) {
         self.left_no_more(cx);
-        if self.session.remote().is_some() {
+        if self.runs_elsewhere() {
             self.session.forget_limits();
             return;
         }

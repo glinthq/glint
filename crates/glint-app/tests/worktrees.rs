@@ -53,6 +53,7 @@ pub(super) fn past_chat(project: &Project, name: &str, id: &str) -> SessionSumma
         folder: made(project, name),
         branch: Some(format!("glint/{name}")),
         profile: None,
+        machine: None,
     }
 }
 

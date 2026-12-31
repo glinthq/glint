@@ -10,7 +10,7 @@
 //! Files are written in one thread, in order: nothing here waits for the disk but [`Record::load`],
 //! [`list`] and [`flush`], which are for other threads than the one that draws.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::Agent;
+use crate::history::SessionSummary;
 use crate::mode::PermissionMode;
 use crate::models::{ModelInfo, SlashCommand};
 use crate::queue::Queue;
@@ -366,6 +367,8 @@ impl Record {
 
     /// Reads the chat, with all that was kept of it up to now. Blocking.
     pub fn load(&self) -> Result<Kept, RecordError> {
+        // It may have come back from the Trash.
+        write(Job::Open(self.clone()));
         flush();
         let head = self.head()?;
         let agent = head.agent().ok_or_else(|| RecordError::Agent {
@@ -391,6 +394,22 @@ impl Record {
         })
     }
 
+    /// The chat as a list of past chats has it; `None` for an agent this Glint does not run on
+    /// other machines.
+    pub fn summary(&self, head: &Head) -> Option<SessionSummary> {
+        Some(SessionSummary {
+            id: self.id.clone(),
+            title: head.title().to_owned(),
+            modified: head.modified(),
+            path: self.file(),
+            agent: head.agent()?,
+            folder: head.folder.clone(),
+            branch: Some(head.there.branch.clone()),
+            profile: head.profile.clone(),
+            machine: Some(head.there.name.clone()),
+        })
+    }
+
     /// Gives the chat the title `title`, its first words again when that is empty.
     pub fn rename(&self, title: &str) {
         let title = Some(title.trim().to_owned()).filter(|title| !title.is_empty());
@@ -402,9 +421,12 @@ impl Record {
         write(Job::Head(self.clone(), Box::new(change)));
     }
 
-    /// Removes the record: the chat is gone from here.
-    pub fn remove(&self) {
-        write(Job::Remove(self.clone()));
+    /// Nothing more is written of the chat, whatever its session still has to say: it is on its way
+    /// to the Trash. Returns its files, once they are whole. Blocking.
+    pub fn let_go(&self) -> [PathBuf; 2] {
+        write(Job::LetGo(self.clone()));
+        flush();
+        [self.file(), self.head_file()]
     }
 
     /// Keeps what the chat has come to, and which chat it is when that changed.
@@ -422,7 +444,13 @@ impl Record {
 
 /// What the names of the sessions chats run in on another machine begin with; a task's begin with
 /// the task's name.
-pub const SESSIONS: &str = "chat-";
+const SESSIONS: &str = "chat-";
+
+/// The id of the record of the chat that runs in the session `name`; `None`: it is no chat's.
+pub fn record_of(name: &str) -> Option<&str> {
+    let (record, _) = name.strip_prefix(SESSIONS)?.rsplit_once('-')?;
+    Some(record)
+}
 
 /// The records in `folder`, the newest first, each with its head. One that cannot be read is left
 /// out. Blocking.
@@ -449,6 +477,16 @@ pub fn list(folder: &Path) -> Vec<(Record, Head)> {
     };
     found.sort_by_key(|(_, head)| std::cmp::Reverse(head.modified));
     found
+}
+
+/// The chats on other machines among `records` whose folder here is one of `folders`, the newest
+/// first, as a list of past chats has them. Blocking.
+pub fn past(records: &Path, folders: &[PathBuf]) -> Vec<SessionSummary> {
+    list(records)
+        .into_iter()
+        .filter(|(_, head)| folders.contains(&head.folder))
+        .filter_map(|(record, head)| record.summary(&head))
+        .collect()
 }
 
 /// Waits until everything handed over so far is on the disk.
@@ -494,7 +532,8 @@ fn fold(bytes: &[u8], path: &Path) -> Commit {
 enum Job {
     Keep(Record, Box<Commit>),
     Head(Record, Box<dyn FnOnce(&mut Head) + Send>),
-    Remove(Record),
+    LetGo(Record),
+    Open(Record),
     Flush(Sender<()>),
 }
 
@@ -523,27 +562,33 @@ fn write(job: Job) {
 /// From this size on a chat's file is written anew when most of it is lines later ones replaced.
 const LARGE: u64 = 1024 * 1024;
 
-/// The files the writing thread has written, each with its size when it was last whole.
+/// The files the writing thread has written.
 #[derive(Default)]
-struct Files(HashMap<Record, u64>);
+struct Files {
+    /// The size of each when it was last whole.
+    whole: HashMap<Record, u64>,
+    /// The chats that went to the Trash.
+    gone: HashSet<Record>,
+}
 
 impl Files {
     fn run(&mut self, job: Job) {
         let done = match job {
+            Job::Keep(record, _) | Job::Head(record, _) if self.gone.contains(&record) => Ok(()),
             Job::Keep(record, commit) => self
                 .keep(&record, &commit)
                 .map_err(|error| (record.file(), error)),
             Job::Head(record, change) => {
                 change_head(&record, change).map_err(|error| (record.head_file(), error))
             }
-            Job::Remove(record) => {
-                self.0.remove(&record);
-                [record.head_file(), record.file()]
-                    .into_iter()
-                    .try_for_each(|file| match std::fs::remove_file(&file) {
-                        Err(error) if error.kind() != io::ErrorKind::NotFound => Err((file, error)),
-                        _ => Ok(()),
-                    })
+            Job::LetGo(record) => {
+                self.whole.remove(&record);
+                self.gone.insert(record);
+                Ok(())
+            }
+            Job::Open(record) => {
+                self.gone.remove(&record);
+                Ok(())
             }
             Job::Flush(done) => {
                 // Who asked may have stopped waiting.
@@ -558,12 +603,12 @@ impl Files {
 
     fn keep(&mut self, record: &Record, commit: &Commit) -> io::Result<()> {
         let path = record.file();
-        let known = self.0.contains_key(record);
+        let known = self.whole.contains_key(record);
         if !known {
             std::fs::create_dir_all(&record.folder)?;
             end_with_a_line(&path)?;
         }
-        let whole = *self.0.entry(record.clone()).or_default();
+        let whole = *self.whole.entry(record.clone()).or_default();
         let mut line = serde_json::to_vec(commit)?;
         line.push(b'\n');
         let mut file = open(&path)?;
@@ -574,7 +619,7 @@ impl Files {
             let mut one = serde_json::to_vec(&fold(&std::fs::read(&path)?, &path))?;
             one.push(b'\n');
             replace(&path, &one)?;
-            self.0.insert(record.clone(), one.len() as u64);
+            self.whole.insert(record.clone(), one.len() as u64);
         }
         Ok(())
     }
@@ -843,9 +888,48 @@ mod tests {
         assert_eq!(keeps("Fix the caret blink"), "The caret");
         record.rename("");
         assert_eq!(keeps("Fix the caret blink"), "Fix the caret blink");
-        // Other files are nobody's record, and a removed one is gone.
+        // Other files are nobody's record.
         std::fs::write(folder.join("notes.txt"), "").expect("a file");
-        record.remove();
-        assert!(list(&folder).is_empty() && !record.file().exists());
+        assert_eq!(list(&folder).len(), 1);
+    }
+
+    /// What the session of a chat in the Trash still says does not bring its record back; the chat
+    /// put back from there goes on.
+    #[test]
+    fn a_chat_in_the_trash_is_not_written_again() {
+        let folder = Folder::new("record-trash");
+        let bin = Folder::new("record-trash-bin");
+        let record = Record::new(&folder);
+        let keep = |title: &str| {
+            let head = Head {
+                agent: "claude".into(),
+                title: title.into(),
+                ..Head::default()
+            };
+            let commit = Commit::of(&Thread::new(), None, State::default(), None, None);
+            record.keep(commit, Some(head));
+        };
+        let titles = || -> Vec<String> {
+            let listed = list(&folder).into_iter();
+            listed.map(|(_, head)| head.title).collect()
+        };
+        keep("Fix the caret");
+        let files = record.let_go();
+        let there = files.clone().map(|file| {
+            let name = file.file_name().expect("a name").to_owned();
+            bin.join(name)
+        });
+        for (file, there) in files.iter().zip(&there) {
+            std::fs::rename(file, there).expect("to the Trash");
+        }
+        keep("Its last words");
+        assert_eq!(titles(), Vec::<String>::new());
+        for (file, there) in files.iter().zip(&there) {
+            std::fs::rename(there, file).expect("put back");
+        }
+        record.load().expect("the chat");
+        assert_eq!(titles(), ["Fix the caret"]);
+        keep("Fix the caret blink");
+        assert_eq!(titles(), ["Fix the caret blink"]);
     }
 }

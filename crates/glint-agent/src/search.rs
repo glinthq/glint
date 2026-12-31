@@ -115,6 +115,19 @@ pub fn read_transcript(
     Ok(record)
 }
 
+/// What search keeps of a chat on another machine, read from Glint's own record of it as it was
+/// when `source` was taken: the machine need not be there.
+pub fn read_kept(
+    summary: &SessionSummary,
+    source: Option<Source>,
+) -> Result<Record, crate::remote_chat::RecordError> {
+    let parts = match crate::remote_chat::Record::of(&summary.path) {
+        Some(record) => thread_parts(record.load()?.thread()),
+        None => Vec::new(),
+    };
+    Ok(Record::of(summary, source, parts))
+}
+
 /// The text Markdown shows: its marks left out, a code block's text kept, one line between
 /// blocks, a table's cells a space apart. A link shows its text, not its address; a picture
 /// its description; raw HTML the text it shows, as the chat draws it (see [`html_text`]).
@@ -1129,6 +1142,7 @@ mod tests {
             folder: dir.to_path_buf(),
             branch: None,
             profile: None,
+            machine: None,
         }
     }
 
@@ -1217,6 +1231,7 @@ mod tests {
             folder: folder.clone(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let added = Agent::added("gemini", "Gemini");
         let mut index = Index::open(&kept);
@@ -1299,6 +1314,7 @@ mod tests {
             folder: root.clone(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let source = Source::of(&named);
         let record = read_transcript(&summary(&named, "named"), source).unwrap();

@@ -55,7 +55,7 @@ pub struct MachineEntry {
     pub reached: Reached,
     /// What is known of it.
     pub report: Report,
-    /// The tasks' agents that run there.
+    /// The agents that run there: tasks' and chats'.
     pub running: usize,
     /// How many may.
     pub limit: usize,
@@ -63,8 +63,8 @@ pub struct MachineEntry {
     pub in_use: bool,
     /// Auto may start tasks there: its id is in `glint.work.runOn`.
     pub auto: bool,
-    /// The tasks whose agent works there now, by name.
-    pub tasks: Vec<String>,
+    /// The tasks and the chats whose agent works there now, by name.
+    pub works: Vec<String>,
 }
 
 impl MachineEntry {
@@ -454,9 +454,9 @@ impl MachinesPicker {
     fn question_about(&self, machine: &MachineEntry) -> String {
         tr!(
             self.locale,
-            "An agent works on {name} now: {tasks}. If you forget the machine, Glint no longer sees that work.",
+            "An agent works on {name} now: {works}. If you forget the machine, Glint no longer sees that work.",
             name = &machine.name,
-            tasks = machine.tasks.join(", ")
+            works = machine.works.join(", ")
         )
     }
 
@@ -473,7 +473,7 @@ impl MachinesPicker {
                 .shown
                 .machines
                 .iter()
-                .any(|machine| machine.id == *id && !machine.tasks.is_empty())
+                .any(|machine| machine.id == *id && !machine.works.is_empty())
         {
             self.forgetting = Some(id.clone());
             cx.notify();
@@ -1121,7 +1121,7 @@ mod tests {
             limit: 4,
             in_use: false,
             auto: id == HERE,
-            tasks: Vec::new(),
+            works: Vec::new(),
         }
     }
 

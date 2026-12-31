@@ -31,6 +31,7 @@ use anyhow::Context as _;
 use glint_agent::Agent;
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::{self, State};
+use glint_agent_ui::agent::places;
 use glint_project::git::worktree;
 use glint_settings::Settings;
 use glint_settings::settings::GlintSettings;
@@ -684,6 +685,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 self.work_mut().runner.gates = 0;
                 chats_list::set_task_gates(cx.entity_id().as_u64(), self.work().runner.gates, cx);
             }
+            places::set_task_places(cx.entity_id().as_u64(), HashMap::new(), cx);
             self.work_mut().runner.cleanup.not_ours();
             self.work_mut().runner.loops.clear();
             return;
@@ -837,7 +839,11 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let mut candidates = Vec::new();
         let mut working = 0;
         // The slots held on each machine: `local` is this one.
-        let mut used: HashMap<String, usize> = HashMap::new();
+        // Ordinary chats on another machine take its slots too, as other windows' tasks do.
+        let me = Some(cx.entity_id().as_u64());
+        let mut used: HashMap<String, usize> = (settings.machines.iter())
+            .map(|machine| (machine.id.clone(), places::taken_on(&machine.id, me, cx)))
+            .collect();
         // The tasks that hold them, with each task's machine.
         let mut held_by: Vec<(u32, String)> = Vec::new();
         for stage in [Stage::Plan, Stage::InProgress] {
@@ -1054,6 +1060,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         // Where each task's agent is and how busy each machine is.
         self.work_mut().runner.machines.used = used;
         self.work_mut().runner.machines.held_by = held_by;
+        self.say_places(cx);
         if let Some(dialog) = self.new_task_dialog().cloned() {
             let auto = self.auto_for_a_new_task(settings);
             dialog.update(cx, |dialog, cx| dialog.set_auto(auto, cx));

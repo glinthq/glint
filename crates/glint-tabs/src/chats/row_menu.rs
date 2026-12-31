@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use glint_agent::Agent;
 use glint_agent::codex;
 use glint_agent::history::{self, SessionSummary};
+use glint_agent::remote_chat::Record;
 use glint_agent_ui::agent::chats_list::{self, Item, Row};
 use glint_agent_ui::agent::{AgentEvent, AgentView, ChecksRow, Remover, to_the_trash, trash};
 use glint_l10n::{en, tr, translate};
@@ -174,9 +175,11 @@ fn keeps_names(agent: Agent) -> bool {
 }
 
 /// Move to Trash, as the system calls it, for a Claude Code chat; Archive for a Codex one:
-/// Codex keeps an archived thread, and brings it back.
-fn trash_label(agent: Agent, platform: glint_theme::Platform) -> String {
+/// Codex keeps an archived thread, and brings it back. What there is here of a chat on another
+/// machine is Glint's own (`there`): it goes to the Trash.
+fn trash_label(agent: Agent, there: bool, platform: glint_theme::Platform) -> String {
     match agent {
+        _ if there => platform.move_to_trash_label().to_owned(),
         Agent::Claude => platform.move_to_trash_label().to_owned(),
         Agent::Codex | Agent::Cursor | Agent::Added(_) => en!("Archive").to_owned(),
     }
@@ -267,7 +270,7 @@ impl ChatsList {
                     };
                     actions.push(action(
                         RowActionKind::Trash,
-                        &trash_label(agent, platform),
+                        &trash_label(agent, view.session().there().is_some(), platform),
                         dimmed,
                         false,
                     ));
@@ -315,7 +318,7 @@ impl ChatsList {
                     actions.push(action(RowActionKind::Rename, en!("Rename…"), None, false));
                     actions.push(action(
                         RowActionKind::Trash,
-                        &trash_label(summary.agent, platform),
+                        &trash_label(summary.agent, summary.machine.is_some(), platform),
                         None,
                         false,
                     ));
@@ -563,6 +566,10 @@ impl ChatsList {
         let Some(summary) = chat.read(cx).summary() else {
             return;
         };
+        if rename_there(&summary, title) {
+            chat.update(cx, |chat, cx| chat.show_renamed(title, cx));
+            return;
+        }
         match summary.agent {
             Agent::Claude => match history::rename(&summary, title) {
                 Ok(()) => chat.update(cx, |chat, cx| chat.show_renamed(title, cx)),
@@ -609,6 +616,10 @@ impl ChatsList {
                 });
             }
         };
+        if rename_there(summary, title) {
+            show(&chats, title, cx);
+            return;
+        }
         match summary.agent {
             Agent::Claude => match history::rename(summary, title) {
                 Ok(()) => show(&chats, title, cx),
@@ -665,9 +676,10 @@ impl ChatsList {
         };
         let project = view.root().map(Path::to_path_buf);
         let asks = view.worktree_ended().is_none()
-            && view
-                .chat_worktree()
-                .is_some_and(|worktree| worktree.made_by_glint && worktree.path.exists());
+            && (summary.machine.is_some()
+                || view
+                    .chat_worktree()
+                    .is_some_and(|worktree| worktree.made_by_glint && worktree.path.exists()));
         if asks {
             self.show(chat, cx);
             self.trash_in(chat, summary, project, true, window, cx);
@@ -692,8 +704,10 @@ impl ChatsList {
             .project
             .clone()
             .unwrap_or_else(|| summary.folder.clone());
-        // A worktree that is gone has nothing to ask about, and no chat is made for it.
-        if summary.branch.is_none() || !summary.folder.exists() {
+        // A worktree that is gone has nothing to ask about, and no chat is made for it. Whether one
+        // on another machine is, only that machine says.
+        let gone = summary.branch.is_none() || !summary.folder.exists();
+        if summary.machine.is_none() && gone {
             self.remove_conversation(summary.clone(), Some(project), cx);
             return;
         }
@@ -795,7 +809,7 @@ impl ChatsList {
         cx: &mut Context<Self>,
     ) {
         if let Some(why) = failed {
-            self.say_trash_failed(summary.agent, why, cx);
+            self.say_trash_failed(summary, why, cx);
         } else {
             glint_agent_ui::agent::pins::unpin(summary.agent, &summary.id, cx);
             if let Some(chats) = project.and_then(|project| self.projects.read(project).cloned()) {
@@ -805,24 +819,23 @@ impl ChatsList {
         cx.notify();
     }
 
-    /// Says that `agent`'s chat could not go to the Trash (or be archived), and why.
-    fn say_trash_failed(&mut self, agent: Agent, error: &str, cx: &mut Context<Self>) {
+    /// Says that the chat `summary` could not go to the Trash (or be archived), and why.
+    fn say_trash_failed(&mut self, summary: &SessionSummary, error: &str, cx: &mut Context<Self>) {
         let locale = glint_ui::locale(cx);
-        let said = match agent {
+        let trashed = summary.agent == Agent::Claude || summary.machine.is_some();
+        let said = match trashed {
             // Each system's name for it.
-            Agent::Claude if glint_theme::platform(cx).is_windows() => tr!(
+            true if glint_theme::platform(cx).is_windows() => tr!(
                 locale,
                 "Cannot move the chat to the Recycle Bin: {error}",
                 error = error
             ),
-            Agent::Claude => tr!(
+            true => tr!(
                 locale,
                 "Cannot move the chat to the Trash: {error}",
                 error = error
             ),
-            Agent::Codex | Agent::Cursor | Agent::Added(_) => {
-                tr!(locale, "Cannot archive the chat: {error}", error = error)
-            }
+            false => tr!(locale, "Cannot archive the chat: {error}", error = error),
         };
         self.say_note(said, true, cx);
     }
@@ -941,6 +954,17 @@ impl ChatsList {
             menu,
         });
     }
+}
+
+/// Renames the chat `summary` if it is one on another machine: Glint keeps its name here.
+fn rename_there(summary: &SessionSummary, title: &str) -> bool {
+    let record = (summary.machine.is_some())
+        .then(|| Record::of(&summary.path))
+        .flatten();
+    if let Some(record) = &record {
+        record.rename(title);
+    }
+    record.is_some()
 }
 
 /// Renames Codex's thread of `summary` in the background (Codex names its threads itself).

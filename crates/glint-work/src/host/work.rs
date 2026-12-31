@@ -22,6 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use glint_agent_ui::agent::FolderChats;
 use glint_agent_ui::agent::chats_list::{self, Item, Row};
+use glint_agent_ui::agent::places;
 use glint_project::ProjectEvent;
 use glint_settings::Settings;
 use glint_settings::settings::GlintSettings;
@@ -298,6 +299,7 @@ pub trait WorkTasks: WorkWindow {
         // where they are and are no longer the runner's.
         let window = self.work().window;
         glint_agent_ui::agent::chats_list::set_task_gates(cx.entity_id().as_u64(), 0, cx);
+        places::set_task_places(cx.entity_id().as_u64(), HashMap::new(), cx);
         *self.work_mut() = WorkHost {
             id: next_work_id(),
             window,
@@ -1232,7 +1234,11 @@ pub(super) trait WorkTasksParts: WorkWindow {
                     this.with_work(id, cx, |this, cx| this.push_work_chats(cx));
                 }),
                 // A closed window's gates no longer count in the title bar and the badge.
-                cx.on_release(move |_, cx| chats_list::set_task_gates(owner, 0, cx)),
+                // Nor do its tasks take places on another machine that anyone counts.
+                cx.on_release(move |_, cx| {
+                    chats_list::set_task_gates(owner, 0, cx);
+                    places::set_task_places(owner, HashMap::new(), cx);
+                }),
             ];
             self.work_mut()._subscriptions = subscriptions;
             self.work_mut().past = Some(past);
@@ -1426,6 +1432,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
                             folder,
                             branch: v["branch"].as_str().map(String::from),
                             profile: profile.map(String::from),
+                            machine: None,
                         });
                     }
                 }
@@ -2759,6 +2766,7 @@ fn detached(mut row: Row, root: &Path) -> Option<Row> {
             folder: root.to_path_buf(),
             branch: row.branch.clone(),
             profile: None,
+            machine: None,
         });
     }
     Some(row)

@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use glint_agent::remote::Remote;
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::State;
+use glint_agent_ui::agent::paired;
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind, MachineSettings};
 use glint_tasks::Place;
 use glint_work_ui::places::{self, Auto, Load, Says};
@@ -75,6 +76,11 @@ pub(crate) struct Machines {
     pub(super) settling: HashSet<u32>,
     /// The slots the runner's last pass held on each machine (`local`: this one).
     pub(super) used: HashMap<String, usize>,
+    /// What this project's tasks take there is said under this name ([`places::set_task_places`]):
+    /// its own count leaves that out.
+    ///
+    /// [`places::set_task_places`]: glint_agent_ui::agent::places::set_task_places
+    pub(super) owner: Option<u64>,
     /// The tasks that held them, each with its machine.
     pub(super) held_by: Vec<(u32, String)>,
     /// How many syncs began.
@@ -1108,6 +1114,13 @@ pub(super) trait WorkMachinesParts: WorkWindow {
             } = read.await;
             this.update(cx, |this, cx| {
                 this.with_work(work_id, cx, |this, cx| {
+                    if let Some(watch) = paired::watch(cx) {
+                        watch.update(cx, |watch, cx| {
+                            for (id, sessions) in &sessions {
+                                watch.heard(id, machines::chats::chats_of(sessions), cx);
+                            }
+                        });
+                    }
                     let machines = &mut this.work_mut().runner.machines;
                     machines.syncing = None;
                     machines.sessions.extend(sessions);

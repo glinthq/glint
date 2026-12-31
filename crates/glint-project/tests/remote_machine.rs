@@ -777,3 +777,35 @@ fn work_there_is_merged_here() {
     remote_work::forget(&there.project, "c1").expect("forgotten");
     assert!(git(&world.here, &["for-each-ref", remote_work::REFS]).is_empty());
 }
+
+/// Both sides changed one file, and main's change was never pushed: the machine is given it, and
+/// once the agent has merged it there, the work merges here.
+#[test]
+fn a_conflict_is_resolved_there() {
+    let world = World::new("bring-resolve");
+    let there = There::new(&world);
+    let merge_here = |work: &Work| {
+        merge::merge_brought(&there.project, work, "main", "glint/fix").expect("a merge")
+    };
+    let send = |work: &Work| {
+        remote_work::send_base(&world.git, &there.worktree, &there.project, "main", work)
+            .expect("the base there")
+    };
+    there.write("README.md", "theirs\n");
+    there.commit("theirs");
+    let work = there.bring();
+    // Nothing is new here: there is nothing to send.
+    assert_eq!(send(&work), there.base.commit);
+
+    std::fs::write(world.here.join("README.md"), "ours\n").expect("a file here");
+    git(&world.here, &["commit", "-am", "ours"]);
+    let files = vec![PathBuf::from("README.md")];
+    assert_eq!(merge_here(&work), MergeOutcome::Conflicts { files });
+    let base = send(&work);
+    assert_eq!(last_commit(&there.dir, &base), "ours");
+    git(&there.dir, &["merge", "--no-edit", "-X", "ours", &base]);
+    let merged = merge_here(&there.bring());
+    assert!(matches!(merged, MergeOutcome::Merged { .. }), "{merged:?}");
+    let text = std::fs::read_to_string(world.here.join("README.md")).expect("the file here");
+    assert_eq!(text, "theirs\n");
+}

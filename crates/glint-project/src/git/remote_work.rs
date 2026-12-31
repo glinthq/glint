@@ -58,6 +58,16 @@ if git cat-file -e "$one^{commit}" 2>/dev/null; then not="$not ^$one"; fi; done;
 if [ -n "$(git rev-list -n 1 REF $not)" ]; then git bundle create --quiet - REF $not; fi;
 }; f"#;
 
+/// The ref the branch a chat's work goes into is written to there, for the agent to merge.
+const BASE_THERE: &str = "refs/worktree/glint/base";
+
+/// What [`send_base`] runs there, with a bundle on its stdin. Its argument: the ref in the bundle.
+const TAKE_BASE: &str = r#"!f() { set -e;
+file=$(git rev-parse --absolute-git-dir)/glint-base.bundle;
+cat > "$file";
+git fetch --quiet --no-tags --no-write-fetch-head --no-auto-gc "$file" "+$1:REF";
+rm -f "$file"; }; f"#;
+
 /// The work of a chat on another machine, as it was when it was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Work {
@@ -204,10 +214,7 @@ pub fn bring(
         "-c".into(),
         "core.safecrlf=false".into(),
         "-c".into(),
-        format!(
-            "alias.glint-work={}",
-            SCRIPT.replace("REF", THERE).replace('\n', " ")
-        ),
+        alias("glint-work", SCRIPT, THERE),
         "glint-work".into(),
         branch.to_owned(),
         had.clone().unwrap_or_default(),
@@ -340,6 +347,40 @@ fn base_here(project: &Repository, base: &MergeBase, found: &Said) -> Result<Str
         (Some(one), None) | (None, Some(one)) => Ok(one),
         (None, None) => Ok(base.commit.clone()),
     }
+}
+
+/// An alias of git's that runs `script` in the shell git itself brings, with `there` for `REF`.
+fn alias(name: &str, script: &str, there: &str) -> String {
+    let script = script.replace("REF", there).replace('\n', " ");
+    format!("alias.{name}={script}")
+}
+
+/// Gives the worktree there the branch `work` goes into as it is here, which `origin` may not have
+/// yet: the agent there merges it to resolve a conflict. Returns its last commit.
+pub fn send_base(
+    git: &Git,
+    worktree: &str,
+    project: &Repository,
+    branch: &str,
+    work: &Work,
+) -> Result<String, WorkError> {
+    check_rev(branch)?;
+    let name = format!("refs/heads/{branch}");
+    let commit = project.run_text(["rev-parse", "--verify", &format!("{name}^{{commit}}")])?;
+    // `work.base` is on both sides.
+    if commits_between(project, &work.base, &commit)? > 0 {
+        let since = format!("^{}", work.base);
+        let bundle = project.run(["bundle", "create", "--quiet", "-", &name, &since])?;
+        let args = [
+            "-c".to_owned(),
+            alias("glint-base", TAKE_BASE, BASE_THERE),
+            "glint-base".into(),
+            name,
+        ];
+        git.machine
+            .run_with_input(&git.command(worktree, args), &bundle)?;
+    }
+    Ok(commit)
 }
 
 /// Commits everything there that is not committed, with `message`, as a person would: the hooks of

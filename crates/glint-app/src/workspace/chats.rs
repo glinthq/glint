@@ -301,16 +301,27 @@ impl Workspace {
             self.sync_guests(window, cx);
             return;
         }
-        let session = chat.read(cx).saved_state().get("session").cloned();
+        let session = AgentView::saved_session(&chat.read(cx).saved_state()).map(str::to_owned);
         self.close_item(item.entity_id(), window, cx);
         children::let_go(chat, cx);
         if !keep && session.is_some() {
             self.recents.closed.retain(|closed| match closed {
-                Closed::Chat { state, .. } => state.get("session") != session.as_ref(),
+                Closed::Chat { state, .. } => AgentView::saved_session(state) != session.as_deref(),
                 Closed::File(_) => true,
             });
         }
         self.sync_guests(window, cx);
+    }
+
+    /// The agent of a chat on another machine ends with the chat's last tab, as one here does; what
+    /// runs there goes on by itself only while Glint is closed.
+    pub(super) fn end_there_if_closed(&self, chat: Entity<AgentView>, cx: &mut Context<Self>) {
+        cx.defer(move |cx| {
+            let held = children::is_held(&chat, cx);
+            if !held && glint_base::windows::windows_showing(&chat, cx) == 0 {
+                chat.update(cx, |chat, cx| chat.close_there(cx));
+            }
+        });
     }
 
     /// The chat in front of the island in focus, else of the active editor island.

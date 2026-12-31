@@ -853,7 +853,10 @@ pub(crate) fn input(said: &str, attachments: &[Attachment], cwd: &Path, here: bo
         if !prompt.is_empty() {
             prompt.push_str("\n\n");
         }
-        let mentions: Vec<String> = others.iter().map(|other| other.mention(cwd)).collect();
+        let mentions: Vec<String> = others
+            .iter()
+            .map(|other| other.mention_for(cwd, here))
+            .collect();
         prompt.push_str(&mentions.join(" "));
     }
     let mut items = Vec::new();

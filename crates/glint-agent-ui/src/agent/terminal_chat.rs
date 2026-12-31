@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use glint_agent::Agent;
 use glint_kit::button::Button;
+use glint_kit::tooltip::TooltipTrigger as _;
 use glint_settings::settings::TerminalChatCommand;
 use glint_terminal::{
     GridSize, ShellCommand, SpawnOptions, Terminal, TerminalStyle, TerminalView, TerminalViewEvent,
@@ -504,7 +505,7 @@ impl AgentView {
 
     /// Opens or closes the Terminal list under a blank chat's cards.
     pub fn set_terminal_list_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.terminal_list = open && self.takes_a_chat();
+        self.terminal_list = open && self.takes_a_chat() && !self.goes_there();
         if self.terminal_list {
             look_again(cx);
         }
@@ -521,7 +522,8 @@ impl AgentView {
     /// Makes this blank chat a terminal chat running `offer`, in the place it picked: the
     /// project's folder, or a new worktree of its own.
     pub fn start_terminal(&mut self, offer: &Offer, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.takes_a_chat() {
+        // Its program would run here, not on the machine that is picked.
+        if !self.takes_a_chat() || self.goes_there() {
             return;
         }
         self.used_in(window);
@@ -1071,11 +1073,19 @@ impl AgentView {
         )
     }
 
-    /// The Terminal card at the end of a blank chat's cards: opens the list.
+    /// The Terminal card at the end of a blank chat's cards: opens the list. Dimmed while the chat
+    /// is to go to another machine: a terminal runs only here.
     pub(super) fn render_terminal_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
-        let open = self.terminal_list;
+        let away = self.goes_there();
+        let open = self.terminal_list && !away;
+        let (glyph, words) = if away {
+            (t.text.faint, t.text.faint)
+        } else {
+            (t.text.secondary, t.text.primary)
+        };
+        let title = glint_l10n::tr!(locale, "Terminal");
         div()
             .id("agent-card-terminal")
             .debug_selector(|| "agent-card-terminal".into())
@@ -1092,19 +1102,25 @@ impl AgentView {
             } else {
                 t.border.subtle
             })
-            .cursor_pointer()
-            .hover(|style| style.border_color(t.border.strong))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.used_in(window);
-                this.set_terminal_list_open(!open, cx);
-            }))
-            .child(icon(IconName::Terminal, px(16.), t.text.secondary))
+            .map(|card| {
+                if away {
+                    let why = SharedString::from(super::paired::runs_only_here(title, locale));
+                    return card.tip(move |_, _| glint_ui::tooltip(why.clone()));
+                }
+                card.cursor_pointer()
+                    .hover(|style| style.border_color(t.border.strong))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.used_in(window);
+                        this.set_terminal_list_open(!open, cx);
+                    }))
+            })
+            .child(icon(IconName::Terminal, px(16.), glyph))
             .child(
                 div()
                     .flex_1()
                     .text_size(t.font.ui_size)
-                    .text_color(t.text.primary)
-                    .child(glint_l10n::tr!(locale, "Terminal")),
+                    .text_color(words)
+                    .child(title),
             )
             .child(icon(
                 if open {
@@ -1120,7 +1136,7 @@ impl AgentView {
 
     /// The Terminal list: the commands found, and Shell.
     pub(super) fn render_terminal_list(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.terminal_list {
+        if !self.terminal_list || self.goes_there() {
             return None;
         }
         let t = glint_theme::theme(cx).clone();

@@ -85,6 +85,7 @@ pub use runs::{
 pub use setup::{SetupPhase, SetupStepText};
 pub use sign_in::AcpSignInState;
 
+mod branch;
 pub mod chat_search;
 pub mod chats_list;
 pub mod checks;
@@ -101,14 +102,23 @@ pub mod goal;
 pub use goal::{GoalText, KEY_CONTEXT as GOAL_KEY_CONTEXT};
 pub mod handoff;
 mod machine;
+mod machine_chat;
+mod machine_files;
+mod machine_kept;
+pub use machine_chat::WhereLine;
+mod machine_work;
+pub use machine_kept::AwayLine;
+pub use machine_work::WorkThere;
 pub mod main_chat;
 pub mod mcp;
 mod mcp_chat;
 pub use mcp_chat::SignInCard;
 mod message;
 mod newest;
+pub mod paired;
 mod pictures;
 pub mod pins;
+pub mod places;
 pub mod preview;
 pub mod pull_request;
 mod question;
@@ -760,11 +770,19 @@ pub enum AgentEvent {
         mode: PermissionMode,
     },
     /// The person picked Local or Worktree in a blank chat: the host keeps it in
-    /// `glint.agent.worktree`, where the next chat finds it.
+    /// `glint.agent.worktree`, where the next chat finds it, and forgets the machine kept.
     PlacePicked {
         /// Worktree was picked.
         worktree: bool,
     },
+    /// The person picked another machine in a blank chat: the host keeps it in
+    /// `glint.agent.machine`, where the next chat finds it.
+    MachinePicked {
+        /// Its id in `glint.machines`.
+        id: String,
+    },
+    /// Open the page of the machines that run agents (`glint.machines.show`).
+    ShowMachines,
     /// A Several Agents chat sent its first message: the host opens a chat for each run after the
     /// first, right after this one, and starts it with [`AgentView::start_run`].
     StartRuns(runs::RunsRequest),
@@ -781,6 +799,11 @@ pub enum AgentEvent {
     ReviewWorktree {
         /// The worktree.
         worktree: WorktreeInfo,
+    },
+    /// Open a Changes tab with what the chat did on another machine (Review, Review Changes).
+    ReviewThere {
+        /// Its work, as it was read last.
+        work: WorkThere,
     },
     /// Show in Changes on an Issues card: the chat's Changes (its worktree's, or the project's), at
     /// the first open finding of `folder`.
@@ -938,12 +961,13 @@ fn is_shell(language: Option<&str>) -> bool {
 }
 
 /// What stands before Copy in a reply's block of code: ▶ for a shell's, which runs it in the
-/// terminal.
+/// terminal. None in a chat of another machine (`here` is false): the terminal is this computer's.
 fn code_block_buttons(
     chat: WeakEntity<AgentView>,
+    here: bool,
 ) -> impl Fn(Option<&str>, &str, &mut App) -> Vec<AnyElement> + Send + Sync + 'static {
     move |language, code, _| {
-        if !is_shell(language) {
+        if !here || !is_shell(language) {
             return Vec::new();
         }
         let (chat, command) = (chat.clone(), code.to_owned());
@@ -1465,6 +1489,8 @@ pub struct AgentView {
     before_message: Option<BeforeMessage>,
     /// The chat's git worktree, or where a blank chat will work (see [`worktree`]).
     worktree: worktree::WorktreeChat,
+    /// The other machine a blank chat goes to (see [`machine_chat`]).
+    machine: machine_chat::MachineChat,
     /// The worktree's setup and cleanup commands.
     setup: setup::SetupChat,
     /// One request to several agents.
@@ -1595,6 +1621,8 @@ impl AgentView {
         if let Some(mode) = last_mode(session.agent(), cx) {
             session.set_mode(mode);
         }
+        // A chat on another machine goes on there without its window: what it is up to is kept.
+        cx.on_release(|this, _| this.keep_there()).detach();
         // The folder's `.mcp.json` is read once the chat exists.
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             this.update(cx, |this, cx| this.refresh_mcp(cx)).ok();
@@ -1704,6 +1732,7 @@ impl AgentView {
             task_finished: false,
             before_message: None,
             worktree: worktree::WorktreeChat::default(),
+            machine: machine_chat::MachineChat::default(),
             setup: setup::SetupChat::default(),
             runs: runs::RunsChat::default(),
             launch: preview::Launch::default(),
@@ -2065,7 +2094,8 @@ impl AgentView {
     /// lacks.
     pub fn card_label(&self, agent: Agent) -> Option<&'static str> {
         if self.is_missing(agent) {
-            return Some("Not installed");
+            // It is on the machine the chat goes to that it has to be.
+            return (!self.goes_there()).then_some("Not installed");
         }
         self.lacking.get(&agent).and_then(lacking_label)
     }
@@ -2124,7 +2154,7 @@ impl AgentView {
 
     /// Whether the chat offers to install its agent: its CLI was not found.
     pub fn offers_install(&self) -> bool {
-        self.missing.contains(&self.session.agent())
+        self.missing.contains(&self.session.agent()) && !self.runs_elsewhere()
     }
 
     /// Runs the command that installs the chat's agent in the terminal (the
@@ -2138,7 +2168,8 @@ impl AgentView {
     /// Whether the chat offers to update its agent: the last turn was refused
     /// because the installed CLI is too old for the model.
     pub fn offers_update(&self) -> bool {
-        self.session.thread().needs_update().is_some()
+        // The command would update the one on this computer.
+        self.session.thread().needs_update().is_some() && !self.runs_elsewhere()
     }
 
     /// Runs the command that updates the chat's agent in the terminal (the
@@ -2317,8 +2348,13 @@ impl AgentView {
     /// Whether the chat offers to sign in: the CLI has no credentials, the last
     /// turn failed for want of them, or a sign-in is under way.
     pub fn offers_sign_in(&self) -> bool {
+        // Nobody knows yet whether it is signed in on the machine the chat goes to.
+        if self.goes_there() || self.starts_there() {
+            return false;
+        }
         let signed_out = match self.session.agent() {
-            Agent::Claude => self.sign_in.signed_out,
+            // Asked of the one on this computer.
+            Agent::Claude => self.sign_in.signed_out && !self.runs_elsewhere(),
             // Codex's server says, once it runs; an ACP agent, once it
             // refuses a session for want of a sign-in.
             Agent::Codex | Agent::Cursor | Agent::Added(_) => {
@@ -2518,7 +2554,7 @@ impl AgentView {
         }
         // A command typed while the agent counted as missing did not start it.
         if appeared && self.draft.starts_with('/') {
-            self.session.list_commands();
+            self.list_commands();
         }
         if let Some(status) = self.sign_in.status.take() {
             self.sign_in.signed_out = !status.logged_in;
@@ -3125,6 +3161,7 @@ impl AgentView {
         self.find_synced(cx);
         // The files of new steps open, while the chat follows its agent.
         self.follow_steps(cx);
+        self.sync_there(cx);
         self.thread_changed(cx);
         self.check_tab(cx);
     }
@@ -3286,7 +3323,7 @@ impl AgentView {
             return activity;
         }
         let thread = self.session.thread();
-        if self.is_working() {
+        if self.is_working() || self.starts_there() {
             // A workflow's agent may ask when no turn runs.
             if thread.pending_permissions().is_empty() {
                 Activity::Working
@@ -3310,7 +3347,7 @@ impl AgentView {
         }
         let goes_on = self.session.agent() == Agent::Claude
             && self.remote().is_some_and(|remote| remote.session.is_some());
-        self.setup_running() || (self.is_working() && !goes_on)
+        self.setup_running() || self.starts_there() || (self.is_working() && !goes_on)
     }
 
     /// The first message the person sent in the chat, whole (`None` while there is none): Make Task
@@ -3372,6 +3409,9 @@ impl AgentView {
     /// moving it to the Trash acts on. A Claude Code chat's transcript is where Claude Code
     /// keeps it for the folder the chat works in.
     pub fn summary(&self) -> Option<SessionSummary> {
+        if self.works_there() {
+            return self.summary_there();
+        }
         let id = self.known_session()?.to_string();
         let agent = self.session.agent();
         let folder = self.session.cwd().to_path_buf();
@@ -3390,6 +3430,7 @@ impl AgentView {
             folder,
             branch: self.chat_worktree().map(|worktree| worktree.branch.clone()),
             profile: self.session.profile().map(|profile| profile.id.clone()),
+            machine: None,
         })
     }
 
@@ -3436,7 +3477,12 @@ impl AgentView {
 
     /// The agent's session this chat is: the one it talks in, the one it reads back after a
     /// restart until that is read, or the one it waits for the folder's trust to reopen.
+    ///
+    /// A chat on another machine is its record's: the agent there may go on in another session.
     pub fn known_session(&self) -> Option<&str> {
+        if let Some(record) = self.session.record() {
+            return Some(record.id());
+        }
         self.session
             .session_id()
             .or(self.resuming.as_deref())
@@ -3507,7 +3553,10 @@ impl AgentView {
         if text.is_empty() && self.attachments.is_empty() {
             return;
         }
-        if self.kept_in_field(&text, window, cx) {
+        if self.kept_from_machine(cx)
+            || self.lacks_attached()
+            || self.kept_in_field(&text, window, cx)
+        {
             return;
         }
         chats_list::wrote(cx.entity_id(), cx);
@@ -3555,7 +3604,9 @@ impl AgentView {
             cx.notify();
             return;
         }
-        if self.run_without_a_turn(text, cx) {
+        // On another machine a command waits for the agent there, as a message does.
+        let for_there = self.goes_there() || self.starts_there();
+        if !for_there && self.run_without_a_turn(text, cx) {
             return;
         }
         let attachments = self.take_attachments_for(text);
@@ -3691,7 +3742,7 @@ impl AgentView {
             }),
             markdown::text_style(foreground, cx),
             "agent-copy-code",
-            code_block_buttons(chat.clone()),
+            code_block_buttons(chat.clone(), !self.runs_elsewhere()),
             cx,
         )
         // A link to a file opens it in the editor; the rest go to the browser.
@@ -4066,12 +4117,14 @@ impl AgentView {
                 self.attachments.push(Attachment::from_path(&path));
             }
         }
+        self.look_for_attached(cx);
         self.check_tab(cx);
         cx.notify();
     }
 
     fn remove_attachment(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.attachments.retain(|a| a.path != path);
+        self.look_for_attached(cx);
         self.check_tab(cx);
         cx.notify();
     }
@@ -4149,6 +4202,10 @@ impl AgentView {
             cx.notify();
             return;
         }
+        // Its worktree on another machine is being made, which may take a clone.
+        if self.stop_start_there(cx) {
+            return;
+        }
         // The worktree's setup runs before the agent starts: Stop ends it.
         if self.setup_running() {
             self.stop_setup(cx);
@@ -4214,6 +4271,20 @@ impl AgentView {
         session.set_effort(self.session.effort());
         session.set_fast_choice(self.session.fast_choice());
         session.set_ultracode_choice(self.session.ultracode_choice());
+        // One on another machine goes on in its worktree there, with a record of its own.
+        if let (Some(there), Some(record), Some(remote)) = (
+            self.session.there().cloned(),
+            self.session.record(),
+            self.session.remote().cloned(),
+        ) && let Some(records) = record.file().parent()
+        {
+            session.work_there(
+                remote,
+                there,
+                glint_agent::remote_chat::Record::new(records),
+            );
+            self.close_there(cx);
+        }
         self.replace_session(session, cx);
         self.focus_prompt(window, cx);
     }
@@ -4224,6 +4295,9 @@ impl AgentView {
     pub fn open_session(&mut self, summary: &SessionSummary, cx: &mut Context<Self>) {
         self.changed = Some(summary.modified);
         chats_list::reopened(cx.entity_id(), summary, cx);
+        if self.open_past_there(summary, cx) {
+            return;
+        }
         // It resumes with the account that recorded it; one this machine no longer has, with its
         // agent's default.
         self.profile = summary
@@ -4366,6 +4440,14 @@ impl AgentView {
         }));
     }
 
+    /// The conversation that the state `state` of a chat names ([`Self::saved_state`]), as
+    /// [`Self::known_session`] names it; `None` for a blank chat's.
+    pub fn saved_session(state: &Value) -> Option<&str> {
+        ["record", "session"]
+            .into_iter()
+            .find_map(|key| state.get(key)?.as_str())
+    }
+
     /// What the chat keeps across restarts: its agent, its conversation (the
     /// agent's session; for Claude Code also the transcript it writes) and
     /// how it runs.
@@ -4393,7 +4475,12 @@ impl AgentView {
         let (from_session, starts_at, forked_from) = self.saved_rewind();
         let (continued_from, continued_in, carried) = self.saved_handoff();
         let (family, started_by) = self.saved_family();
-        let session = from_session.as_deref().or(self.known_session());
+        // A chat on another machine comes back from its record.
+        let record = self.saved_record();
+        let session = match record {
+            Some(_) => None,
+            None => from_session.as_deref().or(self.known_session()),
+        };
         let transcript = session
             .filter(|_| preferences.agent == Agent::Claude)
             .and_then(|id| {
@@ -4406,6 +4493,7 @@ impl AgentView {
             "profile": self.session.profile().map(|profile| profile.id.as_str()),
             "session": session,
             "transcript": transcript,
+            "record": record,
             "mode": preferences.mode.as_str(),
             // One of an ACP agent's own modes, picked in its menu.
             "agentMode": self.session.agent_mode(),
@@ -4536,6 +4624,10 @@ impl AgentView {
             },
             cx,
         );
+        if let Some(id) = text("record") {
+            self.restore_kept(id, cx);
+            return;
+        }
         if agent == Agent::Codex {
             if let Some(id) = text("session") {
                 self.load_codex_thread(id, cx);
@@ -4769,10 +4861,18 @@ impl AgentView {
         }
         self.skills_typed(cx);
         // Not for an agent known to be missing: it would only fail again.
-        if text.starts_with('/') && !self.offers_install() {
-            self.session.list_commands();
+        if text.starts_with('/') {
+            self.list_commands();
         }
         cx.notify();
+    }
+
+    /// Starts Claude Code for its commands and models, unless it is missing. A chat on another
+    /// machine takes no place there for that: it knows them once it has said something.
+    fn list_commands(&mut self) {
+        if !self.offers_install() && !self.runs_elsewhere() {
+            self.session.list_commands();
+        }
     }
 
     /// What the field suggests now (see [`slash::suggestions`]): nothing but
@@ -5444,10 +5544,11 @@ impl AgentView {
                 if end.stopped {
                     parts.push("Stopped".to_string());
                 } else if end.error.is_none() && end.duration.as_secs() >= 1 {
-                    parts.push(format!(
-                        "Worked for {}",
-                        agent_tools::format_duration(end.duration)
-                    ));
+                    let time = agent_tools::format_duration(end.duration);
+                    parts.push(match self.session.there() {
+                        Some(there) => format!("Worked for {time} on {}", there.name),
+                        None => format!("Worked for {time}"),
+                    });
                 }
                 // What this turn cost at API rates (the CLI reports the chat's
                 // running total; the turn is what it added). That is money only
@@ -6747,9 +6848,7 @@ impl AgentView {
                         this.make_agent(agent, window, cx);
                         // Claude Code lists its models as it starts: the menu has them
                         // from the next time it opens.
-                        if !this.offers_install() {
-                            this.session.list_commands();
-                        }
+                        this.list_commands();
                         // What the menu shows of ultracode is asked again.
                         this.session.read_settings();
                     })
@@ -6984,7 +7083,7 @@ impl AgentView {
         let (item, line) = composer_heights(&t);
         // The worktree's setup runs in the chat's place: the field's Stop ends it. Between two
         // turns of a goal the agent goes on by itself: Stop is there too.
-        let running = self.turn_runs() || self.setup_running();
+        let running = self.turn_runs() || self.setup_running() || self.starts_there();
         let input = self.surface().input.clone();
         let empty = self.draft.trim().is_empty() && self.attachments.is_empty();
         let focused = input.read(cx).focus_handle(cx).is_focused(window);
@@ -7355,10 +7454,13 @@ impl AgentView {
             .debug_selector(|| "agent-send".into())
             .flex_none()
             .child(send);
-        // A chat with no folder runs no dev server: it has no Preview.
-        let preview = self.root.is_some().then(|| self.render_preview_button(cx));
-        // Following the agent through its files, after the model menu.
-        let follow = self.render_follow_button(cx);
+        // A chat with no folder runs no dev server: it has no Preview. Nor has one whose agent works
+        // on another machine: the servers would run here.
+        let here = !self.runs_elsewhere();
+        let preview = (here && self.root.is_some()).then(|| self.render_preview_button(cx));
+        // Following the agent through its files, after the model menu. The files of another machine
+        // are not open here.
+        let follow = here.then(|| self.render_follow_button(cx));
         let slash = self.slash_sections(cx);
         let slash_list = (!slash.is_empty()).then(|| self.render_slash(&slash, cx));
         // The menus that give way, in the order they stay: where, mode, the agent's name.
@@ -7559,7 +7661,7 @@ impl AgentView {
                                             .flex()
                                             .flex_none()
                                             .items_center()
-                                            .child(follow)
+                                            .children(follow)
                                             .child(measure("follow", widths.clone())),
                                     )
                                     .children(usage_part),
@@ -8439,6 +8541,9 @@ impl Render for AgentView {
                 footer = footer.child(card);
             }
         }
+        if let Some(line) = self.render_away(cx) {
+            footer = footer.child(line);
+        }
         if let Some(card) = self.render_worktree_card(cx) {
             footer = footer.child(card);
         }
@@ -8580,6 +8685,7 @@ impl Render for AgentView {
                 } else if this.session.thread().is_running()
                     || this.goal_goes_on()
                     || this.setup_running()
+                    || this.starts_there()
                     // A message waiting for the plan's reset: Stop cancels it.
                     || this.retry_waiting().is_some()
                 {

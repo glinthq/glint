@@ -624,6 +624,7 @@ fn a_chat_read_back_keeps_its_card(cx: &mut TestAppContext) {
         folder: project.0.clone(),
         branch: None,
         profile: None,
+        machine: None,
     };
     // The folder's review of that block, kept under the chat's session as the app keeps it.
     let block = findings::read_block(&findings::last_block(&reply).expect("a block"));

@@ -496,6 +496,7 @@ fn the_list_says_what_it_searched_by_title(cx: &mut TestAppContext) {
         folder: project.root().to_owned(),
         branch: None,
         profile: None,
+        machine: None,
     };
     let shown = chat("Fix the lexer", Agent::Cursor, 1);
     let listed = vec![
