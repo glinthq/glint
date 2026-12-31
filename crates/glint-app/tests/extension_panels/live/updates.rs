@@ -5,7 +5,7 @@ use glint_agent_ui::agent::panel::Answer;
 use glint_base::panel::StateFile;
 use glint_tabs::items::extension_panel::{Gesture, Interaction};
 use glint_work::host::work_asks::WorkWindow as _;
-use gpui_kit::Focusable as _;
+use gpui_kit::{Focusable as _, KeyUpEvent, Keystroke};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -133,6 +133,102 @@ fn undo_gives_the_keyboard_back_to_the_field(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn undo_goes_back_to_the_field_from_a_button_too(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-button");
+    let chat = app.new_chat("tabbed", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    expand(&mut app, &tab, &chat);
+    app.click_drawn("panel-input-0");
+    common::typed("abc", app.cx);
+    // Past Skip, to Submit. The form is drawn anew after Undo, and its buttons with it.
+    common::keys("tab tab enter", app.cx);
+    // A button is pressed when the key is let go.
+    app.cx.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").expect("a key"),
+    });
+    assert!(app.draws("extension-panel-undo"));
+    app.click_drawn("extension-panel-undo");
+    common::typed("def", app.cx);
+    common::keys("enter", app.cx);
+    assert!(app.draws("extension-panel-undo"));
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    receives(&mut app, "tabbed", "abcdef");
+}
+
+#[gpui_kit::test]
+fn the_panel_has_the_keyboard_after_a_reply_without_undo(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-at-once");
+    let chat = app.new_chat("at-once", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    app.until("the question", |app| rows(&tab, app.cx).iter().any(|r| r.2));
+    // The example always gives time for Undo. The default of the format is none.
+    let content = tab.read_with(app.cx, |tab, _| tab.content().clone());
+    let at_once = |app: &mut App| {
+        content.update(app.cx, |data, cx| {
+            let view = std::sync::Arc::make_mut(data.view.as_mut().expect("a view"));
+            let rows = view.sections.iter_mut().flat_map(|s| &mut s.rows);
+            for reply in rows.filter_map(|row| row.reply.as_mut()) {
+                reply.undo_ms = 0;
+            }
+            cx.notify();
+        })
+    };
+    expand(&mut app, &tab, &chat);
+    // The extension draws anew when a row is opened.
+    goes_on(&mut app, 500);
+    at_once(&mut app);
+    app.click_drawn("panel-input-0");
+    common::typed("abc", app.cx);
+    common::keys("enter", app.cx);
+    assert!(!app.draws("extension-panel-undo"));
+    receives(&mut app, "at-once", "abc");
+    app.until("the question leaves", |app| {
+        rows(&tab, app.cx).iter().all(|r| !r.2)
+    });
+    assert!(listens(&tab, &mut app), "the next key is for the list");
+}
+
+#[gpui_kit::test]
+fn a_reply_from_another_window_leaves_a_draft_its_keyboard(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-two-windows");
+    let a = app.new_chat("one", &[question()]);
+    app.with(&a, |v, _, cx| v.send("First", cx));
+    let b = app.new_chat("two", &[question()]);
+    app.with(&b, |v, _, cx| v.send("Second", cx));
+    app.until("both waiting", |app| {
+        rows(&tab, app.cx).iter().filter(|r| r.2).count() == 2
+    });
+    let mut other = app.window(Some(project.root()));
+    other.run("panel.show");
+    let beside = tabs(&other.workspace, other.cx).remove(0);
+    expand(&mut other, &beside, &a);
+    other.click_drawn("panel-input-0");
+    common::typed("abc", other.cx);
+    answer(&mut app, &tab, &b);
+    // No field takes these, and the panel must not take them for its keys.
+    common::typed("jk", other.cx);
+    assert!(!listens(&beside, &mut other));
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    app.until("the other question leaves", |app| {
+        rows(&tab, app.cx).iter().filter(|r| r.2).count() == 1
+    });
+    common::frame(other.cx);
+    common::typed("def", other.cx);
+    other.click_drawn("panel-submit");
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    receives(&mut app, "one", "abcdef");
+}
+
+#[gpui_kit::test]
 fn an_answer_from_elsewhere_does_not_turn_typing_into_panel_keys(cx: &mut TestAppContext) {
     let project = Project::new(&[]);
     let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
@@ -187,18 +283,27 @@ fn an_extensions_error_does_not_hide_what_came_of_a_gesture(cx: &mut TestAppCont
             })
         })
     });
-    assert_eq!(error(&tab, &mut app).as_deref(), Some(GONE));
+    let said = error(&tab, &mut app).expect("why nothing opened");
+    assert!(said.starts_with(GONE), "{said}");
     // Another chat asks the extension again, and it fails again.
     let chat = app.new_chat("later", &[question()]);
     app.with(&chat, |v, _, cx| v.send("Column", cx));
     app.until("the question", |app| app.waits(&chat));
     goes_on(&mut app, 1000);
-    assert_eq!(error(&tab, &mut app).as_deref(), Some(GONE));
+    let both = format!("{GONE}\n{}", own.as_deref().unwrap_or_default());
+    assert_eq!(error(&tab, &mut app), Some(both));
     app.run("panel.show");
     app.run("glint.extensions.refreshPanel");
     app.until("the extension's error is still there", |app| {
         error(&tab, app) == own
     });
+    // It can name a chat of this folder, so it goes with the folder.
+    let other = Project::new(&[]);
+    app.act(|ws, w, cx| ws.open_project(other.root(), w, cx));
+    assert_eq!(
+        content.read_with(app.cx, |data, _| data.error.clone()),
+        None
+    );
 }
 
 #[gpui_kit::test]

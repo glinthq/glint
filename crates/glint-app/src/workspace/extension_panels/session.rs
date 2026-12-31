@@ -81,8 +81,10 @@ pub(super) struct Session {
     refusal: Option<Refusal>,
     /// What went wrong in the extension or with its state, until it draws a view again.
     failure: Option<String>,
-    /// The folders the view on the screen can say something about.
+    /// The folders the view and the failure on the screen can say something about.
     shown: HashSet<PathBuf>,
+    /// Whether the view on the screen is made from only a part of the sources.
+    partial: bool,
     _subscriptions: Vec<Subscription>,
     listening: HashMap<EntityId, Subscription>,
 }
@@ -130,6 +132,7 @@ impl Session {
             refusal: None,
             failure: None,
             shown: HashSet::new(),
+            partial: false,
             _subscriptions: subscriptions,
             listening: HashMap::new(),
         }
@@ -270,11 +273,12 @@ impl Session {
                 old.targets
                     .iter()
                     .any(|(k, v)| sources.targets.get(k).is_none_or(|t| !t.same(v)))
-            }) || !self.shown.is_subset(&sources.projects);
+            });
+            let left = sources.windows.is_empty() || !self.shown.is_subset(&sources.projects);
             let shown = &self.shown;
             self.display.update(cx, |display, cx| {
                 display.revision = display.revision.wrapping_add(1);
-                if removed || sources.windows.is_empty() {
+                if removed || left {
                     // The tab can keep a local draft for a different,
                     // unchanged ticket.
                     display.targets.retain(|id, old| {
@@ -299,6 +303,14 @@ impl Session {
                     cx.notify();
                 }
             });
+            // What was wrong with a view goes with it, and with its folder what the extension
+            // said: that can name the folder's chats and tasks too.
+            if self.display.read(cx).view.is_none() {
+                let partial = std::mem::take(&mut self.partial);
+                if (left && self.failure.take().is_some()) || partial {
+                    self.show_standing(cx);
+                }
+            }
             self.observe_requests(&sources, cx);
             self.seen = Some(sources);
             self.events.changed();
@@ -467,20 +479,22 @@ impl Session {
         });
     }
 
-    /// What stands above the rows. What came of the person's own gesture is first: the
-    /// extension's error is still there after their next one.
+    /// What stands above the rows: what came of the person's own gesture, and below it what is
+    /// wrong with the extension. Neither may hide the other.
     fn standing(&self, cx: &App) -> Option<String> {
         let locale = glint_ui::locale(cx);
-        let message = match self.refusal {
-            Some(Refusal::Gone) => tr!(locale, "This request is no longer available."),
-            Some(Refusal::NotWritten) => tr!(locale, "Could not write the reply to the agent."),
-            None if self.failure.is_some() => return self.failure.clone(),
-            None if self.seen.as_ref().is_some_and(|sources| sources.partial) => {
-                tr!(locale, "Some sources are unavailable.")
-            }
-            None => return None,
-        };
-        Some(message.to_owned())
+        let refusal = self.refusal.map(|why| match why {
+            Refusal::Gone => tr!(locale, "This request is no longer available."),
+            Refusal::NotWritten => tr!(locale, "Could not write the reply to the agent."),
+        });
+        match (refusal, &self.failure) {
+            (Some(refusal), Some(failure)) => Some(format!("{refusal}\n{failure}")),
+            (Some(refusal), None) => Some(refusal.to_owned()),
+            (None, Some(failure)) => Some(failure.clone()),
+            (None, None) => self
+                .partial
+                .then(|| tr!(locale, "Some sources are unavailable.").to_owned()),
+        }
     }
 
     fn publish(&mut self, revision: u64, view: anyhow::Result<View>, cx: &mut Context<Self>) {
@@ -513,6 +527,7 @@ impl Session {
                         ws.notify(Notification::error(title).message(error.to_string()), cx)
                     });
                 }
+                self.shown.extend(sources.told_of());
                 self.problem(error.to_string(), cx);
                 if self.events.has_work() {
                     self.schedule(cx);
@@ -530,6 +545,7 @@ impl Session {
         self.memory = view.memory.clone();
         self.failure = None;
         self.shown = sources.told_of();
+        self.partial = sources.partial;
         let standing = self.standing(cx);
         self.display.update(cx, |data, cx| {
             data.view = Some(view.clone());
@@ -726,25 +742,42 @@ impl Session {
                     answers: answers.clone(),
                     _timer: timer,
                 });
-                if !wait.is_zero() {
-                    self.display.update(cx, |display, cx| {
+                self.display.update(cx, |display, cx| {
+                    display.sent = Some((gesture.window, target.clone()));
+                    if !wait.is_zero() {
                         display.undo = Some(tr!(
                             glint_ui::locale(cx),
                             "Reply to {name} pending",
                             name = source.target.title.clone()
                         ));
-                        cx.notify();
-                    });
-                }
+                    }
+                    cx.notify();
+                });
             }
         }
     }
 
+    /// The pending reply does not go: the person took it back, or it has no one to go to.
     fn clear_send(&mut self, cx: &mut App) {
         self.send = None;
         self.display.update(cx, |display, cx| {
             display.undo = None;
+            display.sent = None;
             cx.notify()
+        })
+    }
+
+    /// The reply to `target` did not go after all. Another one can be pending by now.
+    fn not_sent(&self, target: &str, cx: &mut App) {
+        self.display.update(cx, |display, cx| {
+            if display
+                .sent
+                .as_ref()
+                .is_some_and(|(_, sent)| sent == target)
+            {
+                display.sent = None;
+                cx.notify()
+            }
         })
     }
 
@@ -753,7 +786,10 @@ impl Session {
             return;
         }
         let Some(send) = self.send.take() else { return };
-        self.clear_send(cx);
+        self.display.update(cx, |display, cx| {
+            display.undo = None;
+            cx.notify()
+        });
         let current = Sources::collect(&self.extension, &self.panel, cx);
         let valid = extension_host::running_for_reply(&self.extension, cx)
             && current.windows.get(&send.window) == Some(&send.host)
@@ -773,6 +809,7 @@ impl Session {
                 .flatten()
             });
         let Some(write) = pending else {
+            self.not_sent(&send.target, cx);
             self.unavailable(cx);
             self.enqueue(json!({"type":"reply","id":send.target,"sent":false}), cx);
             return;
@@ -786,6 +823,7 @@ impl Session {
                 if sent {
                     this.forget_refusal(cx);
                 } else {
+                    this.not_sent(&send.target, cx);
                     this.refuse(Refusal::NotWritten, cx);
                 }
                 this.enqueue(json!({"type":"reply","id":send.target,"sent":sent}), cx);

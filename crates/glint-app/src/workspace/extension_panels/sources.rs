@@ -2,7 +2,7 @@
 //! on this side of the boundary. Display names never identify an action.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::{Workspace, windows};
@@ -143,9 +143,24 @@ fn key(parts: &[&str]) -> String {
     glint_tasks::links::key(&parts.join("\0"))
 }
 
-/// One spelling of a folder for a key, however the person opened it: `glint app/` is the folder
-/// `app`, and Windows takes the letter of a drive in either case.
+/// One spelling of a folder for a key: without the `..` and the last separator that a command
+/// line leaves in it, and with a capital letter of the drive. Links are not followed: that takes
+/// the disk, and this runs for every chat and task.
 fn spelled(folder: &Path) -> String {
+    let mut plain = PathBuf::new();
+    let folder = if folder.components().any(|part| part == Component::ParentDir) {
+        for part in folder.components() {
+            let named = matches!(plain.components().next_back(), Some(Component::Normal(_)));
+            if part == Component::ParentDir && named {
+                plain.pop();
+            } else {
+                plain.push(part);
+            }
+        }
+        plain.as_path()
+    } else {
+        folder
+    };
     let text = folder.to_string_lossy();
     let text = text.trim_end_matches(std::path::is_separator);
     match text.split_once(':') {
@@ -484,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_has_one_key_however_it_was_opened() {
+    fn a_path_from_a_command_line_gives_the_same_keys() {
         let (root, slash) = (
             Path::new("/projects/example"),
             Path::new("/projects/example/"),
@@ -493,6 +508,15 @@ mod tests {
         assert_eq!(
             task_id(slash, Path::new("tasks/"), 7),
             task_id(root, Path::new("tasks"), 7)
+        );
+        assert_eq!(
+            project_key(Path::new("/projects/site/../example")),
+            // The separators are the system's own once a part is taken out.
+            project_key(&root.components().collect::<PathBuf>())
+        );
+        assert_eq!(
+            spelled(Path::new("../tasks")),
+            spelled(Path::new("a/../../tasks"))
         );
         assert_eq!(spelled(Path::new("c:\\example")), "C:\\example");
         assert_eq!(spelled(Path::new("/a:b/c")), "/a:b/c");

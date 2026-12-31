@@ -13,8 +13,8 @@ use glint_kit::questionnaire::{
 };
 use glint_l10n::tr;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, ParentElement, SharedString,
-    Subscription, Window, base::input::InputState, prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, ParentElement,
+    SharedString, Subscription, Window, base::input::InputState, prelude::FluentBuilder as _,
 };
 
 pub(super) struct Form {
@@ -22,6 +22,9 @@ pub(super) struct Form {
     question: Question,
     undo_ms: u64,
     state: Entity<QuestionnaireState>,
+    away: bool,
+    /// The answer that had the keyboard when the form left the screen.
+    back_to: Option<FocusHandle>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -123,6 +126,8 @@ impl Form {
             question,
             undo_ms,
             state,
+            away: false,
+            back_to: None,
             _subscriptions: subscriptions,
         })
     }
@@ -137,6 +142,50 @@ impl Form {
             .read(cx)
             .focus_handle()
             .contains_focused(window, cx)
+    }
+
+    /// The question this form answers.
+    pub(super) fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// The form leaves the screen with the keyboard in it.
+    pub(super) fn leave(&mut self, window: &Window, cx: &App) {
+        let state = self.state.read(cx);
+        let choice = state
+            .current_item()
+            .zip(state.focused_current_choice(window))
+            .and_then(|(item, value)| state.choice_focus_handle(item, value).cloned());
+        // A button is made anew when the form is drawn again: only an answer outlives that.
+        self.back_to = choice.or_else(|| {
+            let input = state.is_current_input_focused(window);
+            input.then(|| window.focused(cx)).flatten()
+        });
+        self.away = true;
+    }
+
+    /// Whether the form took the keyboard with it when it left the screen.
+    pub(super) fn is_away(&self) -> bool {
+        self.away
+    }
+
+    /// The form is on the screen again. It takes the keyboard when that `waits` for it.
+    pub(super) fn come_back(&mut self, waits: bool, window: &mut Window, cx: &mut App) {
+        self.away = false;
+        let field = self.back_to.take();
+        if !waits {
+            return;
+        }
+        if let Some(field) = field {
+            window.focus(&field, cx);
+            return;
+        }
+        self.state.update(cx, |state, cx| {
+            if let Some(item) = state.current_item().cloned() {
+                // The kit's way to the answer that is given, or to the first one.
+                state.focus_invalid_item(&item, window, cx);
+            }
+        });
     }
 
     pub(super) fn still_current(
