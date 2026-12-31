@@ -121,10 +121,21 @@ fn undo_gives_the_keyboard_back_to_the_field(cx: &mut TestAppContext) {
     app.run("glint.extensions.undoPanelReply");
     assert!(!app.draws("extension-panel-undo"));
     common::typed("def", app.cx);
+    // The same when Submit was clicked while the list had the keyboard.
+    let list = tab.read_with(app.cx, |tab, cx| tab.focus_handle(cx));
+    app.cx.update(|window, cx| window.focus(&list, cx));
+    app.click_drawn("panel-submit");
+    assert!(app.draws("extension-panel-undo"));
+    assert!(listens(&tab, &mut app));
+    common::keys("enter", app.cx);
+    app.run("glint.extensions.undoPanelReply");
+    app.click_drawn("panel-input-0");
+    common::keys("end", app.cx);
+    common::typed("ghi", app.cx);
     common::keys("enter", app.cx);
     assert!(app.draws("extension-panel-undo"));
     app.cx.executor().advance_clock(Duration::from_secs(4));
-    receives(&mut app, "corrected", "abcdef");
+    receives(&mut app, "corrected", "abcdefghi");
     app.until("the answered question leaves", |app| {
         rows(&tab, app.cx).iter().all(|r| !r.2)
     });
@@ -190,21 +201,16 @@ fn the_panel_has_the_keyboard_after_a_reply_without_undo(cx: &mut TestAppContext
             cx.notify();
         })
     };
-    let drawn: Rc<RefCell<Vec<_>>> = Rc::default();
-    let log = drawn.clone();
-    let _sub = app.cx.update(|_, cx| {
-        cx.observe(&content, move |data, cx| {
-            let view = data.read(cx).view.clone().expect("the view stays");
-            let mut log = log.borrow_mut();
-            if !log.iter().any(|seen| std::sync::Arc::ptr_eq(seen, &view)) {
-                log.push(view);
-            }
+    expand(&mut app, &tab, &chat);
+    // A view that comes later would bring the time for Undo back. The extension takes gestures in
+    // turn, so with this one's view it is through with the row too.
+    click("chats", app.cx);
+    app.until("the view after the last gesture", |app| {
+        tab.read_with(app.cx, |it, cx| {
+            it.view(cx).is_some_and(|v| v.state["scope"] == "chats")
         })
     });
-    expand(&mut app, &tab, &chat);
-    app.until("a view for the open panel and one for the open row", |_| {
-        drawn.borrow().len() >= 2
-    });
+    goes_on(&mut app, 500);
     at_once(&mut app);
     app.click_drawn("panel-input-0");
     common::typed("abc", app.cx);

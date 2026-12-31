@@ -599,7 +599,11 @@ impl PanelItem {
             return;
         }
         // One Enter too many after an answer, or a held one, must not drop what Undo gives back.
-        let answered = self.form.as_ref().is_some_and(Form::is_away);
+        let sent = self.content.read(cx).sent.as_ref();
+        let answered = self
+            .form
+            .as_ref()
+            .is_some_and(|form| sent.is_some_and(|(_, target)| target == form.target()));
         if let Some(id) = self.cursor.clone()
             && ((toggle && !answered) || self.expanded.as_ref() != Some(&id))
             && self
