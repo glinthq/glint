@@ -140,6 +140,7 @@ pub mod terminal_chat;
 mod trash;
 mod trust;
 pub mod usage;
+pub mod width;
 mod workflow;
 pub mod worktree;
 pub use checks::{ChecksRow, ChipChecks, FixCi, MergeWait};
@@ -1778,6 +1779,7 @@ impl AgentView {
                 code_subscription,
                 key_subscription,
                 skills::register(cx),
+                width::register(cx),
                 // The list changed (an agent added or removed, a setting): the cards say again what
                 // each one lacks. The person's MCP servers changed (the settings, a secret): the
                 // chat hands them over again.
@@ -5308,8 +5310,7 @@ impl AgentView {
         // Where the row is drawn: the find bar picks the first match in sight from it. The list
         // prepaints only the rows in sight.
         let drawn = self.surface().find.rows_drawn.clone();
-        div()
-            .w_full()
+        width::in_column(div(), px(0.), cx)
             .pt(px(gap))
             .children(forked_from)
             .child(content)
@@ -8482,7 +8483,7 @@ impl Render for AgentView {
                 .size_full()
                 .px(px(message::ROW_INSET))
                 .pt(px(4.))
-                .child(card)
+                .child(width::in_column(div(), px(0.), cx).child(card))
                 .into_any_element()
         } else {
             find_bar = self.render_find_bar(cx);
@@ -8509,12 +8510,13 @@ impl Render for AgentView {
             .size_full()
             .into_any_element()
         };
-        let mut footer = div()
+        // In one column with the conversation, its own insets inside the conversation's.
+        let mut footer = width::in_column(div(), px(2. * message::ROW_INSET), cx)
             .flex()
             .flex_none()
             .flex_col()
             .gap(px(8.))
-            .px(px(10.))
+            .px(px(width::FOOTER_INSET))
             .pt(px(10.))
             .pb(px(10.));
         // What is asked beside the chat stands over the cards that wait for an answer, and is the
@@ -8815,6 +8817,10 @@ impl Render for AgentView {
             )
             .on_action(cx.listener(|this, _: &AttachFiles, _, cx| this.pick_attachments(false, cx)))
             .on_action(cx.listener(|this, _: &AttachFolder, _, cx| this.pick_attachments(true, cx)))
+            .on_scroll(width::scroll_beside(
+                self.surface().find.viewport.clone(),
+                self.surface().scroller.clone(),
+            ))
             // Files dropped from Finder or the Files tree go with the next message.
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.attach_paths(paths.paths().to_vec(), cx);

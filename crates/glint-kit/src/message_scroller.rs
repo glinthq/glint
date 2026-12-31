@@ -279,6 +279,17 @@ impl MessageScrollerState {
         true
     }
 
+    /// Scroll by `distance`, down when it is positive, as a wheel over the list does: no further
+    /// than its ends, and up lets go of the tail.
+    ///
+    /// For a wheel over what lies beside the list and looks a part of it.
+    pub fn scroll_by(&mut self, distance: Pixels, cx: &mut Context<Self>) {
+        let at = -self.list_state.scroll_px_offset_for_scrollbar().y;
+        let left = (self.list_state.max_offset_for_scrollbar().y - at).max(px(0.));
+        self.list_state.scroll_by(distance.min(left));
+        cx.notify();
+    }
+
     /// Resume tail following and scroll to the latest row.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);

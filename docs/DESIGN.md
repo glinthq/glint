@@ -2430,6 +2430,15 @@ MCP servers apply; `glint.agent.claudePath` overrides the binary.
   stops the worktree's servers first; closing a chat does not. A start that cannot happen (a taken
   port with `"autoPort": false`, a program not found, a `cwd` that is not there) says why in the
   window's notification, "Cannot start web" (owner, 2026-12-12).
+- **Width** (product owner, 2026-12-31: "let's add a maximum width to the chat too, as in Claude"):
+  in a panel wider than the chat, what is said and all that is under it (the cards, the bars, the
+  message field and its row) stand in one column in the middle. What is said takes 720px at most
+  (`glint.agent.maxWidth`; `0` is the whole panel, any other number at least 320): 60 times the
+  interface's 12px, as in the Claude app, about 100 characters a line. The field stands 4px further
+  out at each side, as in a narrow panel, which looks as it does with no limit. The scrollbar, the
+  find bar, the fade at the conversation's end and the place to drop files are the panel's. So is the
+  empty ground at both sides, beside the field too: the wheel scrolls the conversation there. A
+  terminal chat takes the whole panel.
 - **Thread**: the person's messages in bubbles at the right (the kit's `Bubble`
   `muted`, 80% of the row at most); replies as Markdown that
   streams in (selectable, links open); the list follows the reply while the reader stays

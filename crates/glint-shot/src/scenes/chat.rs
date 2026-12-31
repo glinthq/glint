@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use glint_app::workspace::IslandRef;
+use glint_app::workspace::pane::DropTarget;
 use glint_base::tools::Dock;
 use gpui_kit::px;
 
@@ -16,6 +18,9 @@ pub(crate) const LIGHT: &[&str] = &[
     "agent-cards-wide",
     "agent-empty",
     "agent-chat",
+    // A chat with the window to itself.
+    "agent-chat-wide",
+    "agent-reply-wide",
     // The questions one at a time.
     "agent-question",
     "agent-question-second",
@@ -162,6 +167,19 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
         scene("agent-chat", {
             let mut steps = vec![files(open_files)];
             steps.extend(agent_scene());
+            steps
+        }),
+        // The chat alone in the window: a column in the middle, its steps, its permission card and
+        // its field in it.
+        scene("agent-chat-wide", {
+            let mut steps = agent_scene();
+            steps.extend(alone());
+            steps
+        }),
+        // The same with long lines to read, in the bubble and in the reply.
+        scene("agent-reply-wide", {
+            let mut steps = long_reply_scene();
+            steps.extend(alone());
             steps
         }),
         // Pictures in a reply are links: badges, one with a long description, one among words, and
@@ -822,6 +840,98 @@ pub(crate) fn agent_scene() -> Vec<Step> {
         wait(),
         wait(),
     ]
+}
+
+/// Gives the window to the first chat: it moves to the middle, and that island is maximized.
+fn alone() -> [Step; 2] {
+    [
+        step(|ws, window, cx| {
+            let chats = ws.items_of::<glint_tabs::items::tools::AgentItem>(cx);
+            let Some(chat) = chats.first().map(|chat| chat.entity_id()) else {
+                println!("alone: no chat is open");
+                return;
+            };
+            let in_front = ws.all_panes().into_iter().find_map(|(_, pane)| {
+                let pane = pane.read(cx);
+                let front = pane.active_item()?.item_id();
+                (front == chat).then(|| pane.id())
+            });
+            let Some(from) = in_front else {
+                println!("alone: the chat is behind another tab");
+                return;
+            };
+            let middle = IslandRef::Editor(ws.active_pane().read(cx).id());
+            ws.move_item(chat, from, middle, DropTarget::Center, window, cx);
+            ws.toggle_maximize(window, cx);
+        }),
+        step(|_, _, _| {}),
+    ]
+}
+
+/// A chat with a question of two lines and an answer in paragraphs, a list and code.
+fn long_reply_scene() -> Vec<Step> {
+    use glint_agent::fake::{self, Step as Say};
+    let question = "The caret still glides for a moment when Reduce Motion is on, but only if I \
+                    click somewhere else while it is moving. Can you find out why, and tell me \
+                    what you would change before you touch anything?";
+    let reply = "The setting is read once, when a glide starts. `Caret::move_to` asks \
+                 `reduce_motion` and picks the length of the animation, 0 or 70 ms. A click while \
+                 the caret is moving does not start a new glide: it only changes the target of the \
+                 one that runs, so the length it was given stays, and so does the motion.\n\n\
+                 There are two ways to fix it:\n\n\
+                 - **Ask at every frame.** `progress()` returns 1 while Reduce Motion is on. It is \
+                 one line, and it also covers a person who turns the setting on in the middle of a \
+                 glide.\n\
+                 - **Start a new glide at every click.** It is closer to what the code says it \
+                 does, but the caret then slows down and speeds up again when you click twice in a \
+                 row.\n\n\
+                 I would take the first one:\n\n\
+                 ```rust\n\
+                 pub fn progress(&self, now: Instant) -> f32 {\n\
+                 \x20   if self.reduce_motion {\n\
+                 \x20       return 1.0;\n\
+                 \x20   }\n\
+                 \x20   ease_out_cubic((now - self.started).as_secs_f32() / GLIDE.as_secs_f32())\n\
+                 }\n\
+                 ```\n\n\
+                 Nothing else reads the length of the animation, so no other test should change. \
+                 Shall I go on?";
+    let mut steps = vec![step(move |ws, window, cx| {
+        let Some(root) = ws.root(cx) else { return };
+        let says = serde_json::json!({"type": "assistant", "message": {"id": "m1",
+            "content": [{"type": "text", "text": reply}]}});
+        let end = r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":14200,"total_cost_usd":0.03}"#;
+        let script = fake::write(
+            &root.join(".glint/fake-agent-long-reply"),
+            &[
+                Say::Read,
+                fake::initialized(),
+                fake::session_started("shot-long-reply"),
+                Say::Read,
+                Say::Say(says.to_string()),
+                Say::Say(end.into()),
+            ],
+        );
+        let Ok(script) = script else { return };
+        ws.open_agent_chat(window, cx);
+        for item in ws.items_of::<glint_tabs::items::tools::AgentItem>(cx) {
+            let view = item.read(cx).tool().clone();
+            view.update(cx, |view, cx| {
+                view.set_program(&script.display().to_string(), window, cx);
+                view.send(question, cx);
+            });
+        }
+    })];
+    for _ in 0..2 {
+        steps.push(step(|ws, _, cx| {
+            std::thread::sleep(Duration::from_millis(350));
+            for item in ws.items_of::<glint_tabs::items::tools::AgentItem>(cx) {
+                let view = item.read(cx).tool().clone();
+                view.update(cx, |view, cx| view.pump(cx));
+            }
+        }));
+    }
+    steps
 }
 
 /// A chat whose reply names pictures in the ways agents write them.
