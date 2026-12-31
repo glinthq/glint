@@ -30,10 +30,14 @@ const THERE: &str = "refs/worktree/glint/work";
 /// What [`bring`] runs there, in the worktree. Its arguments: the branch the work started from, the
 /// commit this repository had last, and commits it has now. It says what it found, one thing on a
 /// line, then an empty line and the bundle, unless there is nothing to send.
+///
+/// Its index is a copy with the time of the agent's, by which git knows which files it must read
+/// again. A lock on it is of a run that was cut off: only one runs at a time.
 const SCRIPT: &str = r#"!f() { set -e;
 base=$1; had=$2; shift 2;
 dir=$(git rev-parse --absolute-git-dir);
-cp "$dir/index" "$dir/glint-index" 2>/dev/null || rm -f "$dir/glint-index";
+rm -f "$dir/glint-index.lock" 2>/dev/null || :;
+cp -p "$dir/index" "$dir/glint-index" 2>/dev/null || rm -f "$dir/glint-index";
 export GIT_INDEX_FILE="$dir/glint-index";
 git add -A --ignore-errors >/dev/null 2>&1 || :;
 tree=$(git write-tree);

@@ -671,6 +671,22 @@ fn work_there_is_read_here() {
     assert_eq!((loss.unmerged_commits, loss.base.as_str()), (1, "main"));
 }
 
+/// The machine went to sleep while it was read, and git's lock stayed: the next read is as any other.
+#[test]
+fn a_read_that_was_cut_off_stops_no_other() {
+    let world = World::new("cut-off");
+    let there = There::new(&world);
+    there.write("lib.rs", "one\n");
+    there.bring();
+    let dir = git(&there.dir, &["rev-parse", "--absolute-git-dir"]);
+    let lock = Path::new(dir.trim()).join("glint-index.lock");
+    std::fs::write(&lock, "").expect("the lock");
+    there.write("lib.rs", "one\ntwo\n");
+    let work = there.bring();
+    assert_eq!(there.bar(&work).0, ["lib.rs +2 -0"]);
+    assert!(!lock.exists());
+}
+
 /// `origin` moved on after this machine fetched last: the chat starts from there, and only its own
 /// work is counted, also once it has merged main again.
 #[test]
