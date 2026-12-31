@@ -592,7 +592,7 @@ the target goes on for the rest of its time.
   `cargo run -p glint-shot -- <dir>`.
 
 - Sources of the exact versions we build against (read these, not the internet):
-  `vendor/gpui-pre/` (gpui-pre 0.3.16 with Glint's patch; Cargo does not unpack a patched
+  `vendor/gpui-pre/` (gpui-pre 0.3.16 with Glint's patches; Cargo does not unpack a patched
   crate, so for its `examples/` download it: `curl -L
   https://static.crates.io/crates/gpui-pre/gpui-pre-0.3.16.crate | tar xz`),
   `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/` has

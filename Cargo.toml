@@ -286,9 +286,9 @@ codegen-units = 1
 debug = false
 strip = true
 
-# GPUI with Glint's two patches (⌘+ / ⌘− zoom the whole window like VS Code; an SVG
-# opens no other file): vendor/gpui-pre is gpui-pre 0.3.16 from crates.io plus the
-# changes listed in vendor/README.md. Remove this once GPUI does both itself.
+# GPUI with Glint's patches (⌘+ / ⌘− zoom the whole window like VS Code, for one):
+# vendor/gpui-pre is gpui-pre 0.3.16 from crates.io plus the changes listed in
+# vendor/README.md. Remove this once GPUI does all of them itself.
 [patch.crates-io]
 gpui-pre = { path = "vendor/gpui-pre" }
 # tree-sitter 0.26.13 with one fix of 0.27.1, without which it never ends on some broken
