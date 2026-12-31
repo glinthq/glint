@@ -2649,6 +2649,13 @@ pub const DEFAULT_KEYBINDINGS: &[DefaultBinding] = &[
     bw("alt+left", "glint.work.moveToPreviousStage", BOARD_WHEN),
     bw("alt+up", "glint.work.moveUp", BOARD_WHEN),
     bw("alt+down", "glint.work.moveDown", BOARD_WHEN),
+    // In an extension's panel, outside its text fields: the latest reply is taken back. With none to
+    // take back the key does what it does elsewhere.
+    bw(
+        "cmd+z",
+        "glint.extensions.undoPanelReply",
+        "extensionPanelFocus && !inputFocus",
+    ),
     // File / workbench
     b("cmd+p", "workbench.action.quickOpen"),
     b("shift+cmd+p", "workbench.action.showCommands"),
@@ -3351,6 +3358,8 @@ glint.work.moveToNextStage                 alt+right             alt+right      
 glint.work.moveToPreviousStage             alt+left              alt+left           alt+left
 glint.work.moveUp                          alt+up                alt+up             alt+up
 glint.work.moveDown                        alt+down              alt+down           alt+down
+when extensionPanelFocus && !inputFocus
+glint.extensions.undoPanelReply            cmd+z                 ctrl+z             ctrl+z
 when editorLangId == markdown
 markdown.showPreview                       shift+cmd+v           ctrl+shift+v       ctrl+shift+v
 markdown.showPreviewToSide                 cmd+k v               ctrl+k v           ctrl+k v

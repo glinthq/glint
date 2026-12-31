@@ -64,7 +64,8 @@ impl Installed {
                 {"id":"probe.sources","title":"Sources","access":sources},
                 {"id":"probe.counter","title":"Counter","statusBar":true},
                 {"id":"probe.crash","title":"Trap"},
-                {"id":"probe.answers","title":"Questions","access":["chats","reply"]}
+                {"id":"probe.answers","title":"Questions","access":["chats","reply"]},
+                {"id":"probe.inbox","title":"Inbox","access":["chats","reply"]}
             ]}
         });
         std::fs::write(source.join("glint-extension.json"), manifest.to_string())

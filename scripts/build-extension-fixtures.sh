@@ -73,7 +73,7 @@ done
 # published manifest above must still require a Glint with panel support.
 version="$(cargo pkgid -p glint-app)"
 mkdir -p "$TARGET/panel"
-sed "s/>=0\.12\.0/>=${version##*#}/" \
+sed "s/>=0\.13\.0/>=${version##*#}/" \
   infra/extensions-registry/examples/panel/glint-extension.json > "$TARGET/panel/glint-extension.json"
 cp "$FIXTURES/example-panel.wasm" "$TARGET/panel/extension.wasm"
 echo "built  target/extension-fixtures/panel for this checkout"

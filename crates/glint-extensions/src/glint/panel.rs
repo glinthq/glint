@@ -47,6 +47,24 @@ pub struct Choice {
     pub id: String,
     /// Text of the menu row.
     pub label: String,
+    /// Its shortcut while this panel has focus. The menu shows it, and it works with the menu
+    /// closed.
+    #[serde(default)]
+    pub key: Option<char>,
+}
+
+/// The pictures an action can have. Glint draws them: an extension brings none of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Icon {
+    /// Later, or for a while.
+    Clock,
+    /// Done or read.
+    Check,
+    /// Take something back.
+    Undo,
+    /// Put out of sight.
+    Archive,
 }
 
 /// A button or menu returning a user gesture to the same panel.
@@ -60,6 +78,10 @@ pub struct Action {
     /// Its shortcut while this panel has focus.
     #[serde(default)]
     pub key: Option<char>,
+    /// On a row, the action is this picture in the row's corner, with the label as its tooltip.
+    /// Elsewhere the picture stands before the label.
+    #[serde(default)]
+    pub icon: Option<Icon>,
     /// If present, the menu the button opens.
     #[serde(default)]
     pub options: Vec<Choice>,
@@ -78,6 +100,9 @@ pub struct Filter {
     pub selected: bool,
     /// Use a known source's mark, with the label as its accessible name.
     pub target: Option<String>,
+    /// How many rows are behind it. A mark has it on its corner, and nothing at zero. A label has
+    /// it after its text.
+    pub count: Option<u32>,
 }
 
 /// Ask Glint to show the live question's controls. The extension cannot
@@ -141,6 +166,8 @@ pub struct Section {
     pub title: String,
     /// The total before paging, if different from the number supplied.
     pub count: Option<u32>,
+    /// The color of a dot before the heading.
+    pub tone: Option<Tone>,
     /// Its initial fold state.
     #[serde(default)]
     pub collapsed: bool,
@@ -235,6 +262,11 @@ fn id(name: &str) -> bool {
 fn tag(tag: &Tag) -> bool {
     label(&tag.text) && tag.text.len() <= 120 && plain(&tag.tooltip, 512)
 }
+/// Whether `key` can be a shortcut: a letter that moves nothing, and no other one's of `taken`.
+fn shortcut(key: char, taken: &mut HashSet<char>) -> bool {
+    let key = key.to_ascii_lowercase();
+    (key.is_ascii_alphabetic() || key == '?') && !matches!(key, 'j' | 'k') && taken.insert(key)
+}
 fn actions(items: &[Action]) -> bool {
     let mut ids = HashSet::new();
     let mut keys = HashSet::new();
@@ -245,16 +277,21 @@ fn actions(items: &[Action]) -> bool {
                 && ids.insert(&a.id)
                 && label(&a.label)
                 && a.options.len() <= 24
-                && a.key.is_none_or(|k| {
-                    a.options.is_empty()
-                        && (k.is_ascii_alphabetic() || k == '?')
-                        && !matches!(k.to_ascii_lowercase(), 'j' | 'k')
-                        && keys.insert(k.to_ascii_lowercase())
+                && a.key
+                    .is_none_or(|k| a.options.is_empty() && shortcut(k, &mut keys))
+                && a.options.iter().all(|c| {
+                    id(&c.id)
+                        && choices.insert(&c.id)
+                        && label(&c.label)
+                        && c.key.is_none_or(|k| shortcut(k, &mut keys))
                 })
-                && a.options
-                    .iter()
-                    .all(|c| id(&c.id) && choices.insert(&c.id) && label(&c.label))
         })
+}
+/// Whether something in `items` has a shortcut. Nothing says which section a key would be for.
+fn has_shortcut(items: &[Action]) -> bool {
+    items
+        .iter()
+        .any(|a| a.key.is_some() || a.options.iter().any(|c| c.key.is_some()))
 }
 // Serde also accepts a struct as a positional array, even an empty one
 // for a defaulted struct. The protocol has named objects only. State and
@@ -345,7 +382,7 @@ impl View {
                 || rows.contains(&s.id)
                 || !label(&s.title)
                 || !actions(&s.actions)
-                || s.actions.iter().any(|action| action.key.is_some())
+                || has_shortcut(&s.actions)
                 || s.count
                     .is_some_and(|n| u64::from(n) < u64::try_from(s.rows.len()).unwrap_or(u64::MAX))
             {
@@ -391,5 +428,112 @@ impl View {
             }
         }
         Ok(view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A view that extensions send, read as Glint reads it.
+    fn read(view: Value) -> Result<View, Invalid> {
+        let panel = PanelContribution {
+            id: "sample.show".into(),
+            title: "Sample".into(),
+            ru: None,
+            status_bar: false,
+            access: Vec::new(),
+        };
+        View::read(view, &panel, |id| (id == "chat-1").then_some(false))
+    }
+
+    fn with_actions(actions: Value) -> Result<View, Invalid> {
+        read(json!({"sections":[{"id":"now","title":"Now","rows":[
+            {"id":"one","title":"One","actions":actions}
+        ]}]}))
+    }
+
+    #[test]
+    fn counts_icons_menu_keys_and_section_tones_are_read() {
+        let view = read(json!({
+            "filters":[
+                {"id":"all","label":"All","count":3,"selected":true},
+                {"id":"one","label":"One","target":"chat-1","count":0},
+                {"id":"rest","label":"Rest"}
+            ],
+            "sections":[{"id":"now","title":"Now","tone":"warning","rows":[
+                {"id":"one","title":"One","actions":[
+                    {"id":"read","label":"Mark as read","icon":"check","key":"r"},
+                    {"id":"later","label":"Remind later","icon":"clock","options":[
+                        {"id":"hour","label":"In an hour","key":"h"},
+                        {"id":"day","label":"Tomorrow","key":"T"},
+                        {"id":"week","label":"Next week"}
+                    ]},
+                    {"id":"back","label":"Take back","icon":"undo"},
+                    {"id":"file","label":"Archive","icon":"archive"}
+                ]}
+            ]},{"id":"later","title":"Later"}]
+        }))
+        .expect("a view with every new field");
+        let counts: Vec<_> = view.filters.iter().map(|f| f.count).collect();
+        assert_eq!(counts, [Some(3), Some(0), None]);
+        let tones: Vec<_> = view.sections.iter().map(|s| s.tone).collect();
+        assert_eq!(tones, [Some(Tone::Warning), None]);
+        let actions = &view.sections[0].rows[0].actions;
+        let icons: Vec<_> = actions.iter().filter_map(|a| a.icon).collect();
+        assert_eq!(icons, [Icon::Check, Icon::Clock, Icon::Undo, Icon::Archive]);
+        let keys: Vec<_> = actions[1].options.iter().map(|c| c.key).collect();
+        assert_eq!(keys, [Some('h'), Some('T'), None]);
+    }
+
+    #[test]
+    fn a_wrong_icon_a_repeated_key_and_an_unknown_field_are_refused() {
+        let menu = |key: &str| json!({"id":"later","label":"Later","options":[{"id":"hour","label":"In an hour","key":key}]});
+        for (why, actions) in [
+            (
+                "no such icon",
+                json!([{"id":"a","label":"A","icon":"rocket"}]),
+            ),
+            (
+                "an action's letter",
+                json!([{"id":"a","label":"A","key":"h"}, menu("H")]),
+            ),
+            (
+                "another menu's letter",
+                json!([menu("h"), {"id":"more","label":"More","options":[{"id":"x","label":"X","key":"h"}]}]),
+            ),
+            ("a letter of the list", json!([menu("j")])),
+            ("a digit answers a question", json!([menu("1")])),
+            ("two letters", json!([menu("ab")])),
+            (
+                "no such field",
+                json!([{"id":"a","label":"A","options":[{"id":"x","label":"X","icon":"check"}]}]),
+            ),
+        ] {
+            let refused = with_actions(actions).expect_err(why);
+            assert_eq!(refused.kind, InvalidKind::Structure, "{why}");
+        }
+        for (why, view) in [
+            (
+                "a part of a row",
+                json!({"filters":[{"id":"all","label":"All","count":1.5}]}),
+            ),
+            (
+                "less than nothing",
+                json!({"filters":[{"id":"all","label":"All","count":-1}]}),
+            ),
+            (
+                "no such tone",
+                json!({"sections":[{"id":"now","title":"Now","tone":"loud"}]}),
+            ),
+            (
+                "a key of no row",
+                json!({"sections":[{"id":"now","title":"Now","actions":[menu("h")]}]}),
+            ),
+        ] {
+            let refused = read(view).expect_err(why);
+            assert_eq!(refused.kind, InvalidKind::Structure, "{why}");
+        }
     }
 }

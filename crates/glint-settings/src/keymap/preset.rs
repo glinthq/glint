@@ -369,7 +369,8 @@ mod tests {
                 }
             }
         }
-        // Their key is another's while a list, the terminal, Chats or the board has the keyboard.
+        // Their key is another's while a list, the terminal, Chats, the board or an extension's
+        // panel has the keyboard.
         let shared = [
             "workbench.action.files.newUntitledFile",
             "workbench.action.openRecent",
@@ -379,6 +380,7 @@ mod tests {
             "editor.action.clipboardCopyAction",
             "editor.action.clipboardPasteAction",
             "editor.action.selectAll",
+            "undo",
         ];
         for (preset, platform, bindings) in presets() {
             for one in &bindings {
@@ -420,7 +422,12 @@ mod tests {
         for (preset, platform, keys, commands) in [
             (Jetbrains, Mac, "cmd+d", "editor.action.copyLinesDownAction"),
             (Jetbrains, Mac, "cmd+p", ""),
-            (Jetbrains, Mac, "cmd+z", "undo"),
+            (
+                Jetbrains,
+                Mac,
+                "cmd+z",
+                "glint.extensions.undoPanelReply, undo",
+            ),
             (
                 Jetbrains,
                 Windows,

@@ -8,6 +8,7 @@ use glint_work::host::work_asks::WorkTasks as _;
 use serde_json::json;
 use std::time::Duration;
 
+mod answers;
 mod folders;
 mod safeguards;
 mod updates;
@@ -208,7 +209,6 @@ fn answer(app: &mut App, tab: &Entity<PanelItem>, chat: &Entity<AgentView>) {
     let selector = format!("extension-row-{id}").leak();
     app.click_drawn(selector);
     app.click_drawn("panel-choice-0-1");
-    app.click_drawn("panel-submit");
     assert!(app.draws("extension-panel-undo"));
 }
 
@@ -236,7 +236,6 @@ fn a_chat_is_shared_and_an_undone_answer_never_reaches_it(cx: &mut TestAppContex
     common::settle(app.cx);
     assert!(app.waits(&chat));
     app.click_drawn("panel-choice-0-0");
-    app.click_drawn("panel-submit");
     app.cx.executor().advance_clock(Duration::from_secs(3));
     app.until("the agent receives the answer", |app| !app.waits(&chat));
     let lines = receives(&mut app, "sample", "ask-list");

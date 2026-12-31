@@ -188,13 +188,24 @@ fn expand(app: &mut App, tab: &Entity<PanelItem>, chat: &Entity<AgentView>) {
     app.click_drawn(format!("extension-row-{id}").leak());
 }
 
+/// The question of [`question`], to which several answers can be marked.
+fn several() -> Vec<Step> {
+    let mut steps = question();
+    if let Step::Say(ref mut text) = steps[0] {
+        let mut q: serde_json::Value = serde_json::from_str(text).expect("question");
+        q["request"]["input"]["questions"][0]["multiSelect"] = json!(true);
+        *text = q.to_string();
+    }
+    steps
+}
+
 #[gpui_kit::test]
 fn a_draft_survives_a_different_question_disappearing(cx: &mut TestAppContext) {
     let project = Project::new(&[]);
     let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
     common::trust(&app.workspace, app.cx);
     let (_store, tab) = install(&mut app, "draft");
-    let a = app.new_chat("choices", &[question()]);
+    let a = app.new_chat("choices", &[several()]);
     app.with(&a, |v, _, cx| v.send("First", cx));
     let b = app.new_chat("other", &[question()]);
     app.with(&b, |v, _, cx| v.send("Second", cx));
@@ -219,6 +230,8 @@ fn a_draft_survives_a_different_question_disappearing(cx: &mut TestAppContext) {
         app.draws("extension-panel-undo"),
         "the selected answer is still present"
     );
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    receives(&mut app, "choices", r#""Which column?":"Name""#);
 }
 
 #[gpui_kit::test]
@@ -227,13 +240,7 @@ fn the_native_panel_keeps_free_text_and_multiple_choices(cx: &mut TestAppContext
     let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
     common::trust(&app.workspace, app.cx);
     let (_store, tab) = install(&mut app, "both");
-    let mut steps = question();
-    if let Step::Say(ref mut text) = steps[0] {
-        let mut q: serde_json::Value = serde_json::from_str(text).expect("question");
-        q["request"]["input"]["questions"][0]["multiSelect"] = json!(true);
-        *text = q.to_string();
-    }
-    let chat = app.new_chat("mixed", &[steps]);
+    let chat = app.new_chat("mixed", &[several()]);
     app.with(&chat, |v, _, cx| v.send("Fields", cx));
     expand(&mut app, &tab, &chat);
     app.click_drawn("panel-choice-0-0");
@@ -263,7 +270,6 @@ fn a_runtime_stop_cancels_a_send_on_another_panel_of_that_extension(cx: &mut Tes
     app.until("the question row", |app| rows(&tab, app.cx).len() == 1);
     app.click_drawn(format!("extension-row-chat-{}", chat.entity_id().as_u64()).leak());
     app.click_drawn("panel-choice-0-0");
-    app.click_drawn("panel-submit");
     assert!(app.draws("extension-panel-undo"));
     for _ in 0..3 {
         app.run("probe.crash");

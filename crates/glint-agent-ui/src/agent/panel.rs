@@ -1,7 +1,7 @@
 //! What the host of an extension panel can show and answer. A question's
 //! identity and the user's replies stay on this side of the sandbox.
 use super::AgentView;
-use glint_agent::{Decision, PendingPermission};
+use glint_agent::{Decision, EntryKind, PendingPermission, search, tools};
 use gpui_kit::Context;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,11 +17,59 @@ pub struct Prompt {
     pub choices: Vec<String>,
     /// The descriptions alongside the labels.
     pub descriptions: Vec<String>,
-    /// The index the agent explicitly recommended, when there is one.
+    /// The index the agent recommended, when there is one: it marked the choice, or its label
+    /// ends in "(Recommended)".
     pub recommended: Option<usize>,
     /// Whether it accepts more than one choice.
     pub multiple: bool,
 }
+
+/// How Claude Code tells its recommended choice from the others: in the label itself.
+const RECOMMENDED: &str = "(Recommended)";
+
+/// `label` without [`RECOMMENDED`] at its end. A label that is nothing else has no such ending.
+fn without_recommended(label: &str) -> Option<&str> {
+    let name = label.trim_end().strip_suffix(RECOMMENDED)?.trim_end();
+    (!name.is_empty()).then_some(name)
+}
+
+impl Prompt {
+    /// The words of the choice `index` as they are drawn: a star stands in for "(Recommended)".
+    /// What the agent hears stays its own label, letter for letter.
+    pub fn shown(&self, index: usize) -> &str {
+        let label = self.choices.get(index).map_or("", String::as_str);
+        if self.recommended == Some(index) {
+            without_recommended(label).unwrap_or(label)
+        } else {
+            label
+        }
+    }
+
+    /// `answer` in the words the person sees. A skipped question has none.
+    pub fn said(&self, answer: &Answer) -> Option<String> {
+        let (picked, text) = match answer {
+            Answer::Choice(picked) => (picked.as_slice(), None),
+            Answer::Mixed(picked, text) => (picked.as_slice(), Some(text)),
+            Answer::Text(text) => (&[][..], Some(text)),
+            Answer::Skip => return None,
+        };
+        let picked = picked.iter().map(|index| self.shown(*index));
+        let words: Vec<_> = picked.chain(text.map(String::as_str)).collect();
+        Some(words.join(", "))
+    }
+}
+
+/// What an agent asks leave for, in the words of the chat's own card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    /// The card's question.
+    pub text: String,
+    /// The command, or what the agent says about the step. Empty when there is neither.
+    pub detail: String,
+}
+
+/// The most of the agent's own words that a panel draws. The whole text is in the chat.
+const MOST_WORDS: usize = 4000;
 
 /// A pending group of questions. Kept by native code until the person answers.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +106,16 @@ impl Question {
     /// agent has since asked another question under the same protocol id.
     pub fn same_request(&self, other: &Self) -> bool {
         self.ticket == other.ticket
+    }
+
+    /// `answers` in the words the person sees, those that were given. Empty when every question was
+    /// skipped.
+    pub fn said(&self, answers: &[Answer]) -> String {
+        let given = self.items.iter().zip(answers);
+        let words: Vec<_> = given
+            .filter_map(|(item, answer)| item.said(answer))
+            .collect();
+        words.join("; ")
     }
 
     fn from_request(pending: &PendingPermission, accepts_text: bool) -> Option<Self> {
@@ -110,6 +168,10 @@ impl Question {
                 choices.push(name.to_owned());
                 descriptions.push(description.to_owned());
             }
+            let recommended = recommended.or_else(|| {
+                let mut labels = choices.iter();
+                labels.position(|label| without_recommended(label).is_some())
+            });
             items.push(Prompt {
                 text: text.into(),
                 choices,
@@ -197,6 +259,52 @@ impl AgentView {
             .filter(|p| self.session.accepts_question(&p.request_id, p.ticket()))
             .filter_map(|p| Question::from_request(p, !self.agent().speaks_acp()))
             .collect()
+    }
+
+    /// The last thing the agent wrote before it asked `question`, as plain text. Nothing when it
+    /// wrote nothing since the person's last message: what stands above that is about something
+    /// else. These words are for Glint's own drawing and never go to an extension.
+    pub fn words_before(&self, question: &Question) -> Option<String> {
+        let thread = self.session.thread();
+        let mut pending = thread.pending_permissions().iter();
+        let asked = pending.find(|p| p.ticket() == question.ticket)?;
+        let call = asked.request.tool_use_id.as_deref();
+        let entries = thread.entries();
+        // Two agents of one chat can ask at once, and then more text can stand under the question.
+        let at = entries.iter().rposition(
+            |entry| matches!(&entry.kind, EntryKind::Tool(tool) if Some(tool.tool_use_id.as_str()) == call),
+        );
+        let before = &entries[..at.unwrap_or(entries.len())];
+        let written = before
+            .iter()
+            .rev()
+            .take_while(|entry| !matches!(entry.kind, EntryKind::User { .. }))
+            .find_map(|entry| match &entry.kind {
+                EntryKind::Text { text, .. } if !text.trim().is_empty() => Some(text),
+                _ => None,
+            })?;
+        let mut words = search::plain(written).trim().to_owned();
+        if let Some((end, _)) = words.char_indices().nth(MOST_WORDS) {
+            words.truncate(end);
+            words.push('…');
+        }
+        (!words.is_empty()).then_some(words)
+    }
+
+    /// The permission this chat waits for, the first of them: what the agent would do. Like
+    /// [`Self::words_before`] it never goes to an extension.
+    pub fn asked_permission(&self) -> Option<Request> {
+        let mut pending = self.session.thread().pending_permissions().iter();
+        let request = &pending.find(|p| !p.is_question())?.request;
+        let command = request.input.get("command").and_then(Value::as_str);
+        let detail = match command.filter(|_| request.tool_name == "Bash") {
+            Some(command) => command,
+            None => request.description.as_deref().unwrap_or_default(),
+        };
+        Some(Request {
+            text: tools::permission_question(&request.tool_name, &request.input, self.trace_root()),
+            detail: detail.trim().to_owned(),
+        })
     }
 
     /// Whether the answer was queued. A caller that reports delivery to

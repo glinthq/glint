@@ -170,8 +170,9 @@ fn undo_goes_back_to_the_field_from_a_button_too(cx: &mut TestAppContext) {
     common::typed("def", app.cx);
     common::keys("enter", app.cx);
     assert!(app.draws("extension-panel-undo"));
-    // Past Refresh, to Undo, which leaves the screen with the keyboard on it.
-    press(&mut app, "tab tab enter");
+    // Past the header, the filters and the row's own buttons, to its Undo, which leaves the screen
+    // with the keyboard on it.
+    press(&mut app, "tab tab tab tab tab tab enter");
     assert!(!app.draws("extension-panel-undo"));
     common::typed("ghi", app.cx);
     common::keys("enter", app.cx);
@@ -243,9 +244,10 @@ fn a_reply_from_another_window_leaves_a_draft_its_keyboard(cx: &mut TestAppConte
     other.click_drawn("panel-input-0");
     common::typed("abc", other.cx);
     answer(&mut app, &tab, &b);
-    // No field takes these, and the panel must not take them for its keys.
+    // The field takes these, and the panel must not take them for its keys.
     common::typed("jk", other.cx);
     assert!(!listens(&beside, &mut other));
+    common::keys("backspace backspace", other.cx);
     app.cx.executor().advance_clock(Duration::from_secs(4));
     app.until("the other question leaves", |app| {
         rows(&tab, app.cx).iter().filter(|r| r.2).count() == 1

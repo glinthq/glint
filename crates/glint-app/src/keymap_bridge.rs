@@ -21,6 +21,7 @@
 //! | `inSettingsEditor` | `SettingsEditor` |
 //! | `onboardingFocus` | `Onboarding` |
 //! | `agentChatFocus` | `AgentChat` |
+//! | `extensionPanelFocus` | `ExtensionPanel` |
 //! | `listFocus` | always (list commands are owned by each list tool's context) |
 //! | `inQuickOpen` | `GlintPicker` |
 //! | `terminalTextSelected` | `terminalTextSelected` (set by the terminal while text is selected) |
@@ -151,6 +152,9 @@ fn translate_key(key: &str, platform: Platform) -> Predicate {
         "onboardingFocus" => Predicate::Expr("Onboarding".into()),
         "agentChatFocus" => Predicate::Expr("AgentChat".into()),
         "chatsFocus" => Predicate::Expr("Chats".into()),
+        "extensionPanelFocus" => {
+            Predicate::Expr(glint_tabs::items::extension_panel::KEY_CONTEXT.into())
+        }
         // List commands are bound in each list tool's own context.
         "listFocus" => Predicate::Always,
         "inQuickOpen" => Predicate::Expr("GlintPicker".into()),
