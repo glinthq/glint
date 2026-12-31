@@ -288,6 +288,10 @@ One Glint lends its computer to another, with no SSH set up.
 - `program`: a program the host runs, for its connection or for a session (`sessions`). Its holder
   asks it for news and never waits for it, so Stop, Disconnect and a lost link end it whatever it
   does, with what it started.
+- `client`: a link that says nothing for 15 seconds is lost (each side sends a word every 5). What was
+  written and not taken yet is sent again on the next one. A chat asks the helper to say so
+  (`glint_platform::remote::LinkNote`, a line of its own on stdout): away, on again, how much of the
+  chat's words the machine has, and up to which byte its output came.
 - `find`: mDNS (`mdns-sd`, `_glint._tcp`) and `tailscale status --json`; `locate` tries the last
   addresses, then both.
 - `cli`: `glint --link-exec …` behaves like `ssh`: one request, the program's exit code, 255
@@ -499,6 +503,22 @@ second way to start chats or to hear of them.
 
 What waits to be told is in the family's record alone (`child-chats.json`), under the id both
 records share. A main chat's record that is lost is made again under that id (`main_chat::known`).
+
+### Chats on a paired machine
+
+An `AgentView` whose agent runs under another Glint, in a session of glint-link that outlives this one.
+
+- `glint_agent::remote_chat`, without GPUI: the record of such a chat (`<data>/machine-chats/<id>.json`
+  and `.jsonl`). Each line holds what changed and the byte of the agent's output it goes up to, and the
+  session is taken up again from that byte, so a reply is never repeated or cut.
+- `glint_project::git::remote_work`: what is in the worktree there, uncommitted files too, brought here as
+  commits under `refs/glint/chats/`. The bar, Review and Merge then read this repository.
+- `glint_agent_ui::agent`: `paired` (the machines as a chat sees them, and the trait `Machines` for what
+  only the app can do), `machine_chat` (picking one, starting there), `machine_kept` (taking a chat up,
+  the machine away, its place given back), `machine_work` (its work), `places` (how many agents run on a
+  machine, tasks' and chats' together: whoever counts asks it).
+- `glint_app::machine_chats` answers `Machines`, keeps the chats as Glint quits, and ends sessions there
+  that no chat needs.
 
 ## How agents work in this repository (parallel waves)
 
@@ -727,7 +747,8 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   findings on its lines. It stands on glint-tools, which may not name it.
 - **glint-agent-ui** — a chat (`agent::AgentView`) over glint-agent's `Session`, with its queue,
   usage, worktree, pull request, checks and the chats it started; past chats; the project's main
-  chat; and Changes (a branch against the one it left, `Repository::compare`). It stands on
+  chat; and Changes (a branch against the one it left, `Repository::compare`). A chat on a paired
+  machine asks that machine through the trait `agent::paired::Machines`, which glint-app answers. It stands on
   glint-git-ui, for the diff, and on glint-tools; neither may name it.
 - **glint-work-ui** — the Work tool and the task panel over a `Snapshot` the host reads: the list,
   the board, New Task, the Overview and its gates. The views say what the person asked for

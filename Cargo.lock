@@ -3155,6 +3155,7 @@ dependencies = [
  "glint-git-ui",
  "glint-github",
  "glint-l10n",
+ "glint-link",
  "glint-lsp",
  "glint-media",
  "glint-pickers",

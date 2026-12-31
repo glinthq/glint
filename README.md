@@ -371,7 +371,7 @@ More:
   (client-side decorations) with square corners.
 - The macOS app is not notarized and the Windows installer is not signed, so each system asks once
   before the first run.
-- Glint does not open a folder on another machine. Only tasks run on one.
+- Glint does not open a folder on another machine. Only tasks and agent chats run on one.
 - Language servers: no signature help yet. The store installs TypeScript's; for other languages
   Glint uses the project's or your own.
 - No extension of VS Code runs its code here.

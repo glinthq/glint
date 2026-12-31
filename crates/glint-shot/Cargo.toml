@@ -25,6 +25,7 @@ glint-extensions.workspace = true
 glint-git-ui.workspace = true
 glint-github.workspace = true
 glint-l10n.workspace = true
+glint-link.workspace = true
 glint-lsp.workspace = true
 glint-media.workspace = true
 glint-platform.workspace = true
