@@ -14,7 +14,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use glint_extensions::store::index::{self, Index};
 use glint_extensions::store::{PUBLIC_KEY, PublicKey};
 use glint_previews::{icons, pack, said, store};
@@ -72,18 +72,18 @@ fn run(args: &[String]) -> Result<()> {
             let written = previews
                 .to_json()
                 .and_then(|bytes| write(Path::new(out), &bytes));
+            // The packs come first and the file after them, on a line of its own: that it is not
+            // written is no fault of a pack.
+            let mut problems = Vec::new();
             if !left_out.is_empty() {
-                let packs: Vec<String> = left_out
-                    .iter()
-                    .map(|pack| format!("  {}: {}", pack.archive, pack.reason))
-                    .collect();
-                let left_out = format!("not in the file:\n{}", packs.join("\n"));
-                return Err(match written {
-                    Ok(()) => anyhow!(left_out),
-                    Err(error) => error.context(left_out),
-                });
+                problems.push("not in the file:".to_owned());
+                let named = |pack: store::LeftOut| format!("  {}: {}", pack.archive, pack.reason);
+                problems.extend(left_out.into_iter().map(named));
             }
-            written?;
+            if let Err(error) = written {
+                problems.push(format!("the file is not written: {}", said(&error)));
+            }
+            ensure!(problems.is_empty(), problems.join("\n"));
         }
         "folder" => {
             let options = Options::parse(rest, &["out"], 1)?;

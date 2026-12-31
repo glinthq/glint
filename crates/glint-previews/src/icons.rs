@@ -22,6 +22,7 @@ use glint_theme::Theme;
 use glint_ui::style::sizes;
 use glint_ui::{FileType, IconName};
 use gpui_kit::{AssetSource as _, Hsla, Pixels, Rgba};
+use image::ImageFormat;
 use image::imageops::{self, FilterType};
 use resvg::tiny_skia::{ColorU8, IntSize, Pixmap, PixmapPaint, Transform};
 use resvg::usvg;
@@ -288,7 +289,8 @@ static FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
 });
 
 /// Reads an SVG. Of the files that it names none is opened: only a picture written into the SVG
-/// itself is drawn, and that one within the limits of a raster icon.
+/// itself is drawn, and that one is held to what a raster icon is. The renderer leaves out a picture
+/// that it cannot read and says nothing, so a broken one is looked for here.
 fn tree(svg: &[u8]) -> Result<usvg::Tree> {
     let refused = AtomicBool::new(false);
     let by_default = usvg::ImageHrefResolver::default_data_resolver();
@@ -296,21 +298,11 @@ fn tree(svg: &[u8]) -> Result<usvg::Tree> {
         fontdb: FONTS.clone(),
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|kind, data, options| {
-                let picture = by_default(kind, data, options)?;
-                let fits = match &picture {
-                    usvg::ImageKind::SVG(_) => true,
-                    usvg::ImageKind::PNG(bytes)
-                    | usvg::ImageKind::JPEG(bytes)
-                    | usvg::ImageKind::GIF(bytes)
-                    | usvg::ImageKind::WEBP(bytes) => {
-                        let size = raster(bytes).and_then(|raster| Ok(raster.into_dimensions()?));
-                        size.is_ok_and(|(width, height)| width.max(height) <= MAX_ICON_SIDE)
-                    }
-                };
-                if !fits {
+                let picture = by_default(kind, data, options).filter(is_whole);
+                if picture.is_none() {
                     refused.store(true, Ordering::Relaxed);
                 }
-                fits.then_some(picture)
+                picture
             }),
             resolve_string: Box::new(|_, _| None),
         },
@@ -322,6 +314,19 @@ fn tree(svg: &[u8]) -> Result<usvg::Tree> {
         "a picture inside it is broken, or larger than {MAX_ICON_SIDE} pixels"
     );
     Ok(tree)
+}
+
+/// Whether a picture inside an SVG can be drawn: an SVG has been read by now, and a raster one has the
+/// format that it is said to have, and all of its pixels.
+fn is_whole(picture: &usvg::ImageKind) -> bool {
+    let (format, bytes) = match picture {
+        usvg::ImageKind::SVG(_) => return true,
+        usvg::ImageKind::PNG(bytes) => (ImageFormat::Png, bytes),
+        usvg::ImageKind::JPEG(bytes) => (ImageFormat::Jpeg, bytes),
+        usvg::ImageKind::GIF(bytes) => (ImageFormat::Gif, bytes),
+        usvg::ImageKind::WEBP(bytes) => (ImageFormat::WebP, bytes),
+    };
+    raster(bytes).is_ok_and(|raster| raster.format() == Some(format) && raster.decode().is_ok())
 }
 
 /// An SVG in the middle of a sample and as large as it. What it draws outside its own bounds is cut,
@@ -340,9 +345,15 @@ fn drawn(svg: &[u8]) -> Result<Pixmap> {
     centered(&picture)
 }
 
-/// `bytes` as a picture in one of the formats GPUI reads, which is not decoded yet.
+/// `bytes` as a picture in one of the formats GPUI reads, which is not decoded yet and is not decoded
+/// at all when a side of it is longer than an icon's.
 fn raster(bytes: &[u8]) -> Result<image::ImageReader<Cursor<&[u8]>>> {
-    Ok(image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?)
+    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_ICON_SIDE);
+    limits.max_image_height = Some(MAX_ICON_SIDE);
+    reader.limits(limits);
+    Ok(reader)
 }
 
 /// `picture`, which is not larger than a sample, in the middle of one.
@@ -362,12 +373,7 @@ fn centered(picture: &Pixmap) -> Result<Pixmap> {
 
 /// A PNG, or another picture GPUI reads, in the middle of a sample and as large as it.
 fn decoded(bytes: &[u8]) -> Result<Pixmap> {
-    let mut reader = raster(bytes)?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_ICON_SIDE);
-    limits.max_image_height = Some(MAX_ICON_SIDE);
-    reader.limits(limits);
-    let mut picture = reader.decode()?.into_rgba8();
+    let mut picture = raster(bytes)?.decode()?.into_rgba8();
     let (width, height) = picture.dimensions();
     if width == 0 || height == 0 {
         bail!("the picture is empty");

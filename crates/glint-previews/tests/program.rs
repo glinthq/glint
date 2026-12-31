@@ -229,18 +229,26 @@ fn a_bad_pack_holds_nobody() {
         r##"{chain}<rect width="9" height="9" fill="url(#p0)"/>"##
     ));
     store.publish(&squares("icons-chain", chain.as_bytes()));
-    // A picture inside an SVG: one that is no picture, and one with a side of 4097 pixels.
-    let mut long = std::io::Cursor::new(Vec::new());
-    image::GrayImage::new(4097, 1)
-        .write_to(&mut long, image::ImageFormat::Png)
-        .expect("a PNG");
-    for (id, bytes) in [
-        ("icons-torn", b"\x89PNG\r\n\x1a\nno more".as_slice()),
-        ("icons-long", long.get_ref()),
+    // A picture inside an SVG: no picture at all, one whose size can be read and whose pixels cannot, an
+    // SVG that is none, and one with a side of 4097 pixels.
+    let png = |width: u32| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::GrayImage::new(width, 1)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .expect("a PNG");
+        bytes.into_inner()
+    };
+    let mut torn = png(40);
+    torn.truncate(torn.len() - 20);
+    for (id, kind, bytes) in [
+        ("icons-no-png", "png", b"\x89PNG\r\n\x1a\nno more".to_vec()),
+        ("icons-torn", "png", torn),
+        ("icons-no-svg", "svg+xml", b"<svg".to_vec()),
+        ("icons-long", "png", png(4097)),
     ] {
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
         let image =
-            format!(r#"<image width="16" height="16" href="data:image/png;base64,{data}"/>"#);
+            format!(r#"<image width="16" height="16" href="data:image/{kind};base64,{data}"/>"#);
         store.publish(&squares(id, svg(&image).as_bytes()));
     }
     // More than one pack may take of the file.
@@ -282,7 +290,9 @@ fn a_bad_pack_holds_nobody() {
         ("icons-svg", "any.svg"),
         ("icons-png", "any.png"),
         ("icons-chain", "drawing it ended with"),
+        ("icons-no-png", "any.svg: a picture inside it"),
         ("icons-torn", "any.svg: a picture inside it"),
+        ("icons-no-svg", "any.svg: a picture inside it"),
         ("icons-long", "any.svg: a picture inside it"),
         ("theme-large", "more than the 1000000 that one pack may"),
         (
@@ -298,10 +308,46 @@ fn a_bad_pack_holds_nobody() {
         );
     }
     // Each pack is one line after the first one, and each reason is said once.
-    assert_eq!(complaint.lines().count(), 1 + 16, "{complaint}");
+    assert_eq!(complaint.lines().count(), 1 + 18, "{complaint}");
     let broken = complaint.lines().find(|line| line.contains("theme-broken"));
     let broken = broken.expect("its line");
     assert_eq!(broken.matches("line 1 column").count(), 1, "{broken}");
+}
+
+/// That the file is not there is said on a line of its own, and not as the fault of a pack.
+#[test]
+fn a_file_that_cannot_be_written_is_said_apart() {
+    let store = Store::new("nowhere");
+    store.publish(&theme_pack("theme-night", "1.0.0", &night()));
+    std::fs::remove_file(store.archive("theme-night", "1.0.0")).expect("removed");
+    let (archives, out) = (
+        store.dir.path().join("archives"),
+        store.dir.path().join("none").join("out.json"),
+    );
+    let output = store.run(
+        "make",
+        &[
+            "--archives",
+            archives.to_str().expect("a path"),
+            "--out",
+            out.to_str().expect("a path"),
+        ],
+        false,
+    );
+    assert!(!output.status.success());
+    let complaint = complaint(&output);
+    let lines: Vec<&str> = complaint.lines().collect();
+    let [head, pack, file] = lines.as_slice() else {
+        panic!("{complaint}");
+    };
+    assert!(head.ends_with("not in the file:"), "{complaint}");
+    assert!(
+        pack.contains("theme-night-1.0.0.tar.gz: its archive: "),
+        "{complaint}"
+    );
+    assert!(!pack.contains("out.json"), "{complaint}");
+    assert!(file.starts_with("the file is not written: "), "{complaint}");
+    assert!(file.contains("out.json: "), "{complaint}");
 }
 
 /// A drawing that never ends costs only its own pack: the program that draws it is stopped.
