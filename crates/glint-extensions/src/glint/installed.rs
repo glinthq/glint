@@ -202,11 +202,14 @@ fn check_code(manifest: &Manifest, dir: &Path, root: &Path) -> Result<(), Error>
         }
     })?;
     let compiled = compiled_folder(root);
-    component::check_and_keep(&manifest.id, &wasm, &code.api, compiled).map_err(|error| {
-        Error::Code {
-            wasm: code.wasm.clone(),
-            error,
-        }
+    let checked = if manifest.panels.is_empty() {
+        component::check_and_keep(&manifest.id, &wasm, &code.api, compiled)
+    } else {
+        component::check_panels(&manifest.id, &wasm, &code.api, Some(compiled))
+    };
+    checked.map_err(|error| Error::Code {
+        wasm: code.wasm.clone(),
+        error,
     })
 }
 
@@ -348,6 +351,18 @@ fn read(root: &Path, record: &Record, host: &Host) -> Result<Installed, ReadErro
         return Err(ReadError::Unreadable(format!(
             "its id is now \"{}\", not \"{}\": install it again",
             manifest.id, record.id
+        )));
+    }
+    // A folder stays linked to the author's copy. Editing its manifest must
+    // not silently give an installed panel more data on the next reload.
+    if !manifest.panels.is_empty()
+        && identities(&manifest, host)
+            .iter()
+            .any(|identity| identity.starts_with("panel ") && !record.accepted.contains(identity))
+    {
+        return Err(ReadError::Unreadable(format!(
+            "the panel permissions of {} changed. Install the extension again to review them.",
+            record.id
         )));
     }
     Ok(Installed {

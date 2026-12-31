@@ -45,6 +45,49 @@ pub struct CommandNames {
     pub category: Option<String>,
 }
 
+/// One capability requested by a panel. A new capability needs separate review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PanelAccess {
+    /// Live chat summaries and their questions.
+    Chats,
+    /// Work summaries and the tasks' links.
+    Tasks,
+    /// Offer the person's answers on Glint's own question controls.
+    Reply,
+    /// Keep the panel's own data across restarts.
+    Storage,
+    /// Ask for a notification, subject to Glint's notification settings.
+    Notifications,
+}
+
+impl PanelAccess {
+    /// The spelling used by the manifest and the permission record.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Chats => "chats",
+            Self::Tasks => "tasks",
+            Self::Reply => "reply",
+            Self::Storage => "storage",
+            Self::Notifications => "notifications",
+        }
+    }
+}
+
+/// A panel has an open command of its own, even without a status item.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelContribution {
+    /// The panel and its open command, prefixed by the extension's id.
+    pub id: String,
+    /// Title in English.
+    pub title: String,
+    /// Russian title, when supplied by the author.
+    pub ru: Option<String>,
+    /// The author also wants the panel reachable from the status bar.
+    pub status_bar: bool,
+    /// The only capabilities available in this panel.
+    pub access: Vec<PanelAccess>,
+}
+
 /// A view an extension brings: files it shows as a picture (`contributes.views`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewContribution {
@@ -136,6 +179,7 @@ impl Manifest {
                 .collect(),
             commands: self.commands.iter().map(|c| c.id.clone()).collect(),
             views: self.views.iter().map(|view| view.id.clone()).collect(),
+            panels: self.panels.iter().map(|panel| panel.id.clone()).collect(),
         })
     }
 }
@@ -274,6 +318,90 @@ impl<'a> Reader<'a> {
             title,
             category,
             ru,
+        })
+    }
+
+    pub(super) fn panel(
+        &self,
+        value: &Ast<'a>,
+        extension: &str,
+    ) -> Result<PanelContribution, ReadError> {
+        let object = self.object(value, "a panel")?;
+        let fields = self.fields(object, &["id", "title", "l10n", "statusBar", "access"])?;
+        let id_prop = self.required(&fields, "id", object)?;
+        let id = self.string(id_prop)?;
+        if !is_name_of(&id, extension) || id.len() > 128 {
+            return Err(self.error(
+                range_of(&id_prop.value),
+                format!("a panel id must start with `{extension}.` and fit in 128 bytes"),
+            ));
+        }
+        let title = self.line(self.required(&fields, "title", object)?)?;
+        let ru = match fields.get("l10n") {
+            Some(prop) => {
+                let locales = self.object(&prop.value, "`l10n`")?;
+                let locales = self.fields(locales, &["ru"])?;
+                if let Some(ru) = locales.get("ru") {
+                    let names = self.object(&ru.value, "`ru`")?;
+                    Some(self.line(self.required(
+                        &self.fields(names, &["title"])?,
+                        "title",
+                        names,
+                    )?)?)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        if [&title]
+            .into_iter()
+            .chain(&ru)
+            .any(|s| s.len() > 160 || s.chars().any(char::is_control))
+        {
+            return Err(self.error(
+                range_of(value),
+                "a panel title must fit in 160 bytes without control characters",
+            ));
+        }
+        let status_bar = match fields.get("statusBar").map(|p| &p.value) {
+            Some(Ast::BooleanLit(lit)) => lit.value,
+            Some(other) => {
+                return Err(self.error(range_of(other), "`statusBar` must be true or false"));
+            }
+            None => false,
+        };
+        let mut access = Vec::new();
+        if let Some(prop) = fields.get("access") {
+            for asked in self.list(prop)? {
+                let key = self.string_value(asked, "each panel permission")?;
+                let right = match key.as_str() {
+                    "chats" => PanelAccess::Chats,
+                    "tasks" => PanelAccess::Tasks,
+                    "reply" => PanelAccess::Reply,
+                    "storage" => PanelAccess::Storage,
+                    "notifications" => PanelAccess::Notifications,
+                    _ => {
+                        return Err(
+                            self.error(range_of(asked), format!("unknown panel access `{key}`"))
+                        );
+                    }
+                };
+                if access.contains(&right) {
+                    return Err(self.error(range_of(asked), format!("`{key}` is written twice")));
+                }
+                access.push(right);
+            }
+            if access.contains(&PanelAccess::Reply) && !access.contains(&PanelAccess::Chats) {
+                return Err(self.error(range_of(&prop.value), "`reply` requires `chats`"));
+            }
+        }
+        Ok(PanelContribution {
+            id,
+            title,
+            ru,
+            status_bar,
+            access,
         })
     }
 

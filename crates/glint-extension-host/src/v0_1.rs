@@ -350,7 +350,7 @@ impl State {
     /// Refuses `what` while the extension draws: a picture is made of the file's text, so
     /// opening a file reads no other one, asks nothing and fetches nothing.
     fn not_drawing(&self, what: &str) -> Result<(), Error> {
-        if self.kind() != Kind::Draw {
+        if !matches!(self.kind(), Kind::Draw | Kind::Panel) {
             return Ok(());
         }
         Err(self.refused(format!("{what} while drawing")))

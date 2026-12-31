@@ -38,7 +38,7 @@ REMAP=(
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${REMAP[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
 
-for name in probe sockets newer-api views; do
+for name in probe sockets newer-api views panel; do
   # One at a time: built together they would share the guest crate with the features of all of
   # them, and the probe would be a component for API 0.2 too.
   cargo build --release --locked -p "$name" \

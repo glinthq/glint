@@ -90,7 +90,13 @@ impl Runner {
             &info.dir.join(&info.wasm),
             &info.api,
         )?;
-        let pre = InstancePre::new(&context.host.linker, &component, api).map_err(|error| {
+        let pre = InstancePre::new(
+            &context.host.linker,
+            &component,
+            api,
+            !info.panels.is_empty(),
+        )
+        .map_err(|error| {
             CallError::Load(LoadError::Invalid {
                 message: error.to_string(),
             })
@@ -128,10 +134,14 @@ impl Runner {
         let budget = ticks(match kind {
             Kind::Command => host.limits.command,
             Kind::Draw => host.limits.draw,
-            Kind::Hook | Kind::Start => host.limits.hook,
+            Kind::Hook | Kind::Start | Kind::Panel => host.limits.hook,
         });
         let _running = host.clock.running();
-        let (mut store, instance) = match self.instance.take() {
+        // A panel never inherits the heap of a command or another project, nor
+        // can a later command read the data passed to it.
+        let isolated = kind == Kind::Panel;
+        let prior = if isolated { None } else { self.instance.take() };
+        let (mut store, instance) = match prior {
             Some(instance) => instance,
             None => {
                 let mut store = Store::new(&host.engine, State::new(self.shared.context.clone()));
@@ -140,12 +150,12 @@ impl Runner {
                 // What the component does as it starts is part of the call that started it: a
                 // drawing gets no more by asking early.
                 let starting = match kind {
-                    Kind::Draw => Kind::Draw,
+                    Kind::Draw | Kind::Panel => kind,
                     Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
                 };
                 store.data_mut().begin(starting, budget);
                 store.set_epoch_deadline(budget);
-                let made = pre.instantiate(&mut store);
+                let made = pre.instantiate(&mut store, isolated);
                 store.data_mut().flush_output();
                 match made {
                     Ok(instance) => (store, instance),
@@ -159,7 +169,9 @@ impl Runner {
         store.data_mut().flush_output();
         match result {
             Ok(value) => {
-                self.instance = Some((store, instance));
+                if !isolated {
+                    self.instance = Some((store, instance));
+                }
                 Ok(value)
             }
             Err(error) => Err(self.stopped(&error)),
@@ -274,6 +286,39 @@ impl Runner {
             instance.run_command(store, id, &args)
         })?
         .map_err(CallError::Failed)
+    }
+
+    pub(crate) fn update_panel(
+        &mut self,
+        id: &str,
+        input: &serde_json::Value,
+    ) -> Result<serde_json::Value, CallError> {
+        let info = &self.context().info;
+        if !info.panels.iter().any(|known| known == id) {
+            return Err(CallError::Refused(format!(
+                "The {} extension has no panel {id}.",
+                info.name
+            )));
+        }
+        let input = input.to_string();
+        if input.len() > 4 * 1024 * 1024 {
+            return Err(CallError::Refused(format!(
+                "The input of panel {id} exceeds 4 MB."
+            )));
+        }
+        let text = self
+            .call(Kind::Panel, |store, instance| {
+                instance.update_panel(store, id, &input)
+            })?
+            .map_err(CallError::Failed)?;
+        if text.len() > 1024 * 1024 {
+            return Err(CallError::Unusable(format!(
+                "Panel {id} returned more than 1 MB."
+            )));
+        }
+        serde_json::from_str(&text).map_err(|error| {
+            CallError::Unusable(format!("Panel {id} returned invalid JSON: {error}"))
+        })
     }
 
     pub(crate) fn draw(&mut self, view: &str, file: ViewFile) -> Result<Picture, CallError> {

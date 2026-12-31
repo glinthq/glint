@@ -141,6 +141,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("contributes.configuration", "0.10.0"),
     // Code for API 0.2.
     ("contributes.views", "0.12.0"),
+    ("contributes.panels", "0.12.0"),
 ];
 
 /// Ids whose settings keys and commands would stand among Glint's own
@@ -736,7 +737,9 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
     let mut component = None;
     if let Some(code) = &manifest.code {
         if NAMESPACES.contains(&manifest.id.as_str())
-            && !(manifest.commands.is_empty() && manifest.configuration.is_empty())
+            && !(manifest.commands.is_empty()
+                && manifest.panels.is_empty()
+                && manifest.configuration.is_empty())
         {
             problems.push(format!(
                 "the id \"{}\" would put its commands and settings among Glint's own",
@@ -753,7 +756,12 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
         };
         match built {
             Ok(bytes) => {
-                if let Err(error) = crate::glint::component::check(&bytes, &code.api) {
+                let checked = if manifest.panels.is_empty() {
+                    crate::glint::component::check(&bytes, &code.api)
+                } else {
+                    crate::glint::component::check_panels(&manifest.id, &bytes, &code.api, None)
+                };
+                if let Err(error) = checked {
                     problems.push(format!("its code: {error}"));
                 }
                 component = Some((code.wasm.as_str(), bytes));

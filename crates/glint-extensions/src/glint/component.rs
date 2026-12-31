@@ -75,6 +75,17 @@ pub fn check_and_keep(id: &str, wasm: &[u8], api: &str, compiled: PathBuf) -> Re
     Ok(())
 }
 
+/// Checks the additional WebAssembly export of a panel. The registry passes
+/// no cache. Installation can keep the checked code for the first update.
+pub fn check_panels(id: &str, wasm: &[u8], api: &str, cache: Option<PathBuf>) -> Result<(), Error> {
+    if let Some(path) = cache {
+        host(Some(path))?.check_and_keep_panels(id, wasm, api)?;
+    } else {
+        host(None)?.check_panels(wasm, api)?;
+    }
+    Ok(())
+}
+
 fn host(cache: Option<PathBuf>) -> Result<Host, HostError> {
     Host::with_options(
         Arc::new(Nobody),

@@ -20,6 +20,7 @@
 use glint_l10n::{Locale, tr};
 
 use super::download::System;
+use super::manifest::PanelAccess;
 use super::manifest::{
     DownloadSource, FormatterContribution, FormatterProgram, Hook, Host, Manifest, McpProgram,
     McpRun, Program, Project,
@@ -93,6 +94,10 @@ pub enum Said {
     MayRun(String),
     /// "May read the project's files": `permissions.files`.
     MayReadProject,
+    /// An extension supplies a native panel.
+    Panel(String),
+    /// Access granted to a panel, independently reviewed on updates.
+    PanelAccess(PanelAccess),
     /// "Shows .excalidraw files in a view of its own": a pattern of `contributes.views`.
     ShowsFiles(String),
 }
@@ -268,6 +273,26 @@ impl Sentence {
                 host = from.host(),
                 checksum = from.checksum()
             ),
+            Said::Panel(name) => tr!(locale, "Adds the {name} panel", name = name),
+            Said::PanelAccess(PanelAccess::Chats) => tr!(
+                locale,
+                "Reads live chat titles, questions and activity in trusted projects"
+            )
+            .to_string(),
+            Said::PanelAccess(PanelAccess::Tasks) => tr!(
+                locale,
+                "Reads tasks and pull request status in trusted projects"
+            )
+            .to_string(),
+            Said::PanelAccess(PanelAccess::Reply) => {
+                tr!(locale, "Lets you answer chat questions from the panel").to_string()
+            }
+            Said::PanelAccess(PanelAccess::Storage) => {
+                tr!(locale, "Keeps panel data on this device").to_string()
+            }
+            Said::PanelAccess(PanelAccess::Notifications) => {
+                tr!(locale, "Shows panel notifications").to_string()
+            }
             Said::RunsCode => tr!(locale, "Runs code in Glint's sandbox").to_string(),
             Said::MayRun(program) => tr!(locale, "May run {program}", program = program),
             Said::MayReadProject => tr!(locale, "May read the project's files").to_string(),
@@ -369,6 +394,26 @@ impl Sentence {
                 host = from.host(),
                 checksum = from.checksum()
             ),
+            Said::Panel(name) => tr!(locale, "Add the {name} panel", name = name),
+            Said::PanelAccess(PanelAccess::Chats) => tr!(
+                locale,
+                "Read live chat titles, questions and activity in trusted projects"
+            )
+            .to_string(),
+            Said::PanelAccess(PanelAccess::Tasks) => tr!(
+                locale,
+                "Read tasks and pull request status in trusted projects"
+            )
+            .to_string(),
+            Said::PanelAccess(PanelAccess::Reply) => {
+                tr!(locale, "Let you answer chat questions from the panel").to_string()
+            }
+            Said::PanelAccess(PanelAccess::Storage) => {
+                tr!(locale, "Keep panel data on this device").to_string()
+            }
+            Said::PanelAccess(PanelAccess::Notifications) => {
+                tr!(locale, "Show panel notifications").to_string()
+            }
             Said::RunsCode => tr!(locale, "Run code in Glint's sandbox").to_string(),
             Said::MayRun(program) => tr!(locale, "Run {program}", program = program),
             Said::MayReadProject => tr!(locale, "Read the project's files").to_string(),
@@ -768,6 +813,18 @@ pub fn sentences(
             out.push(Sentence {
                 identity: "may read the project".into(),
                 said: Said::MayReadProject,
+            });
+        }
+    }
+    for panel in &manifest.panels {
+        out.push(Sentence {
+            identity: format!("panel {}", panel.id),
+            said: Said::Panel(panel.title.clone()),
+        });
+        for &access in &panel.access {
+            out.push(Sentence {
+                identity: format!("panel {} {}", panel.id, access.name()),
+                said: Said::PanelAccess(access),
             });
         }
     }

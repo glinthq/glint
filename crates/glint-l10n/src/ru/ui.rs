@@ -1047,6 +1047,59 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Sign in to {name} once, and every agent uses it: Claude Code, Codex, Cursor and every profile.",
         "Войдите в {name} один раз, и им будут пользоваться все агенты: Claude Code, Codex, Cursor и каждый профиль.",
     ),
+    // Native extension panels.
+    ("", "Adds the {name} panel", "Добавляет панель «{name}»"),
+    ("", "Add the {name} panel", "добавить панель «{name}»"),
+    (
+        "",
+        "Reads live chat titles, questions and activity in trusted projects",
+        "Читает названия чатов, вопросы и состояние агентов в доверенных проектах",
+    ),
+    (
+        "",
+        "Read live chat titles, questions and activity in trusted projects",
+        "читать названия чатов, вопросы и состояние агентов в доверенных проектах",
+    ),
+    (
+        "",
+        "Reads tasks and pull request status in trusted projects",
+        "Читает задачи и состояние пул-реквестов в доверенных проектах",
+    ),
+    (
+        "",
+        "Read tasks and pull request status in trusted projects",
+        "читать задачи и состояние пул-реквестов в доверенных проектах",
+    ),
+    (
+        "",
+        "Lets you answer chat questions from the panel",
+        "Позволяет отвечать на вопросы чатов из панели",
+    ),
+    (
+        "",
+        "Let you answer chat questions from the panel",
+        "принимать ваши ответы на вопросы чатов из панели",
+    ),
+    (
+        "",
+        "Keeps panel data on this device",
+        "Сохраняет данные панели на этом устройстве",
+    ),
+    (
+        "",
+        "Keep panel data on this device",
+        "сохранять данные панели на этом устройстве",
+    ),
+    (
+        "",
+        "Shows panel notifications",
+        "Показывает уведомления панели",
+    ),
+    (
+        "",
+        "Show panel notifications",
+        "показывать уведомления панели",
+    ),
     // What an extension's code may do.
     (
         "",

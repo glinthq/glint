@@ -264,7 +264,7 @@ impl Host {
     /// caches nothing. [`LoadError::NeedsNewerGlint`] says "Needs a newer Glint".
     pub fn check(&self, wasm: &[u8], api: &str) -> Result<Api, LoadError> {
         let (component, api) = load::compile_checked(&self.inner.engine, wasm, api)?;
-        self.exports_all(&component, api)?;
+        self.exports_all(&component, api, false)?;
         Ok(api)
     }
 
@@ -272,16 +272,43 @@ impl Host {
     /// [`HostOptions::cache`], so its first call does not compile it again. Of a component it
     /// refuses nothing is kept.
     pub fn check_and_keep(&self, id: &str, wasm: &[u8], api: &str) -> Result<Api, LoadError> {
+        self.check_exports(id, wasm, api, false)
+    }
+
+    /// Like [`Host::check`], requiring the additional panel export.
+    pub fn check_panels(&self, wasm: &[u8], api: &str) -> Result<Api, LoadError> {
+        let (component, api) = load::compile_checked(&self.inner.engine, wasm, api)?;
+        self.exports_all(&component, api, true)?;
+        Ok(api)
+    }
+
+    /// Like [`Host::check_and_keep`], validating the extra export before caching.
+    pub fn check_and_keep_panels(
+        &self,
+        id: &str,
+        wasm: &[u8],
+        api: &str,
+    ) -> Result<Api, LoadError> {
+        self.check_exports(id, wasm, api, true)
+    }
+
+    fn check_exports(
+        &self,
+        id: &str,
+        wasm: &[u8],
+        api: &str,
+        panels: bool,
+    ) -> Result<Api, LoadError> {
         let inner = &self.inner;
         let cache = inner.cache.as_deref();
-        let accept = |component: &Component, api| self.exports_all(component, api);
+        let accept = |component: &Component, api| self.exports_all(component, api, panels);
         let (_, _, api) = load::load_bytes(&inner.engine, cache, id, wasm, api, accept)?;
         Ok(api)
     }
 
     /// Whether `component` has every function the world of `api` exports.
-    fn exports_all(&self, component: &Component, api: Api) -> Result<(), LoadError> {
-        InstancePre::new(&self.inner.linker, component, api)
+    fn exports_all(&self, component: &Component, api: Api, panels: bool) -> Result<(), LoadError> {
+        InstancePre::new(&self.inner.linker, component, api, panels)
             .map(|_| ())
             .map_err(|error| LoadError::Invalid {
                 message: error.to_string(),
@@ -373,6 +400,14 @@ impl Extension {
     pub fn draw(&self, view: &str, file: ViewFile) -> Reply<Picture> {
         let view = view.to_string();
         self.submit(move |runner| runner.draw(&view, file))
+    }
+
+    /// Runs the pure panel export with a host-provided snapshot. The caller
+    /// checks the granted data sources and validates the returned view.
+    pub fn update_panel(&self, id: &str, input: &serde_json::Value) -> Reply<serde_json::Value> {
+        let id = id.to_owned();
+        let input = input.clone();
+        self.submit(move |runner| runner.update_panel(&id, &input))
     }
 
     fn submit<T: Send + 'static>(

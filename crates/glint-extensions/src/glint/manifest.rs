@@ -21,7 +21,8 @@ use jsonc_parser::common::Range;
 use serde_json::Value;
 
 pub use code::{
-    Code, CommandContribution, CommandNames, ConfigurationKey, ViewContribution, name_fits,
+    Code, CommandContribution, CommandNames, ConfigurationKey, PanelAccess, PanelContribution,
+    ViewContribution, name_fits,
 };
 pub use glint_extension_host::{Hook, Permissions};
 
@@ -171,6 +172,8 @@ pub struct Manifest {
     pub commands: Vec<CommandContribution>,
     /// The files its code shows as pictures.
     pub views: Vec<ViewContribution>,
+    /// Native side panels this extension contributes.
+    pub panels: Vec<PanelContribution>,
     /// The settings keys its code reads.
     pub configuration: Vec<ConfigurationKey>,
 }
@@ -930,6 +933,7 @@ impl<'a> Reader<'a> {
             permissions,
             commands: Vec::new(),
             views: Vec::new(),
+            panels: Vec::new(),
             configuration: Vec::new(),
         };
         if let Some(prop) = fields.get("contributes") {
@@ -958,6 +962,7 @@ impl<'a> Reader<'a> {
                 "mcpServers",
                 "commands",
                 "views",
+                "panels",
                 "configuration",
             ],
         )?;
@@ -1085,6 +1090,36 @@ impl<'a> Reader<'a> {
                     );
                 }
                 manifest.views.push(view);
+            }
+        }
+        if let Some(prop) = fields.get("panels") {
+            self.needs_code(manifest.code.as_ref(), prop)?;
+            if manifest.code.as_ref().is_some_and(|c| {
+                glint_extension_host::Api::parse(&c.api) != Ok(glint_extension_host::Api::V0_2)
+            }) {
+                return Err(self.error(name_range(prop), "`panels` require extension API 0.2"));
+            }
+            let items = self.list(prop)?;
+            if !(1..=8).contains(&items.len()) {
+                return Err(self.error(
+                    range_of(&prop.value),
+                    "declare between one and eight panels",
+                ));
+            }
+            for item in items {
+                let panel = self.panel(item, &manifest.id)?;
+                if manifest
+                    .commands
+                    .iter()
+                    .any(|command| command.id == panel.id)
+                    || manifest.views.iter().any(|view| view.id == panel.id)
+                    || manifest.panels.iter().any(|known| known.id == panel.id)
+                {
+                    return Err(
+                        self.error(range_of(item), format!("`{}` is written twice", panel.id))
+                    );
+                }
+                manifest.panels.push(panel);
             }
         }
         if let Some(prop) = fields.get("configuration") {

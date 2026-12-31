@@ -27,6 +27,8 @@ pub struct ExtensionInfo {
     pub commands: Vec<String>,
     /// The ids of its views (`contributes.views`), each its id and a dot first.
     pub views: Vec<String>,
+    /// The declared panels. Only these ids may call the extra panel export.
+    pub panels: Vec<String>,
 }
 
 /// What an extension may do beyond running in the sandbox (`permissions`).
