@@ -77,6 +77,17 @@ pub fn publish_state(
     base: Option<&str>,
     since: &str,
 ) -> Result<Publish, GitError> {
+    publish_state_at(worktree, branch, "HEAD", base, since)
+}
+
+/// [`publish_state`] for a branch whose last commit is `tip`, checked out nowhere here.
+pub fn publish_state_at(
+    worktree: &Repository,
+    branch: &str,
+    tip: &str,
+    base: Option<&str>,
+    since: &str,
+) -> Result<Publish, GitError> {
     check_rev(branch)?;
     check_rev(since)?;
     let upstream = match base {
@@ -101,9 +112,9 @@ pub fn publish_state(
             .is_some_and(|name| check_rev(name).is_ok() && has_ref(worktree, &tracking(name)));
     let pushed = remote.is_some() && has_ref(worktree, &tracking(branch));
     let unpushed = if pushed {
-        commits_between(worktree, &tracking(branch), "HEAD")?
+        commits_between(worktree, &tracking(branch), tip)?
     } else {
-        commits_between(worktree, since, "HEAD")?
+        commits_between(worktree, since, tip)?
     };
     Ok(Publish {
         remote,
@@ -118,12 +129,18 @@ pub fn publish_state(
 /// The subjects of the commits from `since` to `HEAD`, oldest first: what a pull request's
 /// description starts from.
 pub fn subjects(repo: &Repository, since: &str) -> Result<Vec<String>, GitError> {
+    subjects_to(repo, since, "HEAD")
+}
+
+/// [`subjects`] up to the commit `tip`.
+pub fn subjects_to(repo: &Repository, since: &str, tip: &str) -> Result<Vec<String>, GitError> {
     check_rev(since)?;
+    check_rev(tip)?;
     let text = repo.run_text([
         "log",
         "--reverse",
         "--format=%s",
-        &format!("{since}..HEAD"),
+        &format!("{since}..{tip}"),
         "--",
     ])?;
     Ok(text

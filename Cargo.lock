@@ -3081,6 +3081,7 @@ dependencies = [
  "parking_lot",
  "proptest",
  "regex",
+ "thiserror 2.0.21",
  "trash",
 ]
 
