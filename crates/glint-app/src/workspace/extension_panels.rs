@@ -110,18 +110,22 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Workspace>) -> Subscri
 }
 
 impl Workspace {
+    /// The panel that a panel command from the palette is about.
+    pub(super) fn panel_in_front(&self, cx: &App) -> Option<Entity<PanelItem>> {
+        self.island_pane(self.last_island)
+            .and_then(|pane| {
+                let item = pane.read(cx).active_item()?;
+                item.to_any_entity().downcast::<PanelItem>().ok()
+            })
+            .filter(|tab| self.is_in_sight(tab.entity_id(), cx))
+    }
+
     pub(super) fn keep_panel_commands(
         &self,
         entries: &mut Vec<glint_pickers::popup::CommandEntry>,
         cx: &App,
     ) {
-        let focused = self
-            .island_pane(self.last_island)
-            .and_then(|pane| {
-                let item = pane.read(cx).active_item()?;
-                item.to_any_entity().downcast::<PanelItem>().ok()
-            })
-            .filter(|tab| self.is_in_sight(tab.entity_id(), cx));
+        let focused = self.panel_in_front(cx);
         entries.retain(|entry| {
             !matches!(
                 entry.id.as_ref(),

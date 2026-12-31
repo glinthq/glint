@@ -131,6 +131,14 @@ impl Form {
         self.target == id && self.question.same_request(question) && self.undo_ms == undo_ms
     }
 
+    /// Whether the person answers with the keyboard in this form now.
+    pub(super) fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.state
+            .read(cx)
+            .focus_handle()
+            .contains_focused(window, cx)
+    }
+
     pub(super) fn still_current(
         &self,
         targets: &std::collections::HashMap<String, super::Target>,

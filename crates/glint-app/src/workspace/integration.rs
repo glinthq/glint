@@ -2945,6 +2945,15 @@ impl Workspace {
                 self.focus_item(diff.entity_id(), window, cx);
                 return true;
             }
+            Some(glint_tabs::items::extension_panel::KEY_CONTEXT) => {
+                let Some(panel) = self.panel_in_front(cx) else {
+                    return false;
+                };
+                if !panel.read(cx).focus_handle(cx).contains_focused(window, cx) {
+                    self.focus_item(panel.entity_id(), window, cx);
+                }
+                return true;
+            }
             _ => None,
         };
         if let Some(tool) = tool {

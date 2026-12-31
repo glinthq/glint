@@ -170,7 +170,7 @@ impl PanelItem {
     pub fn new(
         descriptor: PanelContribution,
         content: Entity<Content>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         glint_ui::escape::register(cx.weak_entity(), window, cx, |this, window, cx| {
@@ -179,7 +179,11 @@ impl PanelItem {
             }
             this.collapse(window, cx)
         });
-        let watch = cx.observe(&content, |this, data, cx| {
+        let watch = cx.observe_in(&content, window, |this, data, window, cx| {
+            let answering = this
+                .form
+                .as_ref()
+                .is_some_and(|form| form.has_keyboard(window, cx));
             let shown = data.read(cx);
             if let Some(view) = &shown.view {
                 let has = |id: &str| {
@@ -214,6 +218,11 @@ impl PanelItem {
                 this.cursor = None;
             } else {
                 this.form = this.form.take().filter(|f| f.still_current(&shown.targets));
+            }
+            // A sent or withdrawn question takes its field off the screen. The panel gets the
+            // keyboard, or its keys and commands, Undo first of all, would reach nothing.
+            if answering && (this.form.is_none() || shown.undo.is_some()) {
+                window.focus(&this.focus, cx);
             }
             cx.notify();
         });

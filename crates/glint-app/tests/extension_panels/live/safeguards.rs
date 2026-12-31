@@ -243,11 +243,7 @@ fn the_native_panel_keeps_free_text_and_multiple_choices(cx: &mut TestAppContext
     app.click_drawn("panel-submit");
     app.cx.executor().advance_clock(Duration::from_secs(4));
     app.until("the full answer", |app| !app.waits(&chat));
-    let seen = glint_agent::fake::received(&app::agent(&project, "mixed"));
-    assert!(
-        seen.iter().any(|s| s.contains("Name, Age, Height")),
-        "{seen:?}"
-    );
+    receives(&mut app, "mixed", "Name, Age, Height");
 }
 
 #[gpui_kit::test]

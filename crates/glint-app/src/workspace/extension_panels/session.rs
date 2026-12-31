@@ -44,6 +44,16 @@ struct SendLater {
     _timer: Task<()>,
 }
 
+/// Why a reply or another gesture came to nothing. The person reads it until their next
+/// gesture: the extension's next view, milliseconds later, must not wipe it off.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// The request is answered, withdrawn or no longer this window's.
+    Gone,
+    /// The agent's input took no more. It lasts until a reply is written or Refresh.
+    NotWritten,
+}
+
 /// One controller for all the windows of this panel.
 pub(super) struct Session {
     extension: String,
@@ -67,7 +77,7 @@ pub(super) struct Session {
     send: Option<SendLater>,
     notified: Option<Instant>,
     announced_failure: bool,
-    send_failed: bool,
+    refusal: Option<Refusal>,
     _subscriptions: Vec<Subscription>,
     listening: HashMap<EntityId, Subscription>,
 }
@@ -112,7 +122,7 @@ impl Session {
             send: None,
             notified: None,
             announced_failure: false,
-            send_failed: false,
+            refusal: None,
             _subscriptions: subscriptions,
             listening: HashMap::new(),
         }
@@ -220,10 +230,12 @@ impl Session {
             return;
         }
         let sources = Sources::collect(&self.extension, &self.panel, cx);
-        if sources.loading {
+        if self.panel.access.contains(&PanelAccess::Tasks) {
             for (handle, ws) in windows::open_windows(cx) {
+                let work = &ws.read(cx).work;
                 if sources.windows.contains_key(&handle)
-                    && ws.read(cx).work.panel_snapshot().is_none()
+                    && (work.panel_snapshot_expired()
+                        || (sources.loading && work.panel_snapshot().is_none()))
                 {
                     ws.update(cx, |ws, cx| ws.read_panel_tasks(cx));
                 }
@@ -244,7 +256,8 @@ impl Session {
             }
             // A revision fences old controls, including a request replaced
             // by an identical one. Removing a source clears its visible data.
-            let removed = self.seen.as_ref().is_some_and(|old| {
+            let old = self.seen.as_ref();
+            let removed = old.is_some_and(|old| {
                 old.targets
                     .iter()
                     .any(|(k, v)| sources.targets.get(k).is_none_or(|t| !t.same(v)))
@@ -252,8 +265,8 @@ impl Session {
             self.display.update(cx, |display, cx| {
                 display.revision = display.revision.wrapping_add(1);
                 if removed || sources.windows.is_empty() {
-                    // Hide the old guest text immediately, but the tab can
-                    // keep a local draft for a different, unchanged ticket.
+                    // The tab can keep a local draft for a different,
+                    // unchanged ticket.
                     display.targets.retain(|id, old| {
                         sources.targets.get(id).is_some_and(|new| {
                             match (&old.question, &new.target.question) {
@@ -263,7 +276,15 @@ impl Session {
                             }
                         })
                     });
-                    display.view = None;
+                    // Without its folder's access the old guest text goes at
+                    // once. Otherwise only the rows of what is gone do: the
+                    // person may be typing in another one.
+                    match (&mut display.view, old) {
+                        (Some(view), Some(old)) if sources.keep_view_of(old) => {
+                            sources.take_out_gone(Arc::make_mut(view), old)
+                        }
+                        (view, _) => *view = None,
+                    }
                     cx.set_global(StatusChanged);
                     cx.notify();
                 }
@@ -278,6 +299,7 @@ impl Session {
             self.events = Mailbox::default();
             self.in_flight = None;
             self.memory = Value::Null;
+            self.refusal = None;
             return;
         }
         // Never present a project with a pending first read as an empty one.
@@ -412,11 +434,42 @@ impl Session {
         cx.set_global(StatusChanged);
     }
 
-    fn unavailable(&self, cx: &mut App) {
-        self.problem(
-            tr!(glint_ui::locale(cx), "This request is no longer available.").to_string(),
-            cx,
-        )
+    fn unavailable(&mut self, cx: &mut App) {
+        self.refuse(Refusal::Gone, cx)
+    }
+
+    fn refuse(&mut self, why: Refusal, cx: &mut App) {
+        self.refusal = Some(why);
+        self.show_standing(cx)
+    }
+
+    /// The person's next gesture: they have read why the last one came to nothing.
+    fn forget_refusal(&mut self, cx: &mut App) {
+        if self.refusal.take().is_some() {
+            self.show_standing(cx)
+        }
+    }
+
+    fn show_standing(&self, cx: &mut App) {
+        let standing = self.standing(cx);
+        self.display.update(cx, |display, cx| {
+            display.error = standing;
+            cx.notify()
+        });
+    }
+
+    /// What stands above the rows of a valid view.
+    fn standing(&self, cx: &App) -> Option<String> {
+        let locale = glint_ui::locale(cx);
+        let message = match self.refusal {
+            Some(Refusal::Gone) => tr!(locale, "This request is no longer available."),
+            Some(Refusal::NotWritten) => tr!(locale, "Could not write the reply to the agent."),
+            None if self.seen.as_ref().is_some_and(|sources| sources.partial) => {
+                tr!(locale, "Some sources are unavailable.")
+            }
+            None => return None,
+        };
+        Some(message.to_owned())
     }
 
     fn publish(&mut self, revision: u64, view: anyhow::Result<View>, cx: &mut Context<Self>) {
@@ -464,22 +517,11 @@ impl Session {
             .collect();
         let view = Arc::new(view);
         self.memory = view.memory.clone();
+        let standing = self.standing(cx);
         self.display.update(cx, |data, cx| {
             data.view = Some(view.clone());
             data.targets = targets;
-            data.error = if self.send_failed {
-                Some(
-                    tr!(
-                        glint_ui::locale(cx),
-                        "Could not write the reply to the agent."
-                    )
-                    .to_owned(),
-                )
-            } else {
-                sources
-                    .partial
-                    .then(|| tr!(glint_ui::locale(cx), "Some sources are unavailable.").to_owned())
-            };
+            data.error = standing;
             cx.notify()
         });
         cx.set_global(StatusChanged);
@@ -562,6 +604,9 @@ impl Session {
             self.clear_send(cx);
             return;
         }
+        if self.refusal == Some(Refusal::Gone) {
+            self.forget_refusal(cx);
+        }
         if self.display.read(cx).revision != gesture.revision {
             self.unavailable(cx);
             return;
@@ -570,11 +615,11 @@ impl Session {
             Interaction::Grant | Interaction::Undo => {}
             Interaction::Event(event) => {
                 if event["type"] == "refresh" {
-                    self.send_failed = false;
+                    self.forget_refusal(cx);
                     if self.panel.access.contains(&PanelAccess::Tasks) {
                         for (handle, ws) in windows::open_windows(cx) {
                             if fresh.windows.contains_key(&handle) {
-                                ws.update(cx, |ws, _| ws.work.clear_panel_snapshot());
+                                ws.update(cx, |ws, _| ws.work.expire_panel_snapshot());
                             }
                         }
                     }
@@ -725,16 +770,10 @@ impl Session {
                 if this.runtime_stopped(cx) {
                     return;
                 }
-                this.send_failed = !sent;
-                if !sent {
-                    this.problem(
-                        tr!(
-                            glint_ui::locale(cx),
-                            "Could not write the reply to the agent."
-                        )
-                        .to_owned(),
-                        cx,
-                    );
+                if sent {
+                    this.forget_refusal(cx);
+                } else {
+                    this.refuse(Refusal::NotWritten, cx);
                 }
                 this.enqueue(json!({"type":"reply","id":send.target,"sent":sent}), cx);
             })

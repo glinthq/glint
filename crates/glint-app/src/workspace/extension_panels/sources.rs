@@ -2,17 +2,17 @@
 //! on this side of the boundary. Display names never identify an action.
 
 use std::collections::{HashMap, HashSet};
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::{Workspace, windows};
 use glint_agent_ui::agent::{Activity, AgentView, chats_list, panel::Question};
 use glint_extensions::glint::manifest::{PanelAccess, PanelContribution};
+use glint_extensions::glint::panel::View;
 use glint_tabs::items::extension_panel::Target;
 use glint_work::host::work_asks::WorkTasks as _;
 use glint_work_ui::{Turn, TurnGroup, list::chats_of};
-use gpui_kit::{AnyWindowHandle, App, Entity, WeakEntity};
+use gpui_kit::{AnyWindowHandle, App, EntityId, WeakEntity};
 use serde_json::{Value, json};
 
 /// The chat list already tracks title, agent, family and activity. These
@@ -116,6 +116,8 @@ pub(super) struct Sources {
     // A window can change its folder while a question from the old one
     // remains open in a second window. A new Work host means a new folder.
     pub windows: HashMap<AnyWindowHandle, u64>,
+    /// The folders those windows show. Nothing of another folder may stay in a view.
+    projects: HashSet<PathBuf>,
     pub partial: bool,
     pub loading: bool,
     bytes: usize,
@@ -136,10 +138,13 @@ fn project_name(root: &Path) -> String {
 
 /// A non-authoritative key for preferences across launches. Delivery always
 /// uses the live entity and the host-issued request ticket, never this hash.
-fn key(value: impl Hash) -> String {
-    let mut hash = DefaultHasher::new();
-    value.hash(&mut hash);
-    format!("{:016x}", hash.finish())
+/// Extensions save it, so it must stay the same in every later Glint.
+fn key(parts: &[&str]) -> String {
+    glint_tasks::links::key(&parts.join("\0"))
+}
+
+fn project_key(root: &Path) -> String {
+    key(&[&root.to_string_lossy()])
 }
 
 pub(super) fn milliseconds(t: SystemTime) -> u64 {
@@ -147,13 +152,13 @@ pub(super) fn milliseconds(t: SystemTime) -> u64 {
 }
 
 fn task_id(root: &Path, folder: &Path, n: u32) -> String {
-    format!("task-{}-{n}", key((root, folder)))
+    let place = key(&[&root.to_string_lossy(), &folder.to_string_lossy()]);
+    format!("task-{place}-{n}")
 }
 
 impl Sources {
     pub fn collect(extension: &str, panel: &PanelContribution, cx: &App) -> Self {
         let mut out = Self::default();
-        let mut projects = HashSet::new();
         let mut links = HashMap::new();
         let read_tasks = panel.access.contains(&PanelAccess::Tasks);
         let read_chats = panel.access.contains(&PanelAccess::Chats);
@@ -175,7 +180,7 @@ impl Sources {
             let Some(root) = workspace.root(cx) else {
                 continue;
             };
-            if !projects.insert(root.clone()) || !read_tasks {
+            if !out.projects.insert(root.clone()) || !read_tasks {
                 continue;
             }
             if let Some(snapshot) = workspace
@@ -209,12 +214,12 @@ impl Sources {
                         .and_then(|review| review.pull_request.as_ref());
                     let check = task.branch.as_ref().and_then(|branch| branch.checks);
                     let source = json!({
-                        "id":id, "number":number, "project":project_name(&root), "projectId":key(&root),
+                        "id":id, "number":number, "project":project_name(&root), "projectId":project_key(&root),
                         "title":title,
                         "status":status,"stage":task.stage().as_str(),"ready":task.task.file.fields.ready,
                         "reviewed":task.task.file.fields.reviewed,"template":task.is_template(),
                         "created":task.task.file.fields.created.as_deref().map(label),"updatedAt":task.updated.map(milliseconds),
-                        "machine":task.machine().map(key),
+                        "machine":task.machine().map(|id| key(&[id])),
                         "pullRequest":pr.map(|pr|json!({"number":pr.number,"state":pr.state,"checks":check}))
                     });
                     if !out.room(&source) {
@@ -255,10 +260,10 @@ impl Sources {
             for chat in &live {
                 if let Some(snap) = registry.snapshot(chat)
                     && let Some(project) = &snap.project
-                    && projects.contains(project)
+                    && out.projects.contains(project)
                     && let Some(family) = &snap.family
                 {
-                    families.insert(family.clone(), chat_id(chat));
+                    families.insert(family.clone(), chat_id(chat.entity_id()));
                 }
             }
             for chat in live {
@@ -268,7 +273,7 @@ impl Sources {
                 let Some(root) = &snapshot.project else {
                     continue;
                 };
-                if snapshot.blank || !projects.contains(root) {
+                if snapshot.blank || !out.projects.contains(root) {
                     continue;
                 }
                 let parent = snapshot.child.as_ref().and_then(|(f, _)| families.get(f));
@@ -295,7 +300,7 @@ impl Sources {
                         question: None,
                     },
                 };
-                let id = chat_id(&chat);
+                let id = chat_id(chat.entity_id());
                 let thread = data.session().thread();
                 let forms = thread.pending_mcp_questions().len();
                 let requests = thread.pending_permissions();
@@ -312,19 +317,22 @@ impl Sources {
                     let offered = data.panel_questions();
                     out.partial |= offered.len() > 16;
                     for q in offered.into_iter().take(16) {
-                        let qid = format!("{}-{}", id, key(q.ticket()));
+                        let qid = format!("{id}-{}", key(&[&q.ticket().to_string()]));
                         questions
                             .push(json!({"id":qid,"items":q.items,"acceptsText":q.accepts_text}));
                         targets.push((qid, q));
                     }
                 }
-                let remote = data.remote().map(|r| key(&r.id));
+                let remote = data.remote().map(|r| key(&[&r.id]));
                 let pr = data.pull_request().map(
                     |p| json!({"number":p.number,"state":format!("{:?}",p.state).to_lowercase()}),
                 );
                 let source = json!({
-                    "id":id,"session":snapshot.session.as_ref().map(|s|key((root,agent.as_str(),s,&remote))),
-                    "project":project_name(root),"projectId":key(root),"agent":agent.as_str(),
+                    "id":id,"session":snapshot.session.as_ref().map(|session| {
+                        let machine = remote.as_deref().unwrap_or_default();
+                        key(&[&root.to_string_lossy(), agent.as_str(), session, machine])
+                    }),
+                    "project":project_name(root),"projectId":project_key(root),"agent":agent.as_str(),
                     "title":name,"status":state,"task":task.filter(|k|out.targets.contains_key(k)),
                     "parent":parent,"main":snapshot.main.is_some(),"terminal":snapshot.terminal.is_some(),
                     "machine":remote,"offline":data.lost_machine(),
@@ -387,6 +395,47 @@ impl Sources {
                 .all(|(key, t)| other.targets.get(key).is_some_and(|v| v.same(t)))
     }
 
+    /// Whether the view made for `old` can stay while the extension draws the next one.
+    /// Text about a folder that is closed or withdrew its access can be anywhere in the view.
+    /// Tasks that are still being read are not an empty list either.
+    pub fn keep_view_of(&self, old: &Self) -> bool {
+        let a_task_is_gone = old.targets.iter().any(|(id, was)| {
+            matches!(was.owner, Owner::Task { .. }) && !self.targets.contains_key(id)
+        });
+        !self.windows.is_empty()
+            && old.projects.is_subset(&self.projects)
+            && !(self.loading && a_task_is_gone)
+    }
+
+    /// Takes out of a view made for `old` the rows whose chat or task is gone. A question that
+    /// was answered leaves its row to the chat, so the list stays where it was.
+    pub fn take_out_gone(&self, view: &mut View, old: &Self) {
+        let now = |id: &str| -> Option<String> {
+            if self.targets.contains_key(id) {
+                return Some(id.to_owned());
+            }
+            let Owner::Chat(chat) = &old.targets.get(id)?.owner else {
+                return None;
+            };
+            Some(chat_id(chat.entity_id())).filter(|id| self.targets.contains_key(id))
+        };
+        for section in &mut view.sections {
+            section.rows.retain_mut(|row| {
+                let Some(was) = row.target.take() else {
+                    return true;
+                };
+                row.target = now(&was);
+                if row.target.as_ref() != Some(&was) {
+                    row.reply = None;
+                }
+                row.target.is_some()
+            });
+        }
+        for filter in &mut view.filters {
+            filter.target = filter.target.take().and_then(|id| now(&id));
+        }
+    }
+
     pub fn may_answer(&self, target: &str, question: &Question) -> bool {
         self.targets
             .get(target)
@@ -395,6 +444,24 @@ impl Sources {
     }
 }
 
-fn chat_id(chat: &Entity<AgentView>) -> String {
-    format!("chat-{}", chat.entity_id().as_u64())
+fn chat_id(chat: EntityId) -> String {
+    format!("chat-{}", chat.as_u64())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Extensions keep these keys in their own state: a value that changes with a later Glint
+    /// would take the person's preferences away.
+    #[test]
+    fn the_keys_an_extension_saves_never_change() {
+        let root = Path::new("/projects/example");
+        assert_eq!(project_key(root), "5d101c0d86540685");
+        assert_eq!(
+            task_id(root, Path::new("tasks"), 7),
+            "task-3a6439c4bcb4963f-7"
+        );
+        assert_ne!(key(&["a", "bc"]), key(&["ab", "c"]));
+    }
 }

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 mod folders;
 mod safeguards;
+mod updates;
 
 fn question() -> Vec<Step> {
     let request = json!({"type":"control_request","request_id":"ask-list","request":{
@@ -20,6 +21,15 @@ fn question() -> Vec<Step> {
         Step::Say(request.to_string()),
         Step::ReadFor("ask-list".into()),
     ]
+}
+
+/// Waits until the stand-in agent `name` has read a line with `text`, and gives all it read.
+/// Glint knows when a line is in the agent's input. The agent reads and records it after that.
+fn receives(app: &mut App, name: &str, text: &str) -> Vec<String> {
+    let dir = app::agent(app.project, name);
+    let read = || glint_agent::fake::received(&dir);
+    app.until(text, |_| read().iter().any(|line| line.contains(text)));
+    read()
 }
 
 #[gpui_kit::test]
@@ -229,7 +239,7 @@ fn a_chat_is_shared_and_an_undone_answer_never_reaches_it(cx: &mut TestAppContex
     app.click_drawn("panel-submit");
     app.cx.executor().advance_clock(Duration::from_secs(3));
     app.until("the agent receives the answer", |app| !app.waits(&chat));
-    let lines = glint_agent::fake::received(&app::agent(&project, "sample"));
+    let lines = receives(&mut app, "sample", "ask-list");
     let sent: Vec<_> = lines
         .iter()
         .filter(|line| line.contains("ask-list"))

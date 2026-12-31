@@ -590,6 +590,8 @@ is limited to 4 MiB.
   `choices`, parallel `descriptions`, `multiple` and the optional zero-based
   `recommended` index. Use a group's id as a row target for a reply. The guest gets
   no protocol request ids, tool arguments, form contents or submitted answers.
+- `projectId`, `session` and a task's `id` stay the same after a restart and in later
+  versions of Glint, so saved preferences can refer to them.
 - A task also has `number`, `stage`, `ready`, `reviewed`, `template` and `created`
   (the date as written). Its status is `waiting`, `working`, `queued`, `idle` or
   `done`. Its pull request can include `checks`. Use the task id across folders.
@@ -597,6 +599,8 @@ is limited to 4 MiB.
   `glint.work.folder` can give a new task the same number and a different id.
 
 Glint calls the panel when its sources change. Repeated source updates coalesce.
+Until the next view is in, the last one stays, without the rows of chats and tasks that
+are gone. It goes at once when a folder closes or no longer allows the extension.
 Each gesture arrives with the latest snapshot. Read `event.type` to tell them apart.
 
 | Type | Other fields |
