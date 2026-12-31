@@ -11,8 +11,9 @@ use glint_git_ui::diff::findings::{Findings, State, fix_all_message};
 /// Gives `store`'s comments to `chat` as one message (see [`ReviewComments::message`]),
 /// paths written from the chat's folder, files in `order`: sent as if the person typed it,
 /// or put after the field's text when `into_field` (`glint.review.send` = `"field"`). Then
-/// the comments are cleared. A chat that takes no messages (its worktree is gone) gets
-/// nothing, the comments stay, and the answer is `false`.
+/// the comments are cleared. A blank chat that was to go to another machine starts here for them.
+/// A chat that takes no messages (its worktree is gone) gets nothing, the comments stay, and the
+/// answer is `false`.
 pub fn comments(
     store: &Entity<ReviewComments>,
     chat: &Entity<AgentView>,
@@ -37,6 +38,8 @@ pub fn comments(
     }
     let message = store.read(cx).message(&folder, order);
     chat.update(cx, |chat, cx| {
+        // The lines are here, and another machine does not have them.
+        chat.use_this_computer(cx);
         if into_field {
             chat.append_to_prompt(&message, window, cx);
         } else {

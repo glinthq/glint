@@ -302,6 +302,8 @@ gpui_kit::actions!(
         Dictate,
         /// A new chat with Worktree picked (`glint.agent.newWorktreeChat`).
         NewWorktreeChat,
+        /// A new chat with a machine picked (`glint.agent.newMachineChat`).
+        NewMachineChat,
         /// A new chat with Several Agents picked (`glint.agent.newRuns`).
         NewRuns,
         /// Review the chat's worktree in a Changes tab (`glint.agent.reviewWorktree`).
@@ -401,6 +403,7 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn Action>)> {
         ("glint.agent.attachFolder", Box::new(AttachFolder)),
         ("glint.agent.dictate", Box::new(Dictate)),
         ("glint.agent.newWorktreeChat", Box::new(NewWorktreeChat)),
+        ("glint.agent.newMachineChat", Box::new(NewMachineChat)),
         ("glint.agent.newRuns", Box::new(NewRuns)),
         ("glint.agent.reviewWorktree", Box::new(ReviewWorktree)),
         ("glint.agent.runWorktreeSetup", Box::new(RunWorktreeSetup)),
@@ -3297,7 +3300,7 @@ impl AgentView {
     /// The folder the trace's paths are named against: the chat's worktree, or the project ("Edited
     /// lib.rs" is the worktree's lib.rs). On another machine that is its folder there.
     fn trace_root(&self) -> Option<&Path> {
-        let there = self.session.there().map(|there| &there.worktree);
+        let there = self.session.there().map(|there| &there.cwd);
         let there = there.or_else(|| self.session.remote().map(|remote| &remote.cwd));
         if let Some(folder) = there {
             return Some(Path::new(folder));
@@ -3443,13 +3446,15 @@ impl AgentView {
     /// its worktree, which goes with it, is being merged, pushed or removed.
     pub fn trash_blocked(&self) -> Option<String> {
         // Words the Agents window draws in the interface's language: fixed ones.
-        if self.is_working() || self.messages_wait() {
+        // One whose machine does not answer goes from here all the same, and leaves its folder there.
+        let works = self.is_working() || self.messages_wait();
+        if works && self.machine_silent().is_none() {
             return Some(glint_l10n::en!("The agent is working in this chat.").to_owned());
         }
         if self.worktree.ended.is_some() {
             return None;
         }
-        self.worktree_busy().or_else(|| {
+        self.worktree_in_use().or_else(|| {
             self.worktree
                 .pull
                 .running()
@@ -4252,6 +4257,20 @@ impl AgentView {
         });
     }
 
+    /// "Agent: New Chat on Another Machine": a blank chat that goes to a machine, beside this one.
+    /// Without a machine the page they are added on opens.
+    pub fn new_machine_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.used_in(window);
+        cx.emit(match self.worktree.options.machines.is_empty() {
+            true => AgentEvent::ShowMachines,
+            false => AgentEvent::OpenChat {
+                agent: None,
+                profile: None,
+                place: Some(Place::Machine),
+            },
+        });
+    }
+
     /// "Agent: New Chat with Several Agents": a blank chat with Several Agents picked, beside this
     /// one.
     pub fn new_runs_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -4265,7 +4284,13 @@ impl AgentView {
 
     /// A fresh chat in place of this one, with the same agent, mode, model
     /// and effort.
+    ///
+    /// Nothing offers it in a chat on another machine, and there it does nothing: the worktree
+    /// there is that chat's own, and goes with it.
     pub fn start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.works_there() {
+            return;
+        }
         let cwd = self.session.cwd().to_path_buf();
         let agent = self.session.agent();
         let mut session = Session::with_agent(agent, &cwd, self.program_for(agent));
@@ -4276,20 +4301,6 @@ impl AgentView {
         session.set_effort(self.session.effort());
         session.set_fast_choice(self.session.fast_choice());
         session.set_ultracode_choice(self.session.ultracode_choice());
-        // One on another machine goes on in its worktree there, with a record of its own.
-        if let (Some(there), Some(record), Some(remote)) = (
-            self.session.there().cloned(),
-            self.session.record(),
-            self.session.remote().cloned(),
-        ) && let Some(records) = record.file().parent()
-        {
-            session.work_there(
-                remote,
-                there,
-                glint_agent::remote_chat::Record::new(records),
-            );
-            self.close_there(cx);
-        }
         self.replace_session(session, cx);
         self.focus_prompt(window, cx);
     }
@@ -8633,6 +8644,11 @@ impl Render for AgentView {
             .on_action(cx.listener(|this, _: &NewWorktreeChat, window, cx| {
                 this.new_worktree_chat(window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &NewMachineChat, window, cx| {
+                    this.new_machine_chat(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ReviewWorktree, _, cx| this.review_worktree(cx)))
             // Going back in the chat, and forking it.
             .on_action(
@@ -8663,7 +8679,12 @@ impl Render for AgentView {
             .on_action(cx.listener(|this, _: &ViewPullRequest, _, cx| this.view_pull_request(cx)))
             .on_action(cx.listener(|this, _: &FixChecks, _, cx| this.fix_checks(cx)))
             .on_action(cx.listener(|this, _: &FindIssues, _, cx| {
-                this.find_issues(cx);
+                if !this.find_issues(cx) && this.runs_elsewhere() {
+                    let why = "This chat works on another machine and cannot find issues here.";
+                    this.session.note_error(why);
+                    this.sync(cx);
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &FixAllFindings, _, cx| {
                 this.fix_all_findings(cx);

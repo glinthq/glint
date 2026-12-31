@@ -106,6 +106,13 @@ fn push(repo: &Repository, remote: &str, branch: &str) -> anyhow::Result<()> {
         .map_err(in_git_words)
 }
 
+/// What the remote has, when git can say it.
+fn known(publish: Result<Publish, glint_project::git::GitError>) -> Option<Publish> {
+    publish
+        .map_err(|error| log::debug!("worktree: the remote: {}", error.words()))
+        .ok()
+}
+
 impl Far {
     fn git(&self) -> Git {
         Git::new(self.machine.clone())
@@ -176,7 +183,7 @@ impl ChatBranch {
         let project = self
             .project(git)
             .map_err(|error| Unread::Refused(error.to_string()))?;
-        let (preview, publish, work) = match &self.at {
+        match &self.at {
             At::Here(path) => {
                 let repo = Repository::discover_with(path, git.clone())
                     .ok()
@@ -189,7 +196,11 @@ impl ChatBranch {
                     self.base.branch.as_deref(),
                     &self.base.commit,
                 );
-                (preview, publish, None)
+                Ok(BranchState {
+                    preview,
+                    publish: known(publish),
+                    work: None,
+                })
             }
             At::There(far) => {
                 let work = far
@@ -199,26 +210,34 @@ impl ChatBranch {
                         WorkError::There(Error::Unreachable(_)) => Unread::Away,
                         error => Unread::Refused(far.said(error).to_string()),
                     })?;
-                let branch = work.branch.as_deref().unwrap_or(&self.name);
-                let preview =
-                    merge::preview_work(&project, &work, &self.base, branch).map_err(in_words)?;
-                let publish = publish::publish_state_at(
-                    &project,
-                    branch,
-                    &work.head,
-                    self.base.branch.as_deref(),
-                    &self.base.commit,
-                );
-                (preview, publish, Some(work))
+                self.read_in(&project, work)
             }
-        };
-        let publish = publish
-            .map_err(|error| log::debug!("worktree: the remote: {}", error.words()))
-            .ok();
+        }
+    }
+
+    /// The same of `work`, which was brought from the other machine before.
+    pub(super) fn read_work(&self, git: &GitOptions, work: Work) -> Result<BranchState, Unread> {
+        let project = self
+            .project(git)
+            .map_err(|error| Unread::Refused(error.to_string()))?;
+        self.read_in(&project, work)
+    }
+
+    fn read_in(&self, project: &Repository, work: Work) -> Result<BranchState, Unread> {
+        let branch = work.branch.as_deref().unwrap_or(&self.name);
+        let preview = merge::preview_work(project, &work, &self.base, branch)
+            .map_err(|error| Unread::Refused(error.words()))?;
+        let publish = publish::publish_state_at(
+            project,
+            branch,
+            &work.head,
+            self.base.branch.as_deref(),
+            &self.base.commit,
+        );
         Ok(BranchState {
             preview,
-            publish,
-            work,
+            publish: known(publish),
+            work: Some(work),
         })
     }
 

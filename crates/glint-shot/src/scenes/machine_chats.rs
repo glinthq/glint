@@ -31,6 +31,8 @@ const MESSAGE: &str = "Fix the caret blink while typing";
 const NAME: &str = "fix-the-caret-blink";
 /// Where the button that says where the chat works is drawn over a line of two rows.
 const WHERE: (f32, f32) = (1335., 796.);
+/// The same over three rows: in Russian, with the dock 320 px wide.
+const WHERE_HIGHER: (f32, f32) = (1335., 778.);
 const CARET: &str = "crates/glint-editor/src/caret.rs";
 
 /// What the agent makes of the caret.
@@ -70,7 +72,11 @@ enum Turn {
 /// The scenes of this file.
 pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
     let mut scenes = vec![
-        fresh("chat-where-pc", where_pc(true)),
+        fresh("chat-where-pc", {
+            let mut steps = where_pc(true);
+            steps.extend(opens_menu(WHERE));
+            steps
+        }),
         fresh("chat-where-pc-away", where_pc(false)),
         fresh("chat-on-pc", on_pc(Turn::Running)),
         fresh("chat-on-pc-done", on_pc(Turn::Done)),
@@ -102,16 +108,21 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
         narrow.name = named("fit-320");
         let mut both = russian.clone();
         both.name = named("fit-320-ru");
-        // A menu is opened where its button is drawn at the full width.
         let menu = base.name == "chat-where-pc";
         copies.push(russian);
-        if !menu {
-            for mut copy in [narrow, both] {
+        for (mut copy, button) in [(narrow, WHERE), (both, WHERE_HIGHER)] {
+            if menu {
+                // It is opened where its button is once the dock is narrow.
                 copy.steps
-                    .push(step(|ws, _, cx| ws.set_dock_size(Dock::Right, 320., cx)));
-                copy.steps.push(pump());
-                copies.push(copy);
+                    .truncate(copy.steps.len() - opens_menu(WHERE).len());
             }
+            copy.steps
+                .push(step(|ws, _, cx| ws.set_dock_size(Dock::Right, 320., cx)));
+            copy.steps.push(pump());
+            if menu {
+                copy.steps.extend(opens_menu(button));
+            }
+            copies.push(copy);
         }
     }
     scenes.extend(copies);
@@ -144,8 +155,13 @@ fn with_chat(act: fn(&mut AgentView, &mut Window, &mut Context<AgentView>)) -> S
     })
 }
 
-/// A blank chat that goes to the PC. `answers`: the menu that says where is open, with a laptop in
-/// it that is off; otherwise the PC itself is off.
+/// Opens the menu that says where the chat works, whose button is at `button`.
+fn opens_menu(button: (f32, f32)) -> [Step; 2] {
+    [click_at(button.0, button.1), pump()]
+}
+
+/// A blank chat that goes to the PC, beside which there is a laptop that is off. Without `answers`
+/// the PC itself is off.
 fn where_pc(answers: bool) -> Vec<Step> {
     let mut steps = vec![
         paired_pc(Turn::Done),
@@ -164,10 +180,6 @@ fn where_pc(answers: bool) -> Vec<Step> {
         chat.insert_into_prompt(MESSAGE, window, cx);
     }));
     steps.extend((0..6).map(|_| pump()));
-    if answers {
-        steps.push(click_at(WHERE.0, WHERE.1));
-        steps.push(pump());
-    }
     steps
 }
 

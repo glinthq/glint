@@ -66,6 +66,7 @@ fn there() -> There {
         branch: "glint/fix".into(),
         base: "main".into(),
         start: "4496b66".into(),
+        over: None,
     }
 }
 
@@ -336,6 +337,34 @@ fn a_turn_is_taken_up_where_the_chat_was() {
     assert_eq!(chat.session_id(), Some("s-1"));
 }
 
+/// The machine refused to take the chat up, and the next message starts the agent anew: nothing
+/// went on there without Glint, and the chat does not say so.
+#[test]
+fn a_new_start_is_not_taken_up() {
+    let mut steps = starts();
+    steps.extend([
+        hears("hi"),
+        fake::session_started("s-1"),
+        note(LinkNote::Took(1_000_000)),
+        says("one"),
+        note(LinkNote::At(100)),
+        wait("never"),
+    ]);
+    let mut first = chat(Agent::Claude, "link-anew", &steps);
+    first.say("hi");
+    first.until("the reply", |chat| chat.told().len() == 2);
+    let mut chat = reopened(first, &[Step::Warn("No.".into()), Step::Fail(255)]);
+    chat.until("the refusal", |chat| !chat.thread().is_running());
+    let mut steps = starts();
+    steps.extend([hears("more"), says("again"), result()]);
+    fake::write(&chat.dir, &steps).expect("the script");
+    chat.turn("more");
+    let told = chat.told();
+    assert!(told.contains(&"· again".to_owned()), "{told:?}");
+    let note = "! Taken up on Home PC.".to_owned();
+    assert!(!told.contains(&note), "{told:?}");
+}
+
 /// Glint closed before the machine had the message: it goes from where the machine stopped.
 #[test]
 fn what_the_machine_missed_goes_when_it_is_taken_up() {
@@ -416,6 +445,21 @@ fn an_idle_chat_gives_its_place_back() {
     let mut steps = starts();
     steps.extend([hears("more"), says("again"), result()]);
     fake::write(&chat.dir, &steps).expect("the script");
+    eprintln!(
+        "DBG {:?} {:?} {:?}",
+        chat.told(),
+        chat.queued(),
+        sessions(&chat, "begun")
+    );
+    chat.say("more");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    chat.pump(Instant::now());
+    eprintln!(
+        "DBG {:?} {:?} {:?}",
+        chat.told(),
+        sessions(&chat, "begun"),
+        fake::received(&chat.dir)
+    );
     chat.turn("more");
     assert_eq!(
         chat.told(),

@@ -24,7 +24,10 @@ use glint_platform::timing::HANG_GUARD;
 use glint_settings::settings::{MachineKind, MachineSettings};
 use glint_tools::test_support::{TempDir, git, git_options, init_repo, write};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, App, AppContext as _, ElementId, Entity, TestAppContext, Window};
+use gpui_kit::{
+    AnyWindowHandle, App, AppContext as _, ElementId, Entity, Modifiers, TestAppContext,
+    VisualTestContext, Window,
+};
 
 /// The other machine, as the app's way to it would tell.
 struct Pc {
@@ -74,6 +77,7 @@ impl Machines for Pc {
                 branch: "glint/fix-the-caret".into(),
                 base: take.from.clone(),
                 start: "4496b66c1d2e".into(),
+                over: None,
             },
             remote: self.remote_there(),
             setup_left_out: false,
@@ -248,6 +252,14 @@ impl Chat {
         self.act(cx, |window, cx| window.click(id, cx));
     }
 
+    /// Clicks what is drawn as `selector`: a link has no id a test can ask for.
+    fn press(&self, cx: &mut TestAppContext, selector: &'static str) {
+        let mut window = VisualTestContext::from_window(self.window, cx);
+        let bounds = window.debug_bounds(selector).expect(selector);
+        window.simulate_click(bounds.center(), Modifiers::none());
+        self.settle(cx);
+    }
+
     /// Picks the row `at` of the open menu, counted with its headings and lines.
     fn pick(&self, cx: &mut TestAppContext, at: usize) {
         self.click(cx, "agent-where");
@@ -328,15 +340,6 @@ fn refuses(text: &str) -> Option<WhereLine> {
     })
 }
 
-/// `mac` as this computer's own words have it.
-fn here(mac: &str) -> String {
-    match Platform::native() {
-        Platform::Mac => mac.to_owned(),
-        Platform::Windows => mac.replace("Mac", "PC"),
-        Platform::Linux => mac.replace("Mac", "computer"),
-    }
-}
-
 /// With no machine the menu is as it was. With one, each reason a chat cannot go there stands in its
 /// row, which cannot be picked.
 #[gpui_kit::test]
@@ -355,8 +358,8 @@ fn the_menu_says_why_not(cx: &mut TestAppContext) {
     };
     let chat = Chat::open(cx, &project, &[home_pc(), over_ssh], "");
     let nas = "[Nas] No Glint there: connect it by code".to_owned();
-    let goes = here("Home PC On its own branch, there. Works while this Mac sleeps.");
-    assert_eq!(chat.rows(cx), [goes.clone(), nas.clone()]);
+    let goes = "Home PC On its own branch, there. Works while this Mac sleeps.";
+    assert_eq!(chat.rows(cx), [goes, nas.as_str()]);
     // Local, Worktree, Several Agents, the heading, then the machines.
     chat.pick(cx, 5);
     assert_eq!(chat.place(cx).0, Place::Local);
@@ -406,10 +409,7 @@ fn the_menu_says_why_not(cx: &mut TestAppContext) {
     with_window(cx, chat.window, &chat.view, |view, window, cx| {
         view.set_agent(Agent::Cursor, window, cx);
     });
-    assert_eq!(
-        chat.rows(cx)[0],
-        here("[Home PC] Cursor runs only on this Mac")
-    );
+    assert_eq!(chat.rows(cx)[0], "[Home PC] Cursor runs only on this Mac");
 }
 
 /// The machine picked in one chat is where the next one goes, until Local or Worktree is picked.
@@ -426,9 +426,7 @@ fn the_pick_is_kept(cx: &mut TestAppContext) {
     assert_eq!(chat.place(cx), (Place::Machine, "Home PC".into()));
     assert_eq!(
         chat.rows(cx),
-        [here(
-            "✓ Home PC On its own branch, there. Works while this Mac sleeps."
-        )]
+        ["✓ Home PC On its own branch, there. Works while this Mac sleeps."]
     );
     let picked = AgentEvent::MachinePicked { id: "pc".into() };
     assert_eq!(chat.events(), [picked]);
@@ -441,6 +439,14 @@ fn the_pick_is_kept(cx: &mut TestAppContext) {
     next.pick(cx, 1);
     assert_eq!(next.place(cx), (Place::Worktree, "Worktree".into()));
     assert_eq!(next.events(), [AgentEvent::PlacePicked { worktree: true }]);
+
+    // The command names no machine: with none kept, the first that can take the chat.
+    let named = Chat::open(cx, &project, &machines, "");
+    named
+        .view
+        .update(cx, |chat, cx| chat.start_in(Place::Machine, cx));
+    assert_eq!(named.place(cx), (Place::Machine, "Home PC".into()));
+    assert!(named.events().is_empty());
 
     // A machine taken out of Glint is none to go to.
     let last = Chat::open(cx, &project, &[], "pc");
@@ -493,10 +499,11 @@ fn never_moves_by_itself(cx: &mut TestAppContext) {
     assert_eq!(chat.draft(cx), "Fix the caret");
     assert!(chat.read(cx, |view, _| view.is_blank()));
 
-    chat.click(cx, "agent-use-here");
+    chat.press(cx, "agent-use-here");
     assert_eq!(chat.place(cx), (Place::Local, "Local".into()));
     assert_eq!(chat.line(cx), None);
-    assert_eq!(chat.events(), [AgentEvent::PlacePicked { worktree: false }]);
+    // This chat only: the machine stays the one picked for the next.
+    assert!(chat.events().is_empty());
 }
 
 /// Under the field: the branch on GitHub the chat starts from, and what of this computer's does not
@@ -510,12 +517,12 @@ fn says_what_it_starts_from(cx: &mut TestAppContext) {
     assert_eq!(chat.line(cx), says("Starts from main on GitHub"));
     write(project.path(), "src/lib.rs", "pub fn b() {}\n").expect("a file");
     chat.look(cx);
-    let one = here("Starts from main on GitHub · 1 uncommitted change stays on this Mac");
-    assert_eq!(chat.line(cx), says(&one));
+    let one = "Starts from main on GitHub · 1 uncommitted change stays on this Mac";
+    assert_eq!(chat.line(cx), says(one));
     write(project.path(), "src/caret.rs", "// ahead\n").expect("a file");
     chat.look(cx);
-    let two = here("Starts from main on GitHub · 2 uncommitted changes stay on this Mac");
-    assert_eq!(chat.line(cx), says(&two));
+    let two = "Starts from main on GitHub · 2 uncommitted changes stay on this Mac";
+    assert_eq!(chat.line(cx), says(two));
     commit(&project);
     chat.look(cx);
     let one = "Starts from main on GitHub · 1 commit is not pushed";
@@ -544,8 +551,8 @@ fn a_file_that_is_not_there_does_not_go(cx: &mut TestAppContext) {
         chat.settle(cx);
     };
     attach(cx, &["src/lib.rs", "src", "shot.png"]);
-    let stay = here("Starts from main on GitHub · 2 uncommitted changes stay on this Mac");
-    assert_eq!(chat.line(cx), says(&stay));
+    let stay = "Starts from main on GitHub · 2 uncommitted changes stay on this Mac";
+    assert_eq!(chat.line(cx), says(stay));
 
     let lacks = |text: &str| {
         Some(WhereLine {
@@ -602,8 +609,7 @@ fn a_failed_start_loses_nothing(cx: &mut TestAppContext) {
         ("Fix the caret", "main")
     );
     assert_eq!(chat.place(cx), (Place::Machine, "Home PC".into()));
-    let there =
-        here("Works on glint/fix-the-caret in C:/work/caret/.glint/worktrees/fix-the-caret.");
+    let there = "Works on glint/fix-the-caret in C:/work/caret/.glint/worktrees/fix-the-caret.";
     assert_eq!(chat.rows(cx), [format!("✓ Home PC {there}")]);
     assert!(held(&pc.dropped).is_empty());
 }

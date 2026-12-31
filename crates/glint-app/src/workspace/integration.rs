@@ -241,6 +241,20 @@ impl Workspace {
         agent
     }
 
+    /// The chat for what is about the project's folder here: the one Add to Chat picks, else, when
+    /// that one is at work on another machine, a new one beside it.
+    pub(super) fn chat_for_this_folder(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<glint_tabs::items::tools::AgentItem>> {
+        let chat = self.chat_for_reference(false, window, cx)?;
+        match chat.read(cx).tool().read(cx).has_begun_elsewhere() {
+            true => self.chat_for_reference(true, window, cx),
+            false => Some(chat),
+        }
+    }
+
     /// A chat needs more room than an outline: widens a side panel that shows one and still has
     /// the narrow default.
     pub(super) fn make_room_for_a_chat(&mut self, cx: &mut Context<Self>) {
@@ -263,8 +277,9 @@ impl Workspace {
 
     /// Gives `folder`'s comments on changed lines to a chat: the chat of the worktree a Review tab
     /// is bound to (`worktree`), else a chat working in the worktree at `folder`, else the chat Add
-    /// to Chat picks (in sight, the first, a new one). The chat comes to the front. When no chat
-    /// can take them, a toast says so and they stay.
+    /// to Chat picks (in sight, the first, a new one), and never one at work on another machine,
+    /// which does not have these lines. The chat comes to the front. When no chat can take them, a
+    /// toast says so and they stay.
     pub(crate) fn send_review_comments(
         &mut self,
         folder: &Path,
@@ -290,7 +305,7 @@ impl Workspace {
             }
             // A Review tab's chat is that worktree's only.
             None if worktree.is_some() => None,
-            None => self.chat_for_reference(false, window, cx),
+            None => self.chat_for_this_folder(window, cx),
         };
         let into_field =
             config::settings(cx).glint.review_send == glint_settings::settings::ReviewSend::Field;
@@ -434,11 +449,15 @@ impl Workspace {
         if !done {
             let locale = glint_ui::locale(cx);
             let notification = if id == FIND {
-                Notification::warning(glint_l10n::tr!(locale, "This chat cannot find issues"))
-                    .message(glint_l10n::tr!(
+                let why = match view.read(cx).runs_elsewhere() {
+                    true => glint_l10n::tr!(locale, "It works on another machine."),
+                    false => glint_l10n::tr!(
                         locale,
                         "Its folder is not in a Git repository, or its worktree is gone."
-                    ))
+                    ),
+                };
+                Notification::warning(glint_l10n::tr!(locale, "This chat cannot find issues"))
+                    .message(why)
             } else {
                 Notification::info(glint_l10n::tr!(locale, "No issues to fix"))
             };
@@ -636,6 +655,8 @@ impl Workspace {
                     .iter()
                     .find(|agent| self.is_shown(agent.entity_id(), cx))
                     .or_else(|| agents.first())
+                    // A new chat gets them, then.
+                    .filter(|agent| !agent.read(cx).tool().read(cx).has_begun_elsewhere())
                     .cloned()?
             }
         };

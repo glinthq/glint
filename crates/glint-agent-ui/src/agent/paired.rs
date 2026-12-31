@@ -357,7 +357,7 @@ impl Origin {
     }
 
     /// Where a chat starts and what stays here, for the line under its field.
-    pub(super) fn text(&self, locale: Locale) -> Option<String> {
+    pub(super) fn text(&self, locale: Locale, platform: Platform) -> Option<String> {
         let Origin::Ready {
             branch,
             host,
@@ -378,7 +378,7 @@ impl Origin {
             text.push_str(&more);
         };
         if *uncommitted > 0 {
-            add(match Platform::native() {
+            add(match platform {
                 Platform::Mac => trn!(
                     locale,
                     *uncommitted,
@@ -412,8 +412,8 @@ impl Origin {
 }
 
 /// What `program`, an agent or a terminal, is dimmed with when another machine is picked.
-pub(super) fn runs_only_here(program: &str, locale: Locale) -> String {
-    match Platform::native() {
+pub(super) fn runs_only_here(program: &str, locale: Locale, platform: Platform) -> String {
+    match platform {
         Platform::Mac => tr!(locale, "{agent} runs only on this Mac", agent = program),
         Platform::Windows => tr!(locale, "{agent} runs only on this PC", agent = program),
         Platform::Linux => tr!(
@@ -443,8 +443,8 @@ impl CannotGo {
     }
 
     /// The reason under the machine's own name, in its row.
-    pub(super) fn row(&self, name: &str, locale: Locale) -> String {
-        let text = self.text(name, locale);
+    pub(super) fn row(&self, name: &str, locale: Locale, platform: Platform) -> String {
+        let text = self.text(name, locale, platform);
         if self.names_it() {
             return text;
         }
@@ -456,18 +456,18 @@ impl CannotGo {
     }
 
     /// The reason by itself, where nothing else says which machine it is.
-    pub(super) fn line(&self, name: &str, locale: Locale) -> String {
-        let text = self.text(name, locale);
+    pub(super) fn line(&self, name: &str, locale: Locale, platform: Platform) -> String {
+        let text = self.text(name, locale, platform);
         match self.names_it() {
             true => text,
             false => format!("{name}: {text}"),
         }
     }
 
-    /// The reason, of the machine `name`.
-    pub fn text(&self, name: &str, locale: Locale) -> String {
+    /// The reason, of the machine `name`; `platform` is this computer's.
+    pub fn text(&self, name: &str, locale: Locale, platform: Platform) -> String {
         match self {
-            CannotGo::Agent(agent) => runs_only_here(agent, locale),
+            CannotGo::Agent(agent) => runs_only_here(agent, locale, platform),
             CannotGo::NoGlint => tr!(locale, "no Glint there: connect it by code").to_string(),
             CannotGo::NoAddress => {
                 tr!(locale, "this project has no address both machines reach").to_string()

@@ -1607,6 +1607,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Its folder is not in a Git repository, or its worktree is gone.",
         "Его папка не в Git-репозитории, или его рабочего дерева больше нет.",
     ),
+    (
+        "",
+        "It works on another machine.",
+        "Он работает на другой машине.",
+    ),
     ("", "No issues to fix", "Нечего исправлять"),
     // ----- The agent chat: going back to a message, and forking -----
     ("", "Copied", "Скопировано"),
@@ -1731,10 +1736,21 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "{agent} не умеет снова открывать чат, поэтому вернуться в нём нельзя",
     ),
     ("", "Not a message of yours", "Это не ваше сообщение"),
+    ("", "The machine does not answer.", "Машина не отвечает."),
+    (
+        "",
+        "The folder is on another machine.",
+        "Папка на другой машине.",
+    ),
+    (
+        "",
+        "Its machine is no longer among Glint's machines.",
+        "Его машины больше нет среди машин Glint.",
+    ),
     (
         "",
         "Not in a chat that works on another machine",
-        "Недоступно в чате, который работает на другом компьютере",
+        "Недоступно в чате, который работает на другой машине",
     ),
     (
         "",

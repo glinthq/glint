@@ -456,6 +456,8 @@ pub struct LocalTime {
     pub minute: u32,
     /// 0 for Monday … 6 for Sunday.
     pub weekday: u32,
+    /// Its date, counted in days: two times of one day have the same.
+    pub day: i32,
 }
 
 impl LocalTime {
@@ -467,7 +469,15 @@ impl LocalTime {
             hour: local.hour(),
             minute: local.minute(),
             weekday: local.weekday().num_days_from_monday(),
+            day: local.num_days_from_ce(),
         }
+    }
+
+    /// "2026-12-24".
+    pub fn date(&self) -> String {
+        chrono::NaiveDate::from_num_days_from_ce_opt(self.day)
+            .map(|date| date.to_string())
+            .unwrap_or_default()
     }
 
     /// "18:40".

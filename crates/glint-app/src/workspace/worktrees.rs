@@ -52,6 +52,7 @@ pub(super) fn needs_a_chat(id: &str, cx: &App) -> bool {
     let without = [
         "glint.agent.newChat",
         "glint.agent.newWorktreeChat",
+        "glint.agent.newMachineChat",
         "glint.agent.newRuns",
         "glint.agent.continueIn",
         "glint.agent.showUsage",
@@ -244,6 +245,17 @@ impl Workspace {
                 .chat_in_front(false, window, cx)
                 .map(|chat| chat.entity_id());
             self.open_agent_chat_beside(from, None, None, Some(Place::Worktree), window, cx);
+            return true;
+        }
+        if id == "glint.agent.newMachineChat" {
+            if glint_base::config::settings(cx).glint.machines.is_empty() {
+                self.run_command("glint.machines.show", window, cx);
+                return true;
+            }
+            let from = self
+                .chat_in_front(false, window, cx)
+                .map(|chat| chat.entity_id());
+            self.open_agent_chat_beside(from, None, None, Some(Place::Machine), window, cx);
             return true;
         }
         // Several agents.

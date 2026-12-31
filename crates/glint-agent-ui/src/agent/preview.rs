@@ -254,6 +254,8 @@ impl AgentView {
     /// for the project's dev server. In a blank chat it is the first message; while a turn
     /// runs it waits as a sent message does.
     pub fn set_up_preview(&mut self, cx: &mut Context<Self>) {
+        // The file is for this computer's project, and so is the dev server.
+        self.use_this_computer(cx);
         let text = setup_message(glint_ui::locale(cx));
         self.send_text(&text, cx);
     }

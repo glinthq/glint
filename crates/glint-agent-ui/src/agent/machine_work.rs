@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use glint_agent::history::SessionSummary;
-use glint_agent::remote_chat::{Record, There};
+use glint_agent::remote_chat::{Head, Over, Record, There};
 use glint_platform::remote::Machine;
 use glint_project::git::merge::MergeBase;
 use glint_project::git::worktree::Loss;
@@ -69,23 +69,66 @@ fn branch_there(
     }
 }
 
-/// The question before a worktree on another machine goes. No `loss`: the machine does not answer,
-/// so nothing can be removed there.
-pub(super) fn removal_card(branch: &ChatBranch, loss: Option<&Loss>) -> WorktreeCardText {
-    let text = match (loss, branch.far()) {
-        (Some(loss), _) => removal_words(&branch.name, loss, ""),
-        (None, Some(far)) => format!(
-            "Remove the worktree {}? {} does not answer: the folder {} stays there.",
-            branch.name, far.name, far.worktree
-        ),
-        (None, None) => format!("Remove the worktree {}?", branch.name),
-    };
-    let (title, rest) = text.split_once('?').unwrap_or((&text, ""));
-    WorktreeCardText {
-        title: format!("{title}?"),
-        lines: vec![rest.trim().to_owned()],
-        buttons: vec!["Remove".to_owned(), "Cancel".to_owned()],
+/// A worktree on another machine that is to go: this chat's, or a past chat's.
+#[derive(Clone)]
+pub(super) struct RemovalThere {
+    branch: ChatBranch,
+    /// What goes with it, as the person was told; `None`: the machine does not answer, so nothing
+    /// can be removed there.
+    loss: Option<Loss>,
+    /// The past chat that goes too.
+    trash: Option<SessionSummary>,
+    /// Its agent was at work when Glint saw it last.
+    at_work: bool,
+}
+
+impl RemovalThere {
+    /// The worktree of the open chat that works on `branch`.
+    pub(super) fn of(branch: ChatBranch) -> Self {
+        Self {
+            branch,
+            loss: None,
+            trash: None,
+            at_work: false,
+        }
     }
+
+    /// The question before it goes.
+    pub(super) fn card(&self) -> WorktreeCardText {
+        let name = &self.branch.name;
+        let text = match (&self.loss, self.branch.far()) {
+            (Some(loss), _) => removal_words(name, loss, ""),
+            (None, Some(far)) => format!(
+                "Remove the worktree {name}? {} does not answer: the folder {} stays there.",
+                far.name, far.worktree
+            ),
+            (None, None) => format!("Remove the worktree {name}?"),
+        };
+        let (title, rest) = text.split_once('?').unwrap_or((&text, ""));
+        let mut lines = vec![rest.trim().to_owned()];
+        if self.at_work {
+            lines.insert(0, "Its agent may still be working there.".to_owned());
+        }
+        lines.retain(|line| !line.is_empty());
+        WorktreeCardText {
+            title: format!("{title}?"),
+            lines,
+            buttons: vec!["Remove".to_owned(), "Cancel".to_owned()],
+        }
+    }
+}
+
+/// How the worktree of a chat on another machine ended; `None` while the chat works in it.
+pub(super) fn ended_there(there: &There) -> Option<Ended> {
+    let folder = there.worktree.clone();
+    Some(match there.over? {
+        Over::Removed => Ended::Removed,
+        Over::Gone => Ended::Gone(folder),
+        Over::Left => Ended::LeftThere {
+            machine: there.name.clone(),
+            folder,
+        },
+    })
 }
 
 impl AgentView {
@@ -115,8 +158,8 @@ impl AgentView {
     /// Why nothing can be done on the chat's machine now: it does not answer.
     pub(super) fn machine_silent(&self) -> Option<String> {
         self.session.machine_away()?;
-        let name = self.machine_name()?;
-        Some(format!("{name} does not answer"))
+        // Fixed words, as every reason in a menu: those are drawn in the interface's language.
+        Some(glint_l10n::en!("The machine does not answer.").to_owned())
     }
 
     // ----- the bar -----
@@ -148,6 +191,30 @@ impl AgentView {
         {
             self.read_worktree_state(cx);
         }
+    }
+
+    /// This computer's git changed: what the chat did there, as it was read last, beside the
+    /// branch it goes into as that is now. The machine is not asked.
+    pub(super) fn read_work_again(&mut self, cx: &mut Context<Self>) {
+        let (Some(branch), Some(work)) = (self.chat_branch(), self.machine.work.clone()) else {
+            return;
+        };
+        let git = self.worktree.options.git.clone();
+        let read = cx.background_spawn(async move { branch.read_work(&git, work) });
+        self.machine._read_here = Some(cx.spawn(async move |this, cx| {
+            let Ok(state) = read.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                // Newer work came from there meanwhile, with its own.
+                if state.work == this.machine.work {
+                    this.show_preview(state.preview);
+                    this.pull_publish_read(state.publish, cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
     }
 
     /// What the chat did on its machine, as it was read last; `None` until it was read.
@@ -210,47 +277,50 @@ impl AgentView {
 
     // ----- removing -----
 
-    /// Asks before removing the worktree on another machine (this chat's, or a past chat's); with
-    /// nothing to lose there it goes at once. `trash`: the past chat goes too.
-    pub(super) fn ask_remove_there(
-        &mut self,
-        branch: ChatBranch,
-        trash: Option<SessionSummary>,
-        cx: &mut Context<Self>,
-    ) {
-        let ours = self.is_our_branch(&branch);
-        if ours && self.remove_blocked().is_some() {
+    /// The chat's worktree on the other machine is over, now and when the chat is opened again.
+    pub(super) fn over_there(&mut self, over: Over) {
+        self.session.worktree_there_is(over);
+        self.worktree.ended = self.session.there().and_then(ended_there);
+        self.worktree.preview = None;
+        self.worktree.card = None;
+    }
+
+    /// Asks before removing a worktree on another machine; with nothing to lose there, and nobody
+    /// at work, it goes at once.
+    pub(super) fn ask_remove_there(&mut self, removal: RemovalThere, cx: &mut Context<Self>) {
+        if self.not_removed_now(&removal.branch, cx) {
             return;
         }
         let git = self.worktree.options.git.clone();
         let read = cx.background_spawn({
-            let branch = branch.clone();
+            let branch = removal.branch.clone();
             async move { branch.loss(&git) }
         });
         cx.spawn(async move |this, cx| {
             let loss = read.await;
             this.update(cx, |this, cx| {
+                // It answers again, and its agent is at work still; or this chat merges by now, and
+                // the question would take that card's place.
+                if this.not_removed_now(&removal.branch, cx) {
+                    return;
+                }
                 let loss = match loss {
-                    Ok(loss) if loss.is_nothing() => {
-                        return this.remove_there(branch, Some(loss), trash, cx);
-                    }
                     Ok(loss) => Some(loss),
                     Err(Unread::Away) => None,
                     // Somebody removed it there already.
-                    Err(Unread::Gone) => return this.removed_there(&branch, trash, cx),
+                    Err(Unread::Gone) => {
+                        return this.removed_there(&removal.branch, removal.trash, cx);
+                    }
                     Err(Unread::Refused(why)) => {
-                        this.session
-                            .note_error(format!("Could not remove the worktree: {why}"));
-                        this.sync(cx);
-                        cx.notify();
-                        return;
+                        return this.say(format!("Could not remove the worktree: {why}"), cx);
                     }
                 };
-                this.worktree.card = Some(Card::RemoveThere {
-                    branch: Box::new(branch),
-                    loss,
-                    trash: trash.map(Box::new),
-                });
+                let unasked = !removal.at_work && loss.as_ref().is_some_and(Loss::is_nothing);
+                let removal = RemovalThere { loss, ..removal };
+                if unasked {
+                    return this.remove_there(removal, cx);
+                }
+                this.worktree.card = Some(Card::RemoveThere(Box::new(removal)));
                 cx.notify();
             })
             .ok();
@@ -258,36 +328,75 @@ impl AgentView {
         .detach();
     }
 
+    /// Says `what` went wrong in the chat.
+    fn say(&mut self, what: String, cx: &mut Context<Self>) {
+        self.session.note_error(what);
+        self.sync(cx);
+        cx.notify();
+    }
+
+    /// Says why the worktree of `branch` cannot be removed now; `false`: it can.
+    fn not_removed_now(&mut self, branch: &ChatBranch, cx: &mut Context<Self>) -> bool {
+        let ours = self.is_our_branch(branch);
+        if ours && self.worktree.removing {
+            return true;
+        }
+        let why = if ours {
+            self.remove_blocked()
+        } else {
+            // A past chat's question would take the place of this one's merge card.
+            self.merging()
+                .then(|| format!("Remove {} when the merge is done.", branch.name))
+        };
+        let blocked = why.is_some();
+        if let Some(why) = why {
+            self.say(why, cx);
+        }
+        blocked
+    }
+
     /// A past chat on another machine to the Trash, with its worktree there. One whose machine is no
-    /// longer among Glint's goes alone.
+    /// longer among Glint's goes alone, as does one whose worktree is gone already.
     pub(super) fn trash_there(&mut self, summary: SessionSummary, cx: &mut Context<Self>) {
-        if self.is_our_record(&summary.id)
-            && let Some(branch) = self.chat_branch()
-        {
-            return self.ask_remove_there(branch, Some(summary), cx);
+        if self.is_our_record(&summary.id) {
+            if self.worktree.ended.is_some() {
+                return self.trash_conversation(summary, cx);
+            }
+            if let Some(branch) = self.chat_branch() {
+                let removal = RemovalThere {
+                    trash: Some(summary),
+                    ..RemovalThere::of(branch)
+                };
+                return self.ask_remove_there(removal, cx);
+            }
         }
         let app = machines_of(cx);
         let machines = self.worktree.options.machines.clone();
         let (file, folder) = (summary.path.clone(), summary.folder.clone());
         let read = cx.background_spawn(async move {
             let record = Record::of(&file)?;
-            let there = record.head().ok()?.there;
+            let Head { there, busy, .. } = record.head().ok()?;
+            if matches!(there.over, Some(Over::Removed | Over::Gone)) {
+                return None;
+            }
             let machine = machines
                 .iter()
                 .find(|machine| machine.id == there.machine)?;
             let remote = app?.remote(machine).ok()?;
-            Some(branch_there(
-                folder,
-                &there,
-                &record,
-                remote.machine,
-                Arc::default(),
-            ))
+            let one_at_a_time = Arc::default();
+            let branch = branch_there(folder, &there, &record, remote.machine, one_at_a_time);
+            Some(RemovalThere {
+                at_work: busy,
+                ..RemovalThere::of(branch)
+            })
         });
         cx.spawn(async move |this, cx| {
-            let branch = read.await;
-            this.update(cx, |this, cx| match branch {
-                Some(branch) => this.ask_remove_there(branch, Some(summary), cx),
+            let removal = read.await;
+            this.update(cx, |this, cx| match removal {
+                Some(mut removal) => {
+                    removal.trash = Some(summary);
+                    this.ask_remove_there(removal, cx);
+                }
                 None => this.trash_conversation(summary, cx),
             })
             .ok();
@@ -309,45 +418,50 @@ impl AgentView {
 
     /// Removes the worktree there, its agent first. Without a `loss` the machine did not answer: the
     /// folder stays there, and the chat says where.
-    pub(super) fn remove_there(
-        &mut self,
-        branch: ChatBranch,
-        loss: Option<Loss>,
-        trash: Option<SessionSummary>,
-        cx: &mut Context<Self>,
-    ) {
-        let ours = self.is_our_branch(&branch);
+    pub(super) fn remove_there(&mut self, removal: RemovalThere, cx: &mut Context<Self>) {
+        let ours = self.is_our_branch(&removal.branch);
         if ours && (self.merging() || self.worktree.pull.running()) {
             return;
         }
         if ours {
             self.session.end_agent();
         }
-        let Some(loss) = loss else {
-            return self.left_there(&branch, trash, cx);
+        let Some(told) = removal.loss.clone() else {
+            return self.left_there(&removal.branch, removal.trash, cx);
         };
         if ours {
             self.worktree.removing = true;
         }
-        let merged = loss.unmerged_commits == 0;
         let git = self.worktree.options.git.clone();
         let app = machines_of(cx);
-        let machine = self.machine_of(&branch);
-        let done = cx.background_spawn({
-            let branch = branch.clone();
-            async move {
-                // Windows keeps a folder a program runs in.
-                if let (Some(app), Some(machine), Some(far)) = (app, machine, branch.far()) {
-                    app.end_chat(&machine, &far.chat).map_err(|refused| {
-                        let name = &far.name;
-                        match refused {
-                            Refused::Away => Unread::Away,
-                            why => Unread::Refused(why.text(name, glint_l10n::Locale::En)),
-                        }
-                    })?;
-                }
-                branch.remove_there(&git, merged)
+        let machine = self.machine_of(&removal.branch);
+        let branch = removal.branch.clone();
+        let done = cx.background_spawn(async move {
+            // Windows keeps a folder a program runs in.
+            if let (Some(app), Some(machine), Some(far)) = (app, machine, branch.far()) {
+                app.end_chat(&machine, &far.chat).map_err(|refused| {
+                    let name = &far.name;
+                    match refused {
+                        Refused::Away => Unread::Away,
+                        why => Unread::Refused(why.text(name, glint_l10n::Locale::En)),
+                    }
+                })?;
             }
+            // The agent may have worked on since the person was told what goes.
+            let now = match branch.loss(&git) {
+                Ok(now) => Some(now),
+                Err(Unread::Refused(why)) => {
+                    log::warn!("agent chat: what a removed worktree has is not known: {why}");
+                    None
+                }
+                Err(error) => return Err(error),
+            };
+            if told.is_nothing() && now.as_ref().is_some_and(|now| !now.is_nothing()) {
+                return Ok(now);
+            }
+            // A branch whose commits the base may not have stays there.
+            let merged = now.is_some_and(|now| now.unmerged_commits == 0);
+            branch.remove_there(&git, merged).map(|()| None)
         });
         cx.spawn(async move |this, cx| {
             let done = done.await;
@@ -355,22 +469,24 @@ impl AgentView {
                 if ours {
                     this.worktree.removing = false;
                 }
-                match done {
-                    Ok(()) | Err(Unread::Gone) => this.removed_there(&branch, trash, cx),
-                    // It went away since it was asked: the person decides anew.
-                    Err(Unread::Away) => {
-                        this.worktree.card = Some(Card::RemoveThere {
-                            branch: Box::new(branch),
-                            loss: None,
-                            trash: trash.map(Box::new),
-                        });
+                let loss = match done {
+                    Ok(None) | Err(Unread::Gone) => {
+                        return this.removed_there(&removal.branch, removal.trash, cx);
                     }
+                    // Nothing was to be lost and something is, or the machine went away since it was
+                    // asked: the person decides anew.
+                    Ok(now) => now,
+                    Err(Unread::Away) => None,
                     Err(Unread::Refused(why)) => {
-                        this.session
-                            .note_error(format!("Could not remove the worktree: {why}"));
-                        this.sync(cx);
+                        return this.say(format!("Could not remove the worktree: {why}"), cx);
                     }
-                }
+                };
+                let removal = RemovalThere {
+                    loss,
+                    at_work: false,
+                    ..removal
+                };
+                this.worktree.card = Some(Card::RemoveThere(Box::new(removal)));
                 cx.notify();
             })
             .ok();
@@ -394,9 +510,7 @@ impl AgentView {
         cx: &mut Context<Self>,
     ) {
         if self.is_our_branch(branch) {
-            self.worktree.ended = Some(Ended::Removed);
-            self.worktree.preview = None;
-            self.worktree.card = None;
+            self.over_there(Over::Removed);
         }
         if let Some(watch) = paired::watch(cx)
             && let Some(far) = branch.far()
@@ -419,11 +533,7 @@ impl AgentView {
     ) {
         if let Some(far) = branch.far() {
             if self.is_our_branch(branch) {
-                self.worktree.ended = Some(Ended::LeftThere {
-                    machine: far.name.clone(),
-                    folder: far.worktree.clone(),
-                });
-                self.worktree.preview = None;
+                self.over_there(Over::Left);
             } else {
                 let (name, folder) = (&far.name, &far.worktree);
                 self.session.note_error(format!(

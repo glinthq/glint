@@ -2,11 +2,12 @@
 //! of it here ([`Record`]), with that machine there or not; what the chat says while the machine
 //! does not answer; and its place there, given back after a while with nothing to do.
 
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use glint_agent::history::SessionSummary;
 use glint_agent::remote::Remote;
-use glint_agent::remote_chat::{Kept, Record};
+use glint_agent::remote_chat::{IDLE_FOR, Kept, Record};
+use glint_agent::usage::LocalTime;
 use glint_l10n::{Locale, tr};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement as _,
@@ -15,11 +16,9 @@ use gpui_kit::{
 
 use glint_ui::{IconName, icon};
 
+use super::machine_work::ended_there;
 use super::paired::{self, machines_of};
 use super::{AgentView, agents, usage};
-
-/// How long a chat with nothing to do keeps its agent on the other machine.
-const IDLE_FOR: Duration = Duration::from_secs(30 * 60);
 
 /// What a chat says while its machine does not answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,17 +29,12 @@ pub struct AwayLine {
     pub text: &'static str,
 }
 
-/// The time of day the chat is as of; with its day once that is not today's.
-fn as_of(at: SystemTime, now: SystemTime, locale: Locale) -> String {
-    let local = glint_agent::usage::LocalTime::of(at);
-    let ago = now.duration_since(at).unwrap_or_default();
-    let time = match ago < Duration::from_secs(24 * 60 * 60) {
-        true => local.clock(),
-        false => format!(
-            "{} {}",
-            usage::weekday(local.weekday, locale),
-            local.clock()
-        ),
+/// The time the chat is as of: of today "14:20", of the week before "Thu 14:20", else its date.
+fn as_of(at: LocalTime, now: LocalTime, locale: Locale) -> String {
+    let time = match now.day.saturating_sub(at.day) {
+        ..=0 => at.clock(),
+        1..=6 => format!("{} {}", usage::weekday(at.weekday, locale), at.clock()),
+        _ => at.date(),
     };
     tr!(locale, "as of {time}", time = time)
 }
@@ -139,11 +133,14 @@ impl AgentView {
         self.profile.clone_from(&profile);
         let session = glint_agent::Session::reopen(kept, remote, profile, &note, Instant::now());
         self.mode_asked = session.mode();
+        self.worktree.ended = session.there().and_then(ended_there);
         self.replace_session(session, cx);
         self.each_list(cx, |scroller, cx| scroller.scroll_to_end(cx));
         // A chat found by its text opens at that place, not at its end.
         self.find_reveal_again(cx);
-        self.read_worktree_state(cx);
+        if self.worktree.ended.is_none() {
+            self.read_worktree_state(cx);
+        }
         self.sync(cx);
     }
 
@@ -269,7 +266,11 @@ impl AgentView {
         let name = self.machine_name()?;
         let locale = glint_ui::locale(cx);
         let silent = tr!(locale, "{machine} does not answer", machine = name);
-        let time = as_of(since, SystemTime::now(), locale);
+        let time = as_of(
+            LocalTime::of(since),
+            LocalTime::of(SystemTime::now()),
+            locale,
+        );
         Some(AwayLine {
             title: format!("{silent} · {time}"),
             text: match self.is_working() {
@@ -317,5 +318,29 @@ impl AgentView {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Yesterday's time never reads as today's, and last week's not as this week's.
+    #[test]
+    fn a_time_that_is_not_todays_has_its_day() {
+        let at = |day, hour| LocalTime {
+            hour,
+            minute: 20,
+            weekday: 3,
+            day,
+        };
+        // A Thursday.
+        let then = at(739_974, 14);
+        assert_eq!(then.date(), "2026-12-24");
+        let said = |now| as_of(then, now, Locale::En);
+        assert_eq!(said(at(739_974, 23)), "as of 14:20");
+        assert_eq!(said(at(739_975, 1)), "as of Thu 14:20");
+        assert_eq!(said(at(739_980, 9)), "as of Thu 14:20");
+        assert_eq!(said(at(739_981, 9)), "as of 2026-12-24");
     }
 }

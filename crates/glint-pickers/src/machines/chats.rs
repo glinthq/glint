@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_agent::remote::Remote;
-use glint_agent::remote_chat::{self, There};
+use glint_agent::remote_chat::{self, IDLE_FOR, There};
 use glint_agent_ui::agent::paired::{Machines, MadeThere, Making, Refused, TakeThere};
 use glint_link::wire::SessionInfo;
 use glint_platform::remote::{self, Machine};
@@ -169,6 +169,7 @@ fn take_steps(take: &TakeThere, say: &dyn Fn(Making)) -> Result<MadeThere, Refus
         branch,
         base: take.from.clone(),
         start: String::new(),
+        over: None,
     };
     let finished = || -> Result<(String, SetUp), Refusal> {
         let start = git.run(&there.worktree, ["rev-parse", "HEAD"])?;
@@ -277,12 +278,13 @@ fn folder_in(
     }
 }
 
-/// How long a chat that is open nowhere and does nothing keeps its agent there.
-const IDLE_FOR: Duration = Duration::from_secs(30 * 60);
+/// How long a chat that is open nowhere and was at work when Glint saw it last keeps its agent
+/// there: nobody here sees that turn end, and it may wait for an answer.
+const WORKS_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Ends the sessions there that nothing needs: of chats this computer has no record of any more (one
-/// was removed while the machine was away), and of chats that had nothing to do when they were
-/// closed with Glint, a while ago. `open` are the records of the chats that are open now.
+/// was removed while the machine was away), and of chats that were closed with Glint a while ago:
+/// with nothing to do, or in a turn that is long over. `open` are the records of the chats that are open now.
 pub fn sweep(settings: &MachineSettings, open: &HashSet<String>) -> Result<(), Refusal> {
     let Some(folder) = records() else {
         return Ok(());
@@ -298,8 +300,8 @@ pub fn sweep(settings: &MachineSettings, open: &HashSet<String>) -> Result<(), R
         let head = known.iter().find(|(record, _)| record.id() == chat);
         let needed = open.contains(chat)
             || head.is_some_and(|(_, head)| {
-                let idle = head.modified().elapsed().is_ok_and(|idle| idle > IDLE_FOR);
-                head.busy || !idle
+                let stays = if head.busy { WORKS_FOR } else { IDLE_FOR };
+                !head.modified().elapsed().is_ok_and(|since| since > stays)
             });
         if needed {
             continue;

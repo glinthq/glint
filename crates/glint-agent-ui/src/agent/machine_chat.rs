@@ -51,6 +51,8 @@ pub(super) struct MachineChat {
     pub(super) one_at_a_time: Arc<Mutex<()>>,
     /// The work is being read.
     pub(super) reading: bool,
+    /// Compares it with this computer's git again.
+    pub(super) _read_here: Option<Task<()>>,
     /// It is to be read again, once the read before it ended or the machine answers.
     pub(super) read_again: bool,
     /// The chat is being read back from its record ([`super::machine_kept`]).
@@ -134,6 +136,11 @@ impl AgentView {
             || self.goes_there()
     }
 
+    /// Whether the chat has begun on another machine: it cannot do anything here any more.
+    pub fn has_begun_elsewhere(&self) -> bool {
+        self.runs_elsewhere() && !self.takes_a_chat()
+    }
+
     /// The chat's worktree on another machine is being made.
     pub(super) fn starts_there(&self) -> bool {
         self.worktree
@@ -172,7 +179,7 @@ impl AgentView {
     /// The rows of the group Other machines, in the menu that says where the chat works. A started
     /// chat has one, of the machine it works on.
     pub fn machine_rows(&self, cx: &App) -> Vec<MenuRow> {
-        let locale = glint_ui::locale(cx);
+        let (locale, platform) = (glint_ui::locale(cx), glint_theme::platform(cx));
         if let Some(there) = self.session.there() {
             return vec![MenuRow {
                 label: self.machine_name().unwrap_or_default().to_owned(),
@@ -196,10 +203,13 @@ impl AgentView {
         };
         let row = |machine: &MachineSettings| {
             let name = machine.shown_name();
-            let dimmed = (self.cannot_go(machine, cx)).map(|why| why.row(name, locale));
+            let why = self.cannot_go(machine, cx);
+            let dimmed = why.map(|why| why.row(name, locale, platform));
             MenuRow {
                 label: name.to_owned(),
-                description: dimmed.clone().unwrap_or_else(|| goes_on(locale).to_owned()),
+                description: dimmed
+                    .clone()
+                    .unwrap_or_else(|| goes_on(locale, platform).to_owned()),
                 ticked: wanted == Some(machine.id.as_str()),
                 dimmed,
                 destructive: false,
@@ -230,10 +240,32 @@ impl AgentView {
         cx.notify();
     }
 
-    /// Use This Mac, under the field of a chat whose machine cannot take it: the chat starts here,
-    /// in the project or in a worktree as the last chat here did.
+    /// "Agent: New Chat on Another Machine" names none: this blank chat goes to the one kept from
+    /// the last chat, or else to the first that can take it. The kept choice stays as it is.
+    pub(super) fn pick_some_machine(&mut self, cx: &App) {
+        self.worktree.picked = None;
+        if self.wanted_machine().is_some() {
+            return;
+        }
+        let machines = self.machines();
+        let takes = |machine: &&MachineSettings| self.cannot_go(machine, cx).is_none();
+        let one = machines.iter().find(takes).or(machines.first());
+        if let Some(id) = one.map(|machine| machine.id.clone()) {
+            self.worktree.picked = Some(Place::Machine);
+            self.machine.picked = Some(id);
+        }
+    }
+
+    /// Use This Mac, under the field of a chat whose machine cannot take it: this chat starts here,
+    /// in the project or in a worktree as the last chat here did. The next one goes to the
+    /// machine again: only picking another place ends that.
     pub fn use_this_computer(&mut self, cx: &mut Context<Self>) {
-        self.pick_place(self.worktree.kept, cx);
+        if !self.goes_there() {
+            return;
+        }
+        self.worktree.picked = Some(self.worktree.kept);
+        self.look_for_attached(cx);
+        cx.notify();
     }
 
     /// Asks the machines how they are.
@@ -286,16 +318,16 @@ impl AgentView {
         if !self.goes_there() {
             return None;
         }
-        let locale = glint_ui::locale(cx);
+        let (locale, platform) = (glint_ui::locale(cx), glint_theme::platform(cx));
         let machine = self.wanted_machine()?;
         if let Some(why) = self.cannot_go(machine, cx) {
             return Some(WhereLine {
-                text: why.line(machine.shown_name(), locale),
+                text: why.line(machine.shown_name(), locale, platform),
                 refused: true,
                 goes_here: true,
             });
         }
-        let text = self.machine.origin.text(locale)?;
+        let text = self.machine.origin.text(locale, platform)?;
         Some(WhereLine {
             text,
             refused: false,
@@ -487,7 +519,7 @@ impl AgentView {
                     CannotGo::Refused(Refused::Step(why)) => {
                         format!("Could not start on {name}: {why}")
                     }
-                    why => why.line(name, Locale::En),
+                    why => why.line(name, Locale::En, glint_theme::platform(cx)),
                 };
                 self.session.set_note(note, Level::Error, text);
                 self.worktree.notes.insert(note, Note::Failed);
@@ -577,8 +609,8 @@ fn created_text(there: &There) -> String {
 }
 
 /// What a machine's row says of it.
-fn goes_on(locale: Locale) -> &'static str {
-    match Platform::native() {
+fn goes_on(locale: Locale, platform: Platform) -> &'static str {
+    match platform {
         Platform::Mac => tr!(
             locale,
             "On its own branch, there. Works while this Mac sleeps."
@@ -595,8 +627,8 @@ fn goes_on(locale: Locale) -> &'static str {
 }
 
 /// The button that starts the chat here instead.
-pub(super) fn use_here(locale: Locale) -> &'static str {
-    match Platform::native() {
+pub(super) fn use_here(locale: Locale, platform: Platform) -> &'static str {
+    match platform {
         Platform::Mac => tr!(locale, "Use This Mac"),
         Platform::Windows => tr!(locale, "Use This PC"),
         Platform::Linux => tr!(locale, "Use This Computer"),

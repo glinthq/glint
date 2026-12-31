@@ -9,15 +9,20 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use glint_agent::fake::{self, Step};
-use glint_agent_ui::agent::{AwayLine, places};
+use glint_agent::remote_chat::{self, IDLE_FOR};
+use glint_agent_ui::agent::preview::setup_message;
+use glint_agent_ui::agent::{AwayLine, Place, places};
 use glint_app::machine_chats;
 use glint_base::item::TabItem as _;
 use glint_github::fake::answers;
+use glint_l10n::Locale;
 use glint_link::Host;
+use glint_platform::Platform;
 use glint_platform::timing::HANG_GUARD;
+use glint_tabs::chats::RowActionKind;
 use glint_tabs::items::tools::ChangesItem;
 use gpui_kit::{TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
@@ -49,9 +54,6 @@ fn address(host: &Host) -> SocketAddr {
 const ASK: &str = "Fix the caret blink";
 const NAME: &str = "fix-the-caret-blink";
 const BRANCH: &str = "glint/fix-the-caret-blink";
-
-/// How long a chat with nothing to do keeps its place on the PC.
-const IDLE: Duration = Duration::from_secs(30 * 60);
 
 /// A project with `src/lib.rs`, whose `main` is on GitHub once a [`Pc`] is there. Nothing here may
 /// go to the real one.
@@ -211,6 +213,17 @@ impl App<'_> {
         chat
     }
 
+    /// The chat that shows an answer, once one does.
+    #[track_caller]
+    fn with_an_answer(&mut self) -> Chat {
+        let answers = |app: &mut Self| {
+            let mut chats = app.chats().into_iter();
+            chats.find(|chat| !app.answers(chat).is_empty())
+        };
+        self.until("a conversation", |app| answers(app).is_some());
+        answers(self).expect("a conversation")
+    }
+
     /// The blank `chat` is sent to the PC with its first message.
     fn goes_there(&mut self, chat: &Chat) {
         self.with(chat, |chat, _, cx| chat.pick_machine("pc", cx));
@@ -242,6 +255,21 @@ impl App<'_> {
         self.goes_to_window(Some(root));
         self.act(|ws, window, cx| ws.apply_layout(&layout, root, window, cx));
         self.only_chat()
+    }
+
+    /// A new chat is at work on `pc` when Glint quits, and the window that comes after does not
+    /// have it.
+    fn leaves_at_work(&mut self, pc: &Pc) {
+        let chat = self.blank_chat();
+        self.goes_there(&chat);
+        self.with(&chat, |chat, _, cx| chat.send(ASK, cx));
+        self.until("its turn", |_| pc.told(NAME, 1) == [ASK]);
+        drop(chat);
+        self.cx.update(|_, cx| machine_chats::keep_all(cx));
+        self.goes_to_window(None);
+        common::settle(self.cx);
+        self.goes_to_window(Some(self.project.root()));
+        assert_eq!(pc.runs(), 1);
     }
 
     /// This window closes, and the test goes on in one on `root`.
@@ -301,10 +329,14 @@ fn a_chat_runs_on_the_pc(cx: &mut TestAppContext) {
     let list = app.chats_list();
     let row = list.update(app.cx, |list, cx| list.rows(cx).remove(row));
     assert_eq!(row.machine.as_deref(), Some("Home PC"));
-    // The next chat goes there too.
+    // The next chat goes there too, and so does the palette's.
     let next = app.blank_chat();
     assert!(next.read_with(app.cx, |chat, _| chat.runs_elsewhere()));
     assert_eq!(app.settings()["glint.agent.machine"], "pc");
+    app.with(&next, |chat, _, cx| chat.start_in(Place::Local, cx));
+    let named = app.new_by(|app| app.run("glint.agent.newMachineChat"));
+    let place = named.read_with(app.cx, |chat, _| chat.where_label());
+    assert_eq!(place, "Home PC");
 }
 
 /// A permission is given, a turn is steered, and stopped, and what is written meanwhile waits its
@@ -469,13 +501,7 @@ fn a_past_chat_needs_no_pc(cx: &mut TestAppContext) {
     app.until("the chat that says it", |app| app.listed() == [ASK]);
     app.searches("");
     app.choose_chat(ASK);
-    app.until("the conversation", |app| {
-        let chats = app.chats();
-        chats.iter().any(|chat| !app.answers(chat).is_empty())
-    });
-    let mut chats = app.chats();
-    chats.retain(|chat| !app.answers(chat).is_empty());
-    let chat = chats.remove(0);
+    let chat = app.with_an_answer();
     assert_eq!(app.said(&chat), [ASK]);
     assert_eq!(
         app.answers(&chat),
@@ -483,6 +509,18 @@ fn a_past_chat_needs_no_pc(cx: &mut TestAppContext) {
     );
     assert_eq!(app.errors(&chat), Vec::<String>::new());
     assert!(!app.runs(&chat));
+
+    // Nor does it need Glint to know the PC still; only its worktree cannot be removed then.
+    app.close(chat);
+    app.cx
+        .update(|_, cx| glint_base::config::write_user_setting("glint.machines", json!([]), cx))
+        .expect("the setting");
+    app.choose_chat(ASK);
+    let chat = app.with_an_answer();
+    let rows = chat.read_with(app.cx, |chat, _| chat.worktree_rows(Platform::Mac));
+    let [.., remove] = rows.expect("its worktree");
+    let why = "Its machine is no longer among Glint's machines.";
+    assert_eq!(remove.dimmed.as_deref(), Some(why));
 }
 
 /// A chat with nothing to do for half an hour gives its place on the PC back. The next message
@@ -499,7 +537,7 @@ fn an_idle_chat_gives_its_place_back(cx: &mut TestAppContext) {
 
     app.cx
         .executor()
-        .advance_clock(IDLE - Duration::from_secs(60));
+        .advance_clock(IDLE_FOR - Duration::from_secs(60));
     common::settle(app.cx);
     assert_eq!((pc.runs(), app.places_taken()), (1, 1));
     app.cx.executor().advance_clock(Duration::from_secs(60));
@@ -567,6 +605,16 @@ fn the_bar_counts_what_is_there(cx: &mut TestAppContext) {
     });
     pc.lets("end", NAME, 1);
     app.until("the turn's end", |app| !app.runs(&chat));
+
+    // Opened again with the PC off, the chat has its bar once the PC is back.
+    drop(tool);
+    let chat = app.closes_and_starts(chat, || pc.goes_away());
+    app.until("no bar", |app| app.bar(&chat).is_none());
+    pc.comes_back();
+    app.until("the bar again", |app| {
+        app.cx.executor().advance_clock(Duration::from_secs(30));
+        app.bar(&chat).as_deref() == Some("3 files changed +3 −1")
+    });
 }
 
 /// Merge commits what is left there, pushes the branch and merges it here, with the card, the
@@ -614,6 +662,12 @@ fn merges_here(cx: &mut TestAppContext) {
 
     app.say("More", &chat);
     app.merge_card(&chat);
+    // The card follows the project's own branch too.
+    for (branch, button) in [("feature-x", "Switch to main"), ("main", "Merge")] {
+        project.git(&["switch", "-q", branch]);
+        app.with(&chat, |chat, _, cx| chat.git_changed(cx));
+        app.card_with(button, &chat);
+    }
     app.press("Merge", &chat);
     app.until("the second merge", |app| app.card(&chat).is_none());
     assert_eq!(project.read("three.rs"), "three\n");
@@ -716,7 +770,7 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
     let project = project();
     let pc = Pc::new(&project);
     pc.agent(NAME, 1, &[writes("scratch.rs", "s")]);
-    pc.agent("the-other-one", 1, &[vec![]]);
+    pc.agent("the-other-one", 1, &[vec![Step::Wait("never".into())]]);
     let mut app = pc.open(&project, json!({}), cx);
     let ended = |chat: &Chat, cx: &mut VisualTestContext| {
         chat.read_with(cx, |chat, _| chat.worktree_ended().map(|it| it.text()))
@@ -735,10 +789,20 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
     let branches = ["for-each-ref", "--format=%(refname)", "refs/heads"];
     assert_eq!(git(&pc.clone(), &branches), "refs/heads/main");
     until_there("its agent's end", || pc.runs() == 0);
+    app.close(chat);
 
-    let other = app.chat_there("The other one");
+    // In a turn too: with the PC silent nobody knows when that ends.
+    let other = app.blank_chat();
+    app.goes_there(&other);
+    app.with(&other, |chat, _, cx| chat.send("The other one", cx));
+    app.until("its turn", |_| {
+        pc.told("the-other-one", 1) == ["The other one"]
+    });
     pc.goes_away();
     app.until("no answer", |app| app.away(&other).is_some());
+    assert!(app.runs(&other));
+    let kept = other.read_with(app.cx, |chat, _| chat.trash_blocked());
+    assert_eq!(kept, None);
     app.run("glint.agent.removeWorktree");
     let card = app.card_with("Remove", &other);
     let folder = pc.worktree("the-other-one");
@@ -753,8 +817,121 @@ fn removes_there_or_says_what_is_left(cx: &mut TestAppContext) {
         "This chat's worktree was left on Home PC: {}",
         folder.display()
     );
-    assert_eq!(ended(&other, app.cx), Some(left));
+    assert_eq!(ended(&other, app.cx).as_ref(), Some(&left));
     assert!(folder.exists());
+
+    // The chat was given up for good: the PC that is back does not change that.
+    let other = app.closes_and_starts(other, || pc.comes_back());
+    app.until("the chat", |app| !app.said(&other).is_empty());
+    assert_eq!(ended(&other, app.cx), Some(left));
+}
+
+/// A past chat may be at work there: the Trash asks, though nothing would be lost as far as it is
+/// known. What its agent commits while that question stands is asked about too, and stays there on
+/// its branch.
+#[gpui_kit::test]
+fn a_past_chat_at_work_is_not_removed_unasked(cx: &mut TestAppContext) {
+    let project = project();
+    let pc = Pc::new(&project);
+    pc.agent(NAME, 1, &[vec![Step::Wait("never".into())]]);
+    let mut app = pc.open(&project, json!({}), cx);
+    app.leaves_at_work(&pc);
+
+    app.chats_row(ASK);
+    app.choose_in_row_menu(RowActionKind::Trash, ASK);
+    let asked = |app: &mut App| {
+        let mut chats = app.chats().into_iter();
+        chats.find(|chat| app.card(chat).is_some())
+    };
+    app.until("the question", |app| asked(app).is_some());
+    let asks = asked(&mut app).expect("the question");
+    let card = app.card_with("Remove", &asks);
+    assert_eq!(card.title, format!("Remove the worktree {BRANCH}?"));
+    assert_eq!(card.lines, ["Its agent may still be working there."]);
+
+    let worktree = pc.worktree(NAME);
+    std::fs::write(worktree.join("late.rs"), "late").expect("the agent's file");
+    git(&worktree, &["add", "-A"]);
+    git(&worktree, &["commit", "-q", "-m", "Late"]);
+    app.press("Remove", &asks);
+    let line = format!("1 commit not merged into main stays on the branch {BRANCH}.");
+    app.until("the new question", |app| {
+        app.card(&asks)
+            .is_some_and(|card| card.lines == [line.clone()])
+    });
+    assert!(worktree.exists());
+    app.press("Remove", &asks);
+    app.until("the chat gone", |app| {
+        !app.listed().contains(&ASK.to_owned())
+    });
+    assert!(!worktree.exists());
+    assert_eq!(pc.runs(), 0);
+    let branches = ["for-each-ref", "--format=%(refname:short)", "refs/heads"];
+    assert_eq!(git(&pc.clone(), &branches), format!("{BRANCH}\nmain"));
+}
+
+/// A chat that Glint left at work there, and that no window has any more, keeps its place for a
+/// day: its turn may still go on, or wait for an answer. Then it is given back.
+#[gpui_kit::test]
+fn a_chat_left_at_work_gives_its_place_back(cx: &mut TestAppContext) {
+    let project = project();
+    let pc = Pc::new(&project);
+    pc.agent(NAME, 1, &[vec![Step::Wait("never".into())]]);
+    let mut app = pc.open(&project, json!({}), cx);
+    app.leaves_at_work(&pc);
+    let records = glint_pickers::machines::chats::records().expect("a folder for its data");
+    let (record, _) = remote_chat::list(&records).remove(0);
+    let head = records.join(format!("{}.json", record.id()));
+    for (hours, runs) in [(23, 1), (25, 0)] {
+        let text = std::fs::read_to_string(&head).expect("its record");
+        let mut kept: Value = serde_json::from_str(&text).expect("JSON");
+        assert_eq!(kept["busy"], true);
+        let ago = Duration::from_secs(hours * 60 * 60);
+        let since = SystemTime::now() - ago;
+        let since = since.duration_since(UNIX_EPOCH).expect("after 1970");
+        kept["modified"] = json!(since.as_secs() * 1000);
+        std::fs::write(&head, kept.to_string()).expect("its record");
+        let swept = app.cx.update(|_, cx| machine_chats::sweep(cx));
+        app.until("the look at the PC", |_| swept.is_ready());
+        assert_eq!(pc.runs(), runs, "after {hours} hours");
+    }
+}
+
+/// What is about the project's folder here is done here, though the next chat goes to the PC:
+/// comments on lines the PC does not have, and Set Up Preview, each in a new chat beside the one
+/// that works there. That one says why it finds no issues.
+#[gpui_kit::test]
+fn what_is_about_this_folder_stays_here(cx: &mut TestAppContext) {
+    let project = project();
+    let pc = Pc::new(&project);
+    pc.agent(NAME, 1, &[replies("Done.")]);
+    let mut app = pc.open(&project, json!({}), cx);
+    let there = app.chat_there(ASK);
+    app.run("glint.review.findIssues");
+    let title = "This chat cannot find issues";
+    let toast = common::notification(title, &app.workspace, app.cx);
+    let why = toast.message.as_ref().map(ToString::to_string);
+    assert_eq!(why.as_deref(), Some("It works on another machine."));
+
+    app.new_chats_talk_to("here", &[vec![]]);
+    project.write("src/lib.rs", "pub fn a() { b() }\n");
+    let tool = app.changes();
+    let line = "pub fn a() { b() }";
+    app.comment(project.root(), ("src/lib.rs", 1, line, "Why b?"));
+    app.bring_to_front(&there);
+    let comments = app.new_by(|app| app.sends_comments(&tool));
+    let sent = format!("Comments on the changes:\n\nsrc/lib.rs:1\n> {line}\nWhy b?");
+    assert_eq!(app.said(&comments), [sent]);
+
+    app.bring_to_front(&there);
+    let preview = app.new_by(|app| app.run("glint.preview.setUp"));
+    assert_eq!(app.said(&preview), [setup_message(Locale::En)]);
+    for chat in [&comments, &preview] {
+        let place = chat.read_with(app.cx, |chat, _| chat.where_label());
+        assert_eq!(place, "Local");
+    }
+    assert_eq!(app.said(&there), [ASK]);
+    assert_eq!(app.settings()["glint.agent.machine"], "pc");
 }
 
 /// Nothing of this computer goes there but the message: no file that git ignores, listed in

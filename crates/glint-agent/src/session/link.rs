@@ -20,7 +20,7 @@ use crate::process::Process;
 use crate::protocol::{Incoming, TurnResult};
 use crate::queue::Went;
 use crate::remote::Remote;
-use crate::remote_chat::{Commit, Head, Kept, Record, State, There, Written};
+use crate::remote_chat::{Commit, Head, Kept, Over, Record, State, There, Written};
 use crate::thread::{ChangeMark, EntryId, Level};
 use crate::worktree::ChatWorktree;
 
@@ -110,6 +110,8 @@ impl Link {
             self.at = 0;
             self.settled = true;
             self.written.begin();
+            // It takes nothing up: what went on without Glint was the one before.
+            self.takes_up = None;
         }
     }
 }
@@ -270,6 +272,14 @@ impl Session {
     /// Where the chat works on another machine; `None` for a chat here, or a task's.
     pub fn there(&self) -> Option<&There> {
         self.link.as_ref().map(|link| &link.there)
+    }
+
+    /// The chat's worktree on the other machine is over: its record says so from now on.
+    pub fn worktree_there_is(&mut self, over: Over) {
+        if let Some(link) = &mut self.link {
+            link.there.over = Some(over);
+            self.changed_now();
+        }
     }
 
     /// The record of a chat on another machine.

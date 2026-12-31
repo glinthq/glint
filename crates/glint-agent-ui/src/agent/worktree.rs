@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use glint_agent::history::SessionSummary;
+use glint_agent::remote_chat::Over;
 use glint_agent::{ChatWorktree, EntryId, Level};
 use glint_kit::button::Button;
 use glint_kit::dropdown_menu::DropdownMenu as _;
@@ -42,7 +43,7 @@ use gpui_kit::{
 
 use super::branch::{At, ChatBranch, Unread};
 use super::machine_chat::{WhereLine, use_here};
-use super::machine_work::removal_card;
+use super::machine_work::RemovalThere;
 use super::paired::Origin;
 use super::{AgentEvent, AgentView, rewind};
 
@@ -54,6 +55,9 @@ const BAR_EVERY: Duration = Duration::from_secs(1);
 
 /// The same for a worktree on another machine: each read goes over the network.
 const BAR_EVERY_THERE: Duration = Duration::from_secs(5);
+
+/// How long after a read that got no answer from the other machine it is asked again.
+const BAR_AFTER_SILENCE: Duration = Duration::from_secs(30);
 
 /// Where a chat works.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -254,13 +258,8 @@ pub(super) enum Card {
         trash: Option<Box<SessionSummary>>,
         error: Option<String>,
     },
-    /// Remove the worktree on another machine: what would be lost, or, with no `loss`, that the
-    /// machine does not answer and the folder stays there.
-    RemoveThere {
-        branch: Box<ChatBranch>,
-        loss: Option<Loss>,
-        trash: Option<Box<SessionSummary>>,
-    },
+    /// Remove the worktree on another machine.
+    RemoveThere(Box<RemovalThere>),
 }
 
 /// What a note in the thread about the worktree is.
@@ -471,8 +470,10 @@ impl AgentView {
             self.pick_runs(cx);
             return;
         }
-        // The machine is the one kept: this names none.
-        self.worktree.picked = (place != Place::Machine).then_some(place);
+        match place {
+            Place::Machine => self.pick_some_machine(cx),
+            _ => self.worktree.picked = Some(place),
+        }
         if self.worktree.start.is_none() {
             self.read_start_point(cx);
         }
@@ -594,6 +595,7 @@ impl AgentView {
         if self.worktree.worktree.is_some() {
             self.read_worktree_state(cx);
         }
+        self.read_work_again(cx);
         if let Some(Card::Unresolved { .. }) = &self.worktree.card {
             self.check_unresolved(cx);
         }
@@ -1104,10 +1106,7 @@ impl AgentView {
             this.update(cx, |this, cx| {
                 match read {
                     Ok(state) => {
-                        if let Some(Card::Merge { preview, .. }) = &mut this.worktree.card {
-                            *preview = Some(state.preview.clone());
-                        }
-                        this.worktree.preview = Some(state.preview);
+                        this.show_preview(state.preview);
                         this.machine.work = state.work;
                         this.look_for_attached(cx);
                         this.worktree.pull.checks.state_read_ends(Some(revision));
@@ -1117,8 +1116,12 @@ impl AgentView {
                         this.worktree.pull.checks.state_read_ends(None);
                         this.worktree_gone(&branch);
                     }
-                    // The bar stays as it was read last.
-                    Err(Unread::Away) => this.worktree.pull.checks.state_read_ends(None),
+                    // The bar stays as it was read last. A chat whose agent does not run hears
+                    // nothing of the machine: it asks again itself.
+                    Err(Unread::Away) => {
+                        this.worktree.pull.checks.state_read_ends(None);
+                        this.read_bar_after(BAR_AFTER_SILENCE, cx);
+                    }
                     Err(Unread::Refused(error)) => {
                         this.worktree.pull.checks.state_read_ends(None);
                         log::debug!("worktree: {error}");
@@ -1131,6 +1134,14 @@ impl AgentView {
         }));
     }
 
+    /// What git says of the branch now, in the bar and in the merge card.
+    pub(super) fn show_preview(&mut self, now: merge::Preview) {
+        if let Some(Card::Merge { preview, .. }) = &mut self.worktree.card {
+            *preview = Some(now.clone());
+        }
+        self.worktree.preview = Some(now);
+    }
+
     /// Its folder is not there any more: the chat's worktree is over.
     fn worktree_gone(&mut self, branch: &ChatBranch) {
         if self.worktree.ended.is_some() {
@@ -1140,7 +1151,7 @@ impl AgentView {
             // Only git may have refused.
             At::Here(path) if path.exists() => return,
             At::Here(path) => self.shown_path(path),
-            At::There(far) => far.worktree.clone(),
+            At::There(_) => return self.over_there(Over::Gone),
         };
         self.worktree.ended = Some(Ended::Gone(gone));
         self.worktree.card = None;
@@ -1165,17 +1176,22 @@ impl AgentView {
         if !recent {
             self.read_worktree_state(cx);
         } else if !self.worktree.read_due {
-            self.worktree.read_due = true;
-            self.worktree._bar_timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(every).await;
-                this.update(cx, |this, cx| {
-                    if this.worktree.read_due {
-                        this.read_worktree_state(cx);
-                    }
-                })
-                .ok();
-            }));
+            self.read_bar_after(every, cx);
         }
+    }
+
+    /// Reads the bar after `wait`, unless it is read before.
+    fn read_bar_after(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.worktree.read_due = true;
+        self.worktree._bar_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                if this.worktree.read_due {
+                    this.read_worktree_state(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// A turn ended: the bar is read again, and after Resolve in Chat the merge card
@@ -1248,7 +1264,10 @@ impl AgentView {
             Some(glint_l10n::en!("Made outside Glint. Remove it where it was made.").to_owned())
         } else if self.setup_running() || self.cleanup_pending() {
             Some(SETTING_UP.to_owned())
-        } else if self.session.thread().is_running() {
+        } else if self.works_there() && self.session.remote().is_none() {
+            Some(glint_l10n::en!("Its machine is no longer among Glint's machines.").to_owned())
+        } else if self.session.thread().is_running() && self.session.machine_away().is_none() {
+            // With its machine silent nobody knows when that is.
             Some(format!(
                 "Remove when {} is done.",
                 self.session.agent().product()
@@ -1275,13 +1294,18 @@ impl AgentView {
     /// Why nothing else may act on the worktree now: it is being removed or merged, or its machine
     /// does not answer.
     pub(super) fn worktree_busy(&self) -> Option<String> {
+        self.worktree_in_use().or_else(|| self.machine_silent())
+    }
+
+    /// Why the worktree cannot go now: it is being removed or merged.
+    pub(super) fn worktree_in_use(&self) -> Option<String> {
         if self.worktree.removing {
             return Some(glint_l10n::en!("The worktree is being removed.").to_owned());
         }
         if self.worktree.merge_running {
             return Some(glint_l10n::en!("A merge is running.").to_owned());
         }
-        self.machine_silent()
+        None
     }
 
     /// What can be done with the worktree outside the chat, in the menu of the chat's row in
@@ -1304,9 +1328,9 @@ impl AgentView {
             destructive,
         };
         let remove_dimmed = ended.clone().or_else(|| self.remove_blocked());
-        let not_here = match self.session.there() {
-            Some(there) => Some(format!("The folder is on {}.", there.name)),
-            None => ended.clone(),
+        let not_here = match self.works_there() {
+            true => Some(glint_l10n::en!("The folder is on another machine.").to_owned()),
+            false => ended.clone(),
         };
         Some([
             row(
@@ -1768,7 +1792,7 @@ impl AgentView {
     /// Remove Worktree…: asks when something would be lost, removes at once otherwise.
     pub fn ask_remove_worktree(&mut self, cx: &mut Context<Self>) {
         if let Some(branch) = self.chat_branch().filter(|branch| branch.far().is_some()) {
-            return self.ask_remove_there(branch, None, cx);
+            return self.ask_remove_there(RemovalThere::of(branch), cx);
         }
         let Some(worktree) = self.worktree.worktree.clone() else {
             return;
@@ -1849,11 +1873,7 @@ impl AgentView {
             Some(Card::Remove {
                 worktree, trash, ..
             }) => self.remove_now(*worktree, trash.map(|trash| *trash), cx),
-            Some(Card::RemoveThere {
-                branch,
-                loss,
-                trash,
-            }) => self.remove_there(*branch, loss, trash.map(|trash| *trash), cx),
+            Some(Card::RemoveThere(removal)) => self.remove_there(*removal, cx),
             other => self.worktree.card = other,
         }
     }
@@ -2107,7 +2127,7 @@ impl AgentView {
                     buttons: vec!["Remove".to_owned(), "Cancel".to_owned()],
                 }
             }
-            Card::RemoveThere { branch, loss, .. } => removal_card(branch, loss.as_ref()),
+            Card::RemoveThere(removal) => removal.card(),
         })
     }
 
@@ -2230,13 +2250,10 @@ impl AgentView {
                 .child(words)
                 .when(line.goes_here, |row| {
                     row.child(
-                        Button::new("agent-use-here")
-                            .link()
-                            // As every link of Glint: the accent is too dark for words.
-                            .text_color(t.text.secondary)
-                            .underline()
-                            .xsmall()
-                            .label(use_here(locale))
+                        glint_kit::link::Link::new("agent-use-here")
+                            .inline(true)
+                            .debug_selector(|| "agent-use-here".into())
+                            .child(use_here(locale, glint_theme::platform(cx)))
                             .on_click(cx.listener(|this, _, _, cx| this.use_this_computer(cx))),
                     )
                 })
@@ -2337,7 +2354,7 @@ impl AgentView {
             Card::Conflicts { .. } | Card::Unresolved { .. } => {
                 (IconName::TriangleAlert, t.status.warning)
             }
-            Card::Remove { .. } | Card::RemoveThere { .. } => (IconName::Trash, t.status.error),
+            Card::Remove { .. } | Card::RemoveThere(_) => (IconName::Trash, t.status.error),
         };
         let mut body = glint_ui::Card::new("agent-worktree-card")
             .debug_selector(|| "agent-worktree-card".into())
@@ -2399,7 +2416,7 @@ impl AgentView {
                 .disabled(dimmed);
             button = match (index, label.as_str(), card) {
                 (_, "Cancel", _) => button.ghost(),
-                (0, _, Card::Remove { .. } | Card::RemoveThere { .. }) => button.danger(),
+                (0, _, Card::Remove { .. } | Card::RemoveThere(_)) => button.danger(),
                 (0, _, _) => button.primary(),
                 _ => button.outline(),
             };

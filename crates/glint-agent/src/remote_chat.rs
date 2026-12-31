@@ -28,6 +28,9 @@ use crate::models::{ModelInfo, SlashCommand};
 use crate::queue::Queue;
 use crate::thread::{ChangeMark, Changed, Entry, EntryId, Thread};
 
+/// How long a chat with nothing to do keeps its agent, and with it a place, on the other machine.
+pub const IDLE_FOR: Duration = Duration::from_secs(30 * 60);
+
 /// Where a chat works on the other machine, in that machine's words.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -49,6 +52,20 @@ pub struct There {
     pub base: String,
     /// The commit it was made at.
     pub start: String,
+    /// What became of the worktree; `None` while the chat works in it.
+    pub over: Option<Over>,
+}
+
+/// How a chat's worktree on another machine ended. No agent is started in it any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Over {
+    /// It was removed.
+    Removed,
+    /// Its folder was not there when it was looked for.
+    Gone,
+    /// The chat gave it up while the machine did not answer: its folder is still there.
+    Left,
 }
 
 /// Which chat a record is of: what a list shows of it.

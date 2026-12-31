@@ -1104,7 +1104,9 @@ impl AgentView {
             })
             .map(|card| {
                 if away {
-                    let why = SharedString::from(super::paired::runs_only_here(title, locale));
+                    let platform = glint_theme::platform(cx);
+                    let why = super::paired::runs_only_here(title, locale, platform);
+                    let why = SharedString::from(why);
                     return card.tip(move |_, _| glint_ui::tooltip(why.clone()));
                 }
                 card.cursor_pointer()
