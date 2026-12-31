@@ -208,8 +208,9 @@ pub fn init(cx: &mut App) {
         glint_base::config::settings(cx).glint.agent_skills,
         cx,
     );
-    // What Enter does while a turn runs.
+    // What Enter does while a turn runs, and how wide a chat is at most.
     sync_follow_up(cx);
+    sync_chat_width(cx);
     // Chats start other chats, and hear what came of them.
     crate::child_chats::init(cx);
     // Chats on machines paired by code.
@@ -281,6 +282,12 @@ fn sync_follow_up(cx: &mut App) {
     glint_agent_ui::agent::queue::set_follow_up(how, cx);
 }
 
+/// Hands the chats how wide they are at most (`glint.agent.maxWidth`).
+fn sync_chat_width(cx: &mut App) {
+    let width = glint_base::config::settings(cx).glint.agent_max_width;
+    glint_agent_ui::agent::width::set_max_width(width, cx);
+}
+
 /// What a change to the settings does to the rest of the application
 /// ([`glint_base::config::Hooks::applied`]).
 fn settings_applied(effects: glint_base::config::Effects, settings_changed: bool, cx: &mut App) {
@@ -319,8 +326,9 @@ fn settings_applied(effects: glint_base::config::Effects, settings_changed: bool
             glint_base::config::settings(cx).glint.agent_skills,
             cx,
         );
-        // What Enter does while a turn runs.
+        // What Enter does while a turn runs, and how wide a chat is at most.
         sync_follow_up(cx);
+        sync_chat_width(cx);
         // Whether agents start chats, and how many.
         crate::child_chats::sync(cx);
         // Whether projects have main chats.

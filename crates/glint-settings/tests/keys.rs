@@ -141,6 +141,7 @@ fn each_key_has_its_default_and_takes_its_values() {
         "glint.agent.maxChildChats", glint.agent_max_child_chats = 4; 1, 16; not 0, 17, 2.5;
         "glint.agent.followUp", glint.agent_follow_up = "queue"; "steer", "queue";
         "glint.agent.followByDefault", glint.agent_follow_by_default = false; true;
+        "glint.agent.maxWidth", glint.agent_max_width = 720.0; 0 => 0.0, 900 => 900.0; not (-1), "wide";
         "glint.agent.skills", glint.agent_skills = true; false;
         "glint.agent.terminalBellHint", glint.agent_terminal_bell_hint = true; false;
         "glint.agent.terminalCommands", glint.agent_terminal_commands = [

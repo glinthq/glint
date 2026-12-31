@@ -14,7 +14,7 @@ use glint_tabs::items::editor::EditorItem;
 use glint_tabs::items::tools::FilesItem;
 use gpui_kit::{
     ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat, Modifiers, MouseButton,
-    Pixels, Point, TestAppContext, point, px,
+    Pixels, Point, TestAppContext, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -386,4 +386,48 @@ fn files_and_pictures_reach_the_chat_and_go_with_the_message(cx: &mut TestAppCon
         .map(|part| &part["source"]["media_type"])
         .collect();
     assert_eq!(types, ["image/png", "image/png"]);
+}
+
+/// A chat with the window to itself is no wider than `glint.agent.maxWidth`, and its field stands
+/// in the middle: 720 px of what is said from the start, when nobody set it. Another number in the
+/// settings reaches the open chat at once.
+#[gpui_kit::test]
+fn a_chat_is_no_wider_than_its_setting(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    cx.executor().allow_parking();
+    // A folder brings its settings and `App::open` sets some: with neither, the start alone hands
+    // the width over.
+    let (workspace, cx) = common::window(None, common::options(), cx);
+    let mut app = App {
+        project: &project,
+        workspace,
+        cx,
+    };
+    app.new_by(|app| {
+        app.act(|ws, window, cx| ws.new_chat_in_front(window, cx));
+    });
+    app.act(|ws, window, cx| ws.toggle_maximize(window, cx));
+    app.cx.simulate_resize(size(px(1400.), px(800.)));
+    let field = |app: &mut App| {
+        common::settle(app.cx);
+        common::frame(app.cx);
+        let panel = app.cx.debug_bounds("agent-chat").expect("the chat");
+        let row = app.cx.debug_bounds("agent-composer-row");
+        let row = row.expect("the row under the field");
+        assert_eq!(row.center().x, panel.center().x, "in the middle");
+        (panel.size.width, row.size.width)
+    };
+    let with = |app: &mut App, settings: Value| {
+        common::settings(&settings.to_string(), app.cx);
+        field(app)
+    };
+    let from_the_start = field(&mut app);
+    let (panel, whole) = with(&mut app, json!({"glint.agent.maxWidth": 0}));
+    assert!(panel > px(1300.), "the window is the chat's: {panel}");
+    // What is said has 14 px at each side of it, inside of which the field has its own.
+    let at_most = |said: f32| (panel, whole - (panel - px(said + 2. * 14.)));
+    assert_eq!(from_the_start, at_most(720.));
+    let narrower = json!({"glint.agent.maxWidth": 500});
+    assert_eq!(with(&mut app, narrower), at_most(500.));
+    assert_eq!(with(&mut app, json!({})), at_most(720.));
 }
