@@ -159,13 +159,13 @@ DESIGN.md asks (a size table, a platform as a value, Fleet's layout).
   in shadcn's `Alert`, and not in the middle of the height, as in its toast: ours say more than a
   line or two (the owner, 2026-12-31). One button stands beside the first line while every line has
   room there; else it goes under the words, which take the whole width, and so do several (the
-  owner, 2026-12-31). Words that change while the toast stands (a clone's progress) have the button
-  under them from the start, so that Cancel does not jump. The record behind the bell
-  (`glint-base/src/notifications.rs`) decides which toasts there are, and `notices::Toasts` keeps
-  the screen the same as the record: code changes the record and never pushes a toast itself. The
-  stack is drawn inside the workspace: menus and pickers open above it, and Esc and the other keys
-  work with the keyboard in a toast. New words (a clone's progress) change inside the toast that
-  stands there.
+  owner, 2026-12-31). Words that change while the toast stands (a clone's progress) are one line,
+  cut where the toast ends, and have the button under them from the start: Cancel does not jump. The
+  record behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
+  `notices::Toasts` keeps the screen the same as the record: code changes the record and never
+  pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open above it,
+  and Esc and the other keys work with the keyboard in a toast. New words (a clone's progress)
+  change inside the toast that stands there.
 - **Small pieces** are in `glint_ui::pieces`, each the kit's: `count_badge` (a count on an icon, for
   which shadcn has no component), `count_tag` (a count in a row: `Badge`), `separator` and
   `vertical_separator` (`Separator`), `avatar` (initials in place of a picture: `Avatar`, gray),

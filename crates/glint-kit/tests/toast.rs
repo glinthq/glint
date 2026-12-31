@@ -238,19 +238,20 @@ fn a_button_that_leaves_a_line_no_room_stands_under_the_words(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn a_button_under_words_that_change_keeps_its_place(cx: &mut TestAppContext) {
     let mut stack = Stack::new(cx, false);
-    let places = ["Counting: 5%", "Compressing the objects: 100%"].map(|step| {
+    let too_long = "~/a/folder/that/lies/deep/in/another/one/and/has/a/long/name";
+    let places = ["Counting: 5%", "Compressing the objects: 100%", too_long].map(|step| {
         let cancel = |_: &mut Window, _: &mut App| toast_action("cancel").child("Cancel");
         let clone = ToastOptions::new("Cloning").description(step);
         stack.say(1, clone.clone().action(cancel));
         let by_room = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
-        stack.say(1, clone.action(cancel).actions_under());
+        stack.say(1, clone.action(cancel).changing());
         let under = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
         (by_room, under)
     });
-    let [(short, first), (long, last)] = places;
-    assert_ne!(short, long, "only the longer one leaves it no room");
-    assert_eq!(first, last);
-    assert_eq!(long, last, "it stands where a long line sends it");
+    let [(short, first), (line, second), (lines, third)] = places;
+    assert_ne!(short, line, "only the longer one leaves it no room");
+    assert_ne!(line, lines, "the longest takes several lines");
+    assert_eq!([first, second, third], [line; 3], "under a single line");
 }
 
 #[gpui_kit::test]

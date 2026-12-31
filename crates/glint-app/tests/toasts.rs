@@ -425,15 +425,18 @@ fn the_button_of_changing_words_keeps_its_place(cx: &mut TestAppContext) {
     let project = Project::rust();
     let (workspace, cx) = setup(&project, cx);
     let clone = |step: &str| sticky("Cloning glint…").message(step.to_owned()).changing();
-    let steps = ["Counting objects 5%", "Compressing objects: 100% (9/9)"];
-    let id = say(&workspace, cx, clone(steps[0]));
+    // First where it goes, which may be long, then what git says.
+    let folder = "~/Projects/in/a/folder/that/lies/deep/in/another/glint";
+    let id = say(&workspace, cx, clone(folder));
     settle(cx);
     let button = bounds(cx, "toast-action");
-    act(&workspace, cx, |ws, _| {
-        ws.notifications_mut().replace(id, clone(steps[1]))
-    });
-    settle(cx);
-    assert_eq!(bounds(cx, "toast-action"), button, "it has not moved");
+    for step in ["Counting objects 5%", "Compressing objects: 100% (9/9)"] {
+        act(&workspace, cx, |ws, _| {
+            ws.notifications_mut().replace(id, clone(step))
+        });
+        settle(cx);
+        assert_eq!(bounds(cx, "toast-action"), button, "{step}");
+    }
 }
 
 /// `workbench.reduceMotion` holds for the kit's motion: a toast is at its place at once.

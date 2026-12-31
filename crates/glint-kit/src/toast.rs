@@ -146,7 +146,7 @@ pub struct ToastOptions {
     pub(crate) title: SharedString,
     pub(crate) description: Option<SharedString>,
     actions: SmallVec<[Action; 1]>,
-    actions_under: bool,
+    changes: bool,
     timeout: Option<Duration>,
 }
 
@@ -158,7 +158,7 @@ impl ToastOptions {
             title: title.into(),
             description: None,
             actions: SmallVec::new(),
-            actions_under: false,
+            changes: false,
             timeout: Some(TIMEOUT),
         }
     }
@@ -177,7 +177,7 @@ impl ToastOptions {
 
     /// A button, [`toast_action`]. One stands beside the words, if each of their lines has room
     /// there; else it stands under them, as several do, for which the original has no place, and
-    /// as one does with [`Self::actions_under`].
+    /// as one does under words that change ([`Self::changing`]).
     pub fn action<E: IntoElement>(
         mut self,
         action: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -188,11 +188,11 @@ impl ToastOptions {
         self
     }
 
-    /// Its button stands under the words, however short they are. For words that change while the
-    /// toast stands: a button beside them would go under the first ones that are too long for it,
-    /// and away from the pointer that is about to press it.
-    pub fn actions_under(mut self) -> Self {
-        self.actions_under = true;
+    /// Its description changes while it stands. The button keeps its place all the while, under the
+    /// pointer that is about to press it: it is under the words, however short they are, and the
+    /// description is one line, cut where the toast ends.
+    pub fn changing(mut self) -> Self {
+        self.changes = true;
         self
     }
 
@@ -813,7 +813,7 @@ impl Toaster {
             .iter()
             .map(|action| action(window, cx))
             .collect();
-        let under = options.actions_under || actions.len() > 1;
+        let under = options.changes || actions.len() > 1;
         // The row is as high as the words, and what is beside them stands out over it. Only a title
         // by itself may be lower than the button beside it, and there the row is as high as the
         // button.
@@ -837,12 +837,11 @@ impl Toaster {
                     .debug_selector(|| "toast-title".into())
                     .child(options.title.clone()),
             )
-            .children(
-                options
-                    .description
-                    .clone()
-                    .map(|description| ToastDescription::new().child(description)),
-            )
+            .children(options.description.clone().map(|description| {
+                ToastDescription::new()
+                    .when(options.changes, |line| line.truncate())
+                    .child(description)
+            }))
             .test_support();
         let buttons = (!actions.is_empty()).then(|| {
             div()

@@ -44,7 +44,7 @@ pub struct Notification {
     /// Optional third button, after the second (Dismiss of a crash notice). Boxed: few
     /// notifications have one, and events that carry a notification stay small.
     pub tertiary: Option<Box<NotificationAction>>,
-    /// Whether its words change while it stands ([`Self::changing`]).
+    /// Whether its message changes while it stands ([`Self::changing`]).
     pub changes: bool,
 }
 
@@ -91,8 +91,8 @@ impl Notification {
         self
     }
 
-    /// Its words change while it stands ([`Notifications::replace`]): its button keeps its place,
-    /// however long they become.
+    /// Its message changes while it stands ([`Notifications::replace`]): in its toast that is one
+    /// line, however long it is, and the button keeps its place.
     pub fn changing(mut self) -> Self {
         self.changes = true;
         self
