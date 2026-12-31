@@ -378,6 +378,32 @@ fn the_bells_list_keeps_the_buttons(cx: &mut TestAppContext) {
     }
 }
 
+/// Dismiss pressed with the keyboard takes its row, and the list is still open: the next key is
+/// not typed into the file behind it. The editor has the keyboard once the list is closed.
+#[gpui_kit::test]
+fn dismiss_by_keyboard_leaves_the_keyboard_in_the_list(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let note = Notification::info("Note").action("Dismiss", DISMISS_COMMAND);
+    let id = say(&workspace, cx, note);
+    open_bell(&workspace, cx);
+    let reached = (0..200).any(|_| {
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+        cx.update(|window, _| window.find(("notification-action", id)).focused()) == Some(true)
+    });
+    assert!(reached);
+    cx.update(|window, cx| window.press("enter", cx));
+    settle(cx);
+    assert!(common::said(&workspace, cx).is_empty());
+    assert_eq!(overlay(&workspace, cx), Some(Overlay::Notifications));
+    assert!(!editor_has_keyboard(&workspace, cx));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(overlay(&workspace, cx), None);
+    assert!(editor_has_keyboard(&workspace, cx));
+}
+
 /// A button that does its work once is gone from the list when it was pressed, in the toast or
 /// there, and from every notification that has it. One that opens something stays. Two that do
 /// the same are one, at the newest. Dismiss takes its row away and leaves the list open.
@@ -492,6 +518,28 @@ fn trust_folder_is_about_the_folder_it_named(cx: &mut TestAppContext) {
     open_bell(&workspace, cx);
     let buttons = row_buttons("Trust?", &workspace, cx);
     assert!(buttons.is_empty(), "no window shows that folder");
+}
+
+/// What a window asks as it opens a folder nobody trusted, and what a formatter says later there,
+/// are about one folder: only the newer has Trust Folder.
+#[gpui_kit::test]
+fn trust_folder_of_one_folder_is_one_button(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let kept = glint_app::workspace::WorkspaceOptions {
+        persist: true,
+        ..common::options()
+    };
+    let (workspace, cx) = common::window(Some(project.root()), kept, cx);
+    settle(cx);
+    let asked = common::said(&workspace, cx).pop().expect("the question");
+    open_bell(&workspace, cx);
+    assert_eq!(row_buttons(&asked, &workspace, cx), ["Trust Folder"]);
+    let root = act(&workspace, cx, |ws, cx| ws.root(cx)).expect("a folder");
+    let root = root.to_string_lossy().into_owned();
+    let later = Notification::info("Later").action_with("Trust Folder", TRUST, root);
+    say(&workspace, cx, later);
+    assert_eq!(row_buttons("Later", &workspace, cx), ["Trust Folder"]);
+    assert!(row_buttons(&asked, &workspace, cx).is_empty());
 }
 
 /// With the keyboard in a toast the window's keys work: a command runs, Esc hides the toasts, the

@@ -37,6 +37,7 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 use crate::app::past_chat;
+use crate::common;
 
 use super::work_runner::{
     ANSWER, Board, Fakes, RESULT, field, first_prompt, folder_settings, frame, git, json_task,
@@ -358,6 +359,13 @@ impl Board<'_> {
         });
         self.draw();
         dialog
+    }
+
+    /// The buttons that the notification called `title` has in the bell's list.
+    fn in_the_bells_list(&mut self, title: &str) -> Vec<String> {
+        let mut cx = VisualTestContext::from_window(self.window, self.cx);
+        common::open_bell(&self.ws, &mut cx);
+        common::row_buttons(title, &self.ws, &mut cx)
     }
 
     /// The commands that the notifications offer.
@@ -1381,6 +1389,18 @@ fn old_tasks_are_offered_the_move(cx: &mut TestAppContext) {
     assert!(root.join(".glint/tasks/001-one/task.md").is_file());
     assert!(!root.join("tasks").exists());
     board.until("the new format", |board| board.offered().contains(&convert));
+
+    // Moved from the palette, they leave nothing for the notice's button in the bell's list.
+    let notice = "This project has tasks in the old format.";
+    let label = "Move Tasks to the New Format";
+    assert_eq!(board.in_the_bells_list(notice), [label]);
+    board.run(&convert);
+    board.until("the tasks moved", |board| {
+        let said = board.said();
+        said.iter()
+            .any(|(said, _)| said == "Moved 1 task to the new format.")
+    });
+    assert!(board.in_the_bells_list(notice).is_empty());
 }
 
 /// Keep writes the old folder, and the lessons in it, into the project's settings.

@@ -66,6 +66,8 @@ pub struct WorkHost {
     /// The last read found the tasks only in the old default folder `tasks/`, so every command uses
     /// that folder until they are moved.
     pub(super) legacy: bool,
+    /// Move Tasks to the New Format was offered, and nothing was moved since.
+    old_format: bool,
     /// Started: the window has a Work tool or a task panel.
     pub(super) started: bool,
     /// The machine's links of the project's repository.
@@ -280,6 +282,11 @@ pub trait WorkTasks: WorkWindow {
     /// to keep them there.
     fn has_tasks_to_move(&self) -> bool {
         self.work().legacy
+    }
+
+    /// Whether Move Tasks to the New Format, once offered, still has tasks to move.
+    fn has_tasks_in_the_old_format(&self) -> bool {
+        self.work().old_format
     }
 
     /// Load the index for an authorized task panel, including in a
@@ -931,6 +938,9 @@ pub trait WorkTasks: WorkWindow {
                     this.update(cx, |this, cx| {
                         this.with_work(work_id, cx, |this, cx| {
                             let locale = glint_ui::locale(cx);
+                            if result.is_ok() && !restore {
+                                this.work_mut().old_format = false;
+                            }
                             let said = match (result, restore) {
                                 (Ok(count), true) => restored(count, locale),
                                 (Ok(count), false) => converted(count.unwrap_or(0), locale),
@@ -1481,6 +1491,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
     }
 
     fn notify_old_format(&mut self, cx: &mut Context<Self>) {
+        self.work_mut().old_format = true;
         let locale = glint_ui::locale(cx);
         self.notify(
             Notification::info(glint_l10n::tr!(

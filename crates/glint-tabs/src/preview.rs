@@ -1200,8 +1200,14 @@ fn launch(
             ))
             .message(refused.message);
             if refused.untrusted {
-                notification =
-                    notification.action(tr!(locale, "Trust Folder"), "glint.trustWorkspace");
+                // The chat's folder, which need not be the window's; a worktree is trusted with
+                // its project.
+                let asked = pending.project.as_ref().unwrap_or(&pending.folder);
+                notification = notification.action_with(
+                    tr!(locale, "Trust Folder"),
+                    "glint.trustWorkspace",
+                    asked.to_string_lossy().into_owned(),
+                );
             }
             pending.host.notify(notification, cx);
             return;

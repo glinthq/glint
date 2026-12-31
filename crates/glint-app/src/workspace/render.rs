@@ -1100,7 +1100,12 @@ impl Workspace {
         let open = self.popups.overlay == Some(Overlay::Notifications);
         let list = open.then(|| {
             let offers = |button: &_, cx: &App| self.offers_notice_button(button, cx);
-            crate::notices::list(&self.notices.notifications, offers, cx)
+            crate::notices::list(&self.notices.notifications, offers, cx).child(
+                div()
+                    .absolute()
+                    .size_0()
+                    .track_focus(&self.notices.in_list_focus),
+            )
         });
         div()
             .absolute()

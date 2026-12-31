@@ -520,10 +520,11 @@ impl Workspace {
             this.settle_extension_questions(cx);
         });
         // What had the keyboard is no longer drawn, so no key would find its command. Tab reaches
-        // a toast and the bell's list: after them the editor has the keyboard again, and so it has
-        // after a panel that was hidden under a popup, which gives the keyboard back to it. After
-        // anything else (a tab that closed under a popup, one that another tab covers) the window
-        // itself has it: its keys work, and nothing goes into a text unasked.
+        // a toast and the bell's list: after them the editor has the keyboard again (while the
+        // list is open, the list keeps it), and so it has after a panel that was hidden under a
+        // popup, which gives the keyboard back to it. After anything else (a tab that closed under
+        // a popup, one that another tab covers) the window itself has it: its keys work, and
+        // nothing goes into a text unasked.
         let lost_sub = cx.on_focus_lost(window, |this, window, cx| {
             let of_a_hidden_panel = match this.last_island {
                 IslandRef::Dock(dock) => !this.docks[dock.index()].open,
@@ -532,6 +533,10 @@ impl Workspace {
             let of_the_bells_list = window
                 .focus_lost_restore_target(cx)
                 .is_some_and(|target| this.notices.list_focus.contains(&target, window));
+            if of_the_bells_list && this.popups.overlay == Some(Overlay::Notifications) {
+                window.focus(&this.notices.in_list_focus, cx);
+                return;
+            }
             if of_a_hidden_panel
                 || of_the_bells_list
                 || this.notices.toasts.had_the_keyboard(window, cx)
@@ -616,6 +621,7 @@ impl Workspace {
                 notifications: Notifications::default(),
                 toasts: crate::notices::Toasts::new(cx),
                 list_focus: cx.focus_handle(),
+                in_list_focus: cx.focus_handle(),
             },
             closing: state::Closing {
                 save_task: None,

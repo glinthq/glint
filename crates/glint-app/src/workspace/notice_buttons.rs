@@ -1,5 +1,5 @@
-//! The buttons of the notifications in the bell's list. A notification stays there long after it was
-//! said, so its button may have nothing left to do: the extension it installs is installed, the
+//! The buttons of the notifications in the bell's list. A notification stays there long after it
+//! was said, so its button may have nothing left to do: the extension it installs is installed, the
 //! file it reloads was closed. Such a button is not in the list; the words are.
 
 use std::path::Path;
@@ -105,6 +105,7 @@ impl Workspace {
             "glint.work.moveTasksIntoGlint" | "glint.work.keepTasksFolder" => {
                 Lasts::While(self.has_tasks_to_move())
             }
+            "glint.work.convertTasks" => Lasts::While(self.has_tasks_in_the_old_format()),
             _ => Lasts::Once,
         }
     }

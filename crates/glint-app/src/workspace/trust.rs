@@ -19,6 +19,7 @@ use std::path::Path;
 use gpui_kit::{Context, Entity};
 
 use super::Workspace;
+use super::windows::canonical;
 use glint_base::notifications::Notification;
 use glint_base::persistence;
 use glint_project_host::project_host::ProjectHost;
@@ -39,7 +40,8 @@ impl Workspace {
             return;
         }
         let name = project.name();
-        self.notify(
+        let host = self.folder.host.clone();
+        self.notify_about(
             Notification::info(format!("Do you trust the authors of {name}?"))
                 .message(
                     "Restricted mode: until you trust it, Glint runs none of this folder's \
@@ -48,6 +50,7 @@ impl Workspace {
                      and Codex do not start.",
                 )
                 .action("Trust Folder", TRUST_COMMAND),
+            &host,
             cx,
         );
     }
@@ -81,23 +84,30 @@ impl Workspace {
 
     /// Trusts `folder`, or the folder in front without one.
     pub(crate) fn trust_folder(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
+        let own = self.folder.host.clone();
         let host = match folder {
-            Some(folder) => self.host_of_path(folder, cx),
-            None => self.folder.host.clone(),
+            Some(folder) => {
+                let asked = canonical(folder);
+                let mut hosts = std::iter::once(own).chain(self.guest_hosts());
+                let host = hosts.find(|host| {
+                    let root = host.read(cx).root().map(canonical);
+                    root.as_ref() == Some(&asked)
+                });
+                // The last tab of another folder may have closed since its notification. The
+                // window's own, which nobody asked about, is not trusted in its place.
+                let Some(host) = host else {
+                    let name = folder
+                        .file_name()
+                        .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
+                    self.notify(Notification::success(format!("Trusted {name}")), cx);
+                    let folder = folder.to_path_buf();
+                    cx.defer(move |cx| super::windows::trust_folder(&folder, cx));
+                    return;
+                };
+                host
+            }
+            None => own,
         };
-        // The last tab of a guest folder may have closed since its notification: then the host
-        // found is the window's own, whose folder nobody asked about.
-        if let Some(folder) = folder
-            && host.read(cx).root() != Some(folder)
-        {
-            let folder = folder.to_path_buf();
-            let name = folder
-                .file_name()
-                .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
-            self.notify(Notification::success(format!("Trusted {name}")), cx);
-            cx.defer(move |cx| super::windows::trust_folder(&folder, cx));
-            return;
-        }
         let Some(project) = host.read(cx).project().cloned() else {
             return;
         };
