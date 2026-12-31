@@ -18,7 +18,9 @@
 //! helper connects again and takes the output up where it stopped, and a helper started again with
 //! the same id (Glint was closed) does the same. What it already wrote is kept in
 //! `sessions/<id>.json` of the state folder, with when the link was lost and when it came back
-//! ([`SessionState`]). `sessions` prints this Glint's sessions there, `load` one reading of how
+//! ([`SessionState`]). Glint's chats set two variables of the helper's own: with
+//! [`LINK_NOTES`] it says between the program's lines where the session is, and with
+//! [`LINK_RESUME_AT`] it takes a session up from the place Glint names. `sessions` prints this Glint's sessions there, `load` one reading of how
 //! busy the host is, each as JSON.
 //!
 //! `--state` is the link's folder: this Glint's key, and `hosts.json`, where each host was
@@ -30,9 +32,12 @@ use std::io::{Read as _, Write as _};
 use std::net::SocketAddr;
 use std::num::ParseIntError;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use crate::client::{Event, Me, Run};
+use glint_platform::remote::{LINK_NOTES, LINK_RESUME_AT, LinkNote};
+
+use crate::client::{Event, Me, Run, Stdin};
 use crate::keys::{Identity, PublicKey};
 use crate::{DEFAULT_PORT, Error};
 
@@ -402,20 +407,31 @@ pub fn exec(args: &Args) -> i32 {
     let mut session =
         match crate::find::locate(&me, args.to, &remembered, args.port, tailscale.as_deref()) {
             Ok(session) => session,
-            Err(error) => return fail(&error),
+            Err(error) => {
+                // A chat waits for its machine.
+                if let (Request::Session { id, max, run }, Error::Unreachable(_)) =
+                    (&args.request, &error)
+                    && says_notes()
+                {
+                    return session_there(args, &me, None, id, *max, run.clone());
+                }
+                return fail(&error);
+            }
         };
     remember(&args.state, args.to, session.address());
     let mut stdout = std::io::stdout();
     let done = match &args.request {
         Request::Run(run) => return run_there(session, run.clone()),
         Request::Session { id, max, run } => {
-            return session_there(args, &me, session, id, *max, run.clone());
+            return session_there(args, &me, Some(session), id, *max, run.clone());
         }
         Request::Sessions => session.sessions().and_then(|sessions| {
             let text = serde_json::to_string(&sessions).unwrap_or_default();
             writeln!(stdout, "{text}").map_err(output_error)
         }),
-        Request::EndSession(id) => session.end_session(id),
+        Request::EndSession(id) => session.end_session(id).inspect(|()| {
+            forget_session(&args.state, id);
+        }),
         Request::Load => match session.watch().map(|readings| readings.recv()) {
             Ok(Ok(reading)) => {
                 let text = serde_json::to_string(&reading).unwrap_or_default();
@@ -520,7 +536,7 @@ fn run_there(session: crate::client::Session, run: Run) -> i32 {
                 eprintln!("{why}");
                 return UNREACHABLE;
             }
-            Ok(Event::Live) => {}
+            Ok(Event::Live | Event::Taken(_)) => {}
             Err(_) => return UNREACHABLE,
         }
     }
@@ -580,24 +596,164 @@ fn write_session(state: &Path, id: &str, session: &SessionState) {
     }
 }
 
-/// The input of a session across links: where it goes now (none while the link is down),
-/// what came meanwhile, and whether stdin ended.
-type Held = (Option<crate::client::Stdin>, Vec<Vec<u8>>, bool);
+/// Removes what a helper kept of session `id`: it is over.
+fn forget_session(state: &Path, id: &str) {
+    let file = session_file(state, id);
+    std::fs::remove_file(file.with_extension("seen")).ok();
+    std::fs::remove_file(file).ok();
+}
+
+/// Whether Glint asked this helper for [`LinkNote`]s.
+fn says_notes() -> bool {
+    std::env::var_os(LINK_NOTES).is_some()
+}
+
+/// The input of a session across its links. A link that dies quietly takes what was written into it
+/// along, so everything is kept until the host says it has it, and what it does not have is sent
+/// again over the next link.
+#[derive(Default)]
+struct Held {
+    /// Where input goes now: none while the link is down, or the host has not said yet what it has.
+    to: Option<Stdin>,
+    /// What the host has not said it has.
+    pending: Vec<u8>,
+    /// How many bytes the host had when `pending` began, once it has said so.
+    base: Option<u64>,
+    /// Whether this helper's stdin has ended.
+    ended: bool,
+}
+
+impl Held {
+    fn write(&mut self, bytes: &[u8]) {
+        self.pending.extend_from_slice(bytes);
+        if let Some(to) = &self.to {
+            to.write(bytes);
+        }
+    }
+
+    fn end(&mut self) {
+        self.ended = true;
+        if let Some(to) = &self.to {
+            to.close();
+        }
+    }
+
+    /// The host has `input` bytes by now. `link` is where input goes: when that is a new link, it
+    /// gets what the host does not have.
+    fn taken(&mut self, input: u64, link: impl FnOnce() -> Stdin) {
+        let since = input.saturating_sub(self.base.unwrap_or(input));
+        let has = usize::try_from(since).unwrap_or(usize::MAX);
+        self.pending.drain(..has.min(self.pending.len()));
+        self.base = Some(input);
+        if self.to.is_some() {
+            return;
+        }
+        let to = link();
+        for piece in self.pending.chunks(PIECE) {
+            to.write(piece);
+        }
+        if self.ended {
+            to.close();
+        }
+        self.to = Some(to);
+    }
+}
+
+fn lock(held: &Mutex<Held>) -> MutexGuard<'_, Held> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How much input goes in one frame.
+const PIECE: usize = 16 * 1024;
+
+/// Reads this process's stdin into `held` until it ends. With `notes` its end means that the Glint
+/// that started the helper is gone, closed or crashed: the agent there must not take that for the
+/// end of its work, so the helper lets go of the session and ends.
+fn read_input(held: &Mutex<Held>, notes: bool) {
+    let mut stdin = std::io::stdin();
+    let mut buffer = [0u8; PIECE];
+    loop {
+        match stdin.read(&mut buffer) {
+            Ok(0) | Err(_) if notes => std::process::exit(UNREACHABLE),
+            Ok(0) | Err(_) => {
+                lock(held).end();
+                break;
+            }
+            Ok(read) => lock(held).write(&buffer[..read]),
+        }
+    }
+}
+
+/// This helper's stdout, and what it says there about the link.
+struct Out {
+    stdout: std::io::Stdout,
+    /// Whether it says [`LinkNote`]s.
+    notes: bool,
+    /// With notes, a line the program has not ended yet: it waits here for its end, however long the
+    /// link is down in the middle of it, so a note is always a line of its own.
+    half: Vec<u8>,
+}
+
+impl Out {
+    fn note(&mut self, note: LinkNote) -> std::io::Result<()> {
+        if !self.notes {
+            return Ok(());
+        }
+        writeln!(self.stdout, "{note}")?;
+        self.stdout.flush()
+    }
+
+    /// Writes what the program wrote to stdout, up to `at` bytes of its output.
+    fn write(&mut self, bytes: &[u8], at: u64) -> std::io::Result<()> {
+        if self.notes {
+            let lines = bytes
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |at| at + 1);
+            let (lines, half) = bytes.split_at(lines);
+            if !lines.is_empty() {
+                self.stdout.write_all(&self.half)?;
+                self.stdout.write_all(lines)?;
+                self.half.clear();
+                self.note(LinkNote::At(at - half.len() as u64))?;
+            }
+            self.half.extend_from_slice(half);
+        } else {
+            self.stdout.write_all(bytes)?;
+        }
+        self.stdout.flush()
+    }
+
+    /// The program wrote to stderr, up to `at` bytes of its output: that is a place too, unless the
+    /// line that waits here would be behind it.
+    fn passed(&mut self, at: u64) -> std::io::Result<()> {
+        if self.half.is_empty() {
+            self.note(LinkNote::At(at))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The program ended: what it left without a line's end goes out too.
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.stdout.write_all(&std::mem::take(&mut self.half))?;
+        self.stdout.flush()
+    }
+}
 
 /// How long the helper waits before it tries a lost host again, at most.
-const RETRY_AT_MOST: std::time::Duration = std::time::Duration::from_secs(10);
+const RETRY_AT_MOST: Duration = Duration::from_secs(10);
 
 /// Runs `run` in session `id` there, or takes it up again, and carries it to its end through
-/// any number of broken links.
+/// any number of broken links. `first` is the link that is there already.
 fn session_there(
     args: &Args,
     me: &Me,
-    first: crate::client::Session,
+    first: Option<crate::client::Session>,
     id: &str,
     max: u32,
     run: Run,
 ) -> i32 {
-    use std::sync::Mutex;
     let kept = read_session(&args.state, id);
     let mut state = kept.clone().unwrap_or_default();
     // A session this helper has words of is only taken up, never started anew: its output
@@ -605,55 +761,55 @@ fn session_there(
     let mut start = kept.is_none() || state.from == 0;
     // Only a new blank task chat asks for unconfirmed output. Reconnecting
     // the same helper still starts at the last byte delivered to its pipe.
-    let resume_unseen = std::env::var_os("GLINT_LINK_RESUME_UNSEEN").is_some();
-    if resume_unseen {
+    let mut take_up = std::env::var_os("GLINT_LINK_RESUME_UNSEEN").is_some();
+    if take_up {
         state.from = std::fs::read_to_string(session_file(&args.state, id).with_extension("seen"))
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0)
             .min(state.from);
+    }
+    // A chat keeps the place itself, with what it made of the output up to there.
+    if let Some(at) = std::env::var(LINK_RESUME_AT)
+        .ok()
+        .and_then(|at| at.parse().ok())
+    {
+        state.from = at;
+        take_up = true;
+    }
+    if take_up {
         start = false;
     }
-    let mut session = Some(first);
-    let input: Arc<Mutex<Held>> = Arc::new(Mutex::new((None, Vec::new(), false)));
+    let notes = says_notes();
+    let mut session = first;
+    let mut found = session.is_some();
+    let input: Arc<Mutex<Held>> = Arc::default();
     {
         let input = Arc::clone(&input);
         let spawned = std::thread::Builder::new()
             .name("glint-link stdin".into())
-            .spawn(move || {
-                let mut stdin = std::io::stdin();
-                let mut buffer = [0u8; 16 * 1024];
-                loop {
-                    let read = match stdin.read(&mut buffer) {
-                        Ok(0) | Err(_) => 0,
-                        Ok(read) => read,
-                    };
-                    let mut held = input.lock().unwrap_or_else(|e| e.into_inner());
-                    if read == 0 {
-                        held.2 = true;
-                        if let Some(to) = &held.0 {
-                            to.close();
-                        }
-                        break;
-                    }
-                    match &held.0 {
-                        Some(to) => to.write(&buffer[..read]),
-                        // Held while the link is down, and given when it is back.
-                        None => held.1.push(buffer[..read].to_vec()),
-                    }
-                }
-            });
+            .spawn(move || read_input(&input, notes));
         if let Err(error) = spawned {
             eprintln!("Could not read stdin: {error}");
         }
     }
-    let mut stdout = std::io::stdout();
+    let mut stdout = Out {
+        stdout: std::io::stdout(),
+        notes,
+        half: Vec::new(),
+    };
     let mut stderr = std::io::stderr();
-    let mut wait = std::time::Duration::from_secs(1);
+    let mut wait = Duration::from_secs(1);
+    let mut away = false;
     loop {
-        let connected = match session.take() {
-            Some(session) => Ok(session),
-            None => locate_again(args, me),
+        // The machine did not answer when the helper started: it is asked again after a while.
+        let connected = if std::mem::replace(&mut found, true) {
+            match session.take() {
+                Some(session) => Ok(session),
+                None => locate_again(args, me),
+            }
+        } else {
+            Err(Error::Unreachable("The machine did not answer.".into()))
         };
         let attached = connected.and_then(|session| {
             session.attach(crate::client::Attach {
@@ -662,6 +818,7 @@ fn session_there(
                 start,
                 max,
                 run: run.clone(),
+                silent: Some(crate::client::SILENT),
             })
         });
         let running = match attached {
@@ -670,15 +827,16 @@ fn session_there(
                 eprintln!("The session {id} could not start.");
                 return 1;
             }
-            Ok(None) if !resume_unseen && kept.is_some() && state.away_since.is_none() => {
+            Ok(None) if !take_up && kept.is_some() && state.away_since.is_none() => {
                 // Words of a session the host no longer has (it was restarted): start anew.
                 state = SessionState::default();
                 start = true;
                 continue;
             }
             Ok(None) => {
+                stdout.note(LinkNote::Gone).ok();
                 eprintln!("The agent's session there ended while this machine was away.");
-                std::fs::remove_file(session_file(&args.state, id)).ok();
+                forget_session(&args.state, id);
                 return UNREACHABLE;
             }
             Err(Error::Unreachable(why)) => {
@@ -688,6 +846,9 @@ fn session_there(
                     state.back_at = None;
                     write_session(&args.state, id, &state);
                 }
+                if !std::mem::replace(&mut away, true) && stdout.note(LinkNote::Away).is_err() {
+                    return UNREACHABLE;
+                }
                 std::thread::sleep(wait);
                 wait = (wait * 2).min(RETRY_AT_MOST);
                 continue;
@@ -695,35 +856,26 @@ fn session_there(
             Err(error) => return fail(&error),
         };
         start = false;
-        wait = std::time::Duration::from_secs(1);
-        {
-            let mut held = input.lock().unwrap_or_else(|e| e.into_inner());
-            let to = running.input();
-            for bytes in held.1.drain(..) {
-                to.write(&bytes);
-            }
-            if held.2 {
-                to.close();
-            }
-            held.0 = Some(to);
+        wait = Duration::from_secs(1);
+        if stdout.note(LinkNote::On).is_err() {
+            return UNREACHABLE;
         }
         let lost = loop {
             match running.events().recv() {
                 Ok(Event::Stdout(bytes)) => {
-                    if stdout
-                        .write_all(&bytes)
-                        .and_then(|()| stdout.flush())
-                        .is_err()
-                    {
+                    state.from += bytes.len() as u64;
+                    if stdout.write(&bytes, state.from).is_err() {
                         // Whoever read it is gone: the session goes on for the next one.
                         return UNREACHABLE;
                     }
-                    state.from += bytes.len() as u64;
                     write_session(&args.state, id, &state);
                 }
                 Ok(Event::Stderr(bytes)) => {
                     stderr.write_all(&bytes).and_then(|()| stderr.flush()).ok();
                     state.from += bytes.len() as u64;
+                    if stdout.passed(state.from).is_err() {
+                        return UNREACHABLE;
+                    }
                     write_session(&args.state, id, &state);
                 }
                 Ok(Event::Live) => {
@@ -732,13 +884,14 @@ fn session_there(
                         write_session(&args.state, id, &state);
                     }
                 }
+                Ok(Event::Taken(bytes)) => lock(&input).taken(bytes, || running.input()),
                 Ok(Event::Exited(code)) => {
+                    stdout.finish().ok();
                     running.confirm_end();
-                    std::fs::remove_file(session_file(&args.state, id).with_extension("seen")).ok();
                     // Lets the confirmation go before the helper ends.
                     drop(running);
-                    std::fs::remove_file(session_file(&args.state, id)).ok();
-                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    forget_session(&args.state, id);
+                    std::thread::sleep(Duration::from_millis(100));
                     return code.unwrap_or(1);
                 }
                 Ok(Event::Lost(why)) => break why,
@@ -746,10 +899,14 @@ fn session_there(
             }
         };
         log::debug!("link: {lost}");
-        input.lock().unwrap_or_else(|e| e.into_inner()).0 = None;
+        lock(&input).to = None;
         state.away_since = Some(crate::now_secs());
         state.back_at = None;
         write_session(&args.state, id, &state);
+        away = true;
+        if stdout.note(LinkNote::Away).is_err() {
+            return UNREACHABLE;
+        }
     }
 }
 
