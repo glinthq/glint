@@ -89,8 +89,7 @@ language servers, search, a terminal and Git. It draws every pixel itself on the
 - New Task fills in a task from plain text. A task can come from a YouTrack issue (Glint only
   reads there) and can repeat on a schedule.
 - Tasks run by themselves, as many at once as you allow: on this computer, or on a second one you
-  pair by a code or reach over SSH. Work on a second computer has so far been checked only by
-  automated tests.
+  pair by a code. A chat can work there too, which has so far been checked only by automated tests.
 
 **Editor**
 - A rope buffer with multiple cursors, undo grouping, find and replace, bracket matching,
@@ -124,7 +123,7 @@ language servers, search, a terminal and Git. It draws every pixel itself on the
 
 **Extensions and connectors**
 - Glint's own store: TypeScript, Prettier, Biome and Ruff, and MCP servers such as GitHub, Linear,
-  Notion, Figma and Sentry, which every agent then uses.
+  Notion, Figma and Sentry, which every agent on this computer then uses.
 - Thousands more servers from the open MCP Registry. We do not review those, so Glint shows what
   each one runs before you confirm.
 - The color themes, file icon themes and snippets of VS Code extensions: those already
@@ -203,6 +202,7 @@ maker, as it does in the terminal. What Glint itself asks the network for:
 | Your plan's limits | at most every 15 minutes while Glint is in front, if Claude Code is signed in (`glint.agent.usageLimits`: `fromChats` or `off` stops it) | `api.anthropic.com`, with Claude Code's own sign-in. For Codex, Glint asks Codex's own program |
 | GitHub, YouTrack, MCP servers | once you connect them | their servers. A token you give is kept in the system's keychain |
 | A second computer | while this one lets another Glint use it (`glint.host.enabled`, off by default) | it announces itself on the local network |
+| Computers nearby | while the Machines page is open | the local network, and Glint's port on the computers of your Tailscale network |
 
 A crash report stays on your computer. The next start offers to open it, or to put its first lines
 into a new GitHub issue that you read and send yourself.
@@ -371,7 +371,8 @@ More:
   (client-side decorations) with square corners.
 - The macOS app is not notarized and the Windows installer is not signed, so each system asks once
   before the first run.
-- Glint does not open a folder on another machine. Only tasks and agent chats run on one.
+- Glint does not open a folder on another machine. Only tasks and chats of Claude Code and Codex run
+  on one, and it has to be paired by a code.
 - Language servers: no signature help yet. The store installs TypeScript's; for other languages
   Glint uses the project's or your own.
 - No extension of VS Code runs its code here.

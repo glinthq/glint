@@ -3,6 +3,47 @@
 What changed in each version of Glint, newest first. Glint shows this file in its Release
 Notes tab; how a section is written is in docs/RELEASING.md.
 
+## 0.12.0 — 2026-12-31
+
+- **Machines:** The computers that run agents have a page of their own: Show Machines in the
+  palette, or Machines in the View menu. It shows each one's state, how many agents it runs at
+  once and which accounts are signed in there. A new one gets a task only when you choose it,
+  until you let Auto start tasks there.
+- **Machines:** A PC is set up in one pass. Turn on Let Agents Use This PC there and type its six
+  digits here. A list then says what is missing there: Git, the agent, its sign-in, access to the
+  project. Install and Sign In mend most of it from here. The set-up sends no sign-in, key or
+  token of this computer.
+- **Machines:** Paired computers work only on the same version, so update Glint on both. A computer
+  added over SSH takes neither new tasks nor chats: pair it by code.
+- **Work:** New tasks run on a paired PC again; since 0.9.4 only old ones did. The agent there works
+  on a copy of the task. Its steps, notes and documents come back, also what it did while this
+  computer slept, and what you edit here reaches it.
+- **Work:** Auto takes the machine with the smallest share of its agents busy, and New Task names
+  it. The order in `glint.work.runOn` only settles a tie. Roles and Where in an open task are the
+  same lists as in New Task.
+- **Chats:** A new chat with Claude Code or Codex can work on a paired PC: pick it in the menu under
+  the message field. It works there on a branch of its own, from what is pushed, and goes on while
+  this computer sleeps. MCP servers and files that git ignores stay here. Review, Merge and Pull
+  Request work from here, and the last two push the branch. So far only automated tests have tried
+  it.
+- **Chats:** In a wide panel a chat stands in one column in the middle, at most 720 px wide.
+  `glint.agent.maxWidth` changes that, and `0` takes the whole panel, as before.
+- **Agents:** The limits in the status bar take half the room: an agent's mark, the name of a
+  profile you added, and the percent of its fullest limit. From 80% it names the limit, and once
+  the limit is used up it says until when. A click shows that account's limits, a line each.
+- **Agents:** In Agent Profiles a row has bars for the 5-hour limit and the fullest of the others.
+  The switch "Switch here when another account runs out" replaces Pause and Resume.
+- **Extensions:** An extension can show a file as a picture that follows the text as you type, and
+  Open as Text goes back in the same tab. The first one, for Excalidraw drawings, comes to the
+  store right after this release.
+- **Extensions:** An extension can have a panel of its own, with an item in the status bar. Glint
+  draws it, and asks you before the panel sees anything of your chats or tasks. The store has none
+  yet.
+- **Notifications:** A long message is easier to read: its icon and × stand at the first line, and
+  its button goes under the words when they need the room.
+- **Look:** The bright line of pixels under a chat's fade at some zooms is gone, and a switch that
+  is on reaches the end of its track.
+
 ## 0.11.2 — 2026-12-30
 
 - **Panels:** Work, Chats, Extensions, Structure, Search, Problems, Git and GitHub Actions share one

@@ -2670,7 +2670,7 @@ dependencies = [
 
 [[package]]
 name = "glint-agent"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2694,7 +2694,7 @@ dependencies = [
 
 [[package]]
 name = "glint-agent-ui"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glint-agent",
@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "glint-app"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2786,7 +2786,7 @@ dependencies = [
 
 [[package]]
 name = "glint-base"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2823,7 +2823,7 @@ dependencies = [
 
 [[package]]
 name = "glint-editor"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "encoding_rs",
@@ -2846,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "glint-extension-host"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-platform",
  "log",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "glint-extensions"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2878,7 +2878,7 @@ dependencies = [
 
 [[package]]
 name = "glint-extensions-ui"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -2905,7 +2905,7 @@ dependencies = [
 
 [[package]]
 name = "glint-git-ui"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glint-agent",
@@ -2931,7 +2931,7 @@ dependencies = [
 
 [[package]]
 name = "glint-github"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "glint-platform",
@@ -2944,7 +2944,7 @@ dependencies = [
 
 [[package]]
 name = "glint-kit"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-kit",
  "glint-theme",
@@ -2958,14 +2958,14 @@ dependencies = [
 
 [[package]]
 name = "glint-l10n"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "sys-locale",
 ]
 
 [[package]]
 name = "glint-link"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-platform",
  "log",
@@ -2980,7 +2980,7 @@ dependencies = [
 
 [[package]]
 name = "glint-lint"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "dirs 7.0.0",
  "glint-platform",
@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "glint-lsp"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "dirs 7.0.0",
  "gen-lsp-types",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "glint-media"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "block2 0.6.2",
  "glint-platform",
@@ -3027,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "glint-perf-macros"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "perf",
  "quote",
@@ -3036,7 +3036,7 @@ dependencies = [
 
 [[package]]
 name = "glint-pickers"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -3065,11 +3065,11 @@ dependencies = [
 
 [[package]]
 name = "glint-platform"
-version = "0.11.2"
+version = "0.12.0"
 
 [[package]]
 name = "glint-project"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "crossbeam-channel",
  "glint-perf-macros",
@@ -3088,7 +3088,7 @@ dependencies = [
 
 [[package]]
 name = "glint-project-host"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "glint-settings"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -3141,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "glint-shot"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3180,7 +3180,7 @@ dependencies = [
 
 [[package]]
 name = "glint-syntax"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-perf-macros",
  "proptest",
@@ -3240,7 +3240,7 @@ dependencies = [
 
 [[package]]
 name = "glint-tabs"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -3281,7 +3281,7 @@ dependencies = [
 
 [[package]]
 name = "glint-tasks"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "glint-platform",
@@ -3294,7 +3294,7 @@ dependencies = [
 
 [[package]]
 name = "glint-terminal"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "alacritty_terminal",
  "glint-perf-macros",
@@ -3309,7 +3309,7 @@ dependencies = [
 
 [[package]]
 name = "glint-text"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-perf-macros",
  "glint-platform",
@@ -3323,7 +3323,7 @@ dependencies = [
 
 [[package]]
 name = "glint-theme"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-platform",
  "glint-theme",
@@ -3332,7 +3332,7 @@ dependencies = [
 
 [[package]]
 name = "glint-tools"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "glint-agent",
@@ -3358,7 +3358,7 @@ dependencies = [
 
 [[package]]
 name = "glint-ui"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "data-url",
@@ -3378,7 +3378,7 @@ dependencies = [
 
 [[package]]
 name = "glint-update"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3395,7 +3395,7 @@ dependencies = [
 
 [[package]]
 name = "glint-video"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "glint-platform",
  "objc2 0.6.5",
@@ -3413,7 +3413,7 @@ dependencies = [
 
 [[package]]
 name = "glint-work"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "futures-channel",
@@ -3447,7 +3447,7 @@ dependencies = [
 
 [[package]]
 name = "glint-work-ui"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3474,7 +3474,7 @@ dependencies = [
 
 [[package]]
 name = "glint-youtrack"
-version = "0.11.2"
+version = "0.12.0"
 dependencies = [
  "chrono",
  "log",
