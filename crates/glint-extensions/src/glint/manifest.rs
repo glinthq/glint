@@ -22,7 +22,7 @@ use serde_json::Value;
 
 pub use code::{
     Code, CommandContribution, CommandNames, ConfigurationKey, PanelAccess, PanelContribution,
-    ViewContribution, name_fits,
+    ViewContribution, is_panel_id, name_fits,
 };
 pub use glint_extension_host::{Hook, Permissions};
 

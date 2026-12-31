@@ -441,7 +441,8 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   changes one tab for the other, and offers the extension, in `workspace/file_views.rs`.
 - A panel is an optional command and tool tab. `workspace/extension_panels` keeps a session per
   installed panel and projects the eligible windows' live chats and Work snapshots after a grant.
-  `glint_base::panel` checks each returned view and owns the bounded queue and local state format.
+  `glint_extensions::glint::panel` checks the returned view without GPUI. The `extension_panel`
+  fuzz target exercises the same checks. `glint_base::panel` owns the bounded queue and local state.
   `glint_tabs::items::extension_panel` draws it with Glint Kit. Guest code gets a fresh instance
   per update and no way to send a reply. The native controls and `glint_agent_ui::agent::panel`
   resolve the current request by its ticket. The host checks access again before delivery.

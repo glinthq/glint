@@ -12,11 +12,12 @@ use glint_agent_ui::agent::{
 use glint_base::{
     config, extensions,
     notifications::Notification,
-    panel::{Mailbox, SourcesChanged, StateFile, View},
+    panel::{Mailbox, SourcesChanged, StateFile},
 };
 use glint_extensions::glint::{
     Installed,
     manifest::{PanelAccess, PanelContribution},
+    panel::View,
 };
 use glint_l10n::{Locale, tr};
 use glint_project_host::extension_host;

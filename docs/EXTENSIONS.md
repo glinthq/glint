@@ -610,7 +610,7 @@ Each gesture arrives with the latest snapshot. Read `event.type` to tell them ap
 Return one complete JSON object, or a short error sentence. An empty object is
 valid. Unknown properties and invalid targets reject the whole response, including
 its state and timer. Return the previous state again to keep it. Glint validates
-the [view and its limits](../crates/glint-base/src/panel.rs) before showing it.
+the [view and its limits](../crates/glint-extensions/src/glint/panel.rs) before showing it.
 
 | Optional key | Value |
 | --- | --- |

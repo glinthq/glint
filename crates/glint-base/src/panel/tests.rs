@@ -1,5 +1,6 @@
 use super::*;
 use glint_extensions::glint::manifest::{PanelAccess, PanelContribution};
+use glint_extensions::glint::panel::{Invalid, Tone, View};
 use serde_json::json;
 
 fn panel() -> PanelContribution {

@@ -330,7 +330,7 @@ impl<'a> Reader<'a> {
         let fields = self.fields(object, &["id", "title", "l10n", "statusBar", "access"])?;
         let id_prop = self.required(&fields, "id", object)?;
         let id = self.string(id_prop)?;
-        if !is_name_of(&id, extension) || id.len() > 128 {
+        if !is_panel_id(&id, extension) {
             return Err(self.error(
                 range_of(&id_prop.value),
                 format!("a panel id must start with `{extension}.` and fit in 128 bytes"),
@@ -668,6 +668,11 @@ fn is_name_of(name: &str, extension: &str) -> bool {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         })
+}
+
+/// The identifier accepted by both the manifest and the panel's state store.
+pub fn is_panel_id(name: &str, extension: &str) -> bool {
+    name.len() <= 128 && super::is_id(extension) && is_name_of(name, extension)
 }
 
 /// Why a value is not one its schema takes; the text follows the value's name.

@@ -2868,6 +2868,7 @@ dependencies = [
  "log",
  "ring",
  "semver",
+ "serde",
  "serde_json",
  "tar",
  "thiserror 2.0.21",

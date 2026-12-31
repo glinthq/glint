@@ -6,8 +6,9 @@ mod sources;
 
 use super::{Dock, Workspace, pane};
 use glint_base::extensions;
-use glint_base::panel::{SourcesChanged, Tone};
+use glint_base::panel::SourcesChanged;
 use glint_extensions::glint::manifest::PanelContribution;
+use glint_extensions::glint::panel::Tone;
 use glint_kit::tokens::rem;
 use glint_tabs::items::extension_panel::{Content, PanelItem, title};
 use glint_ui::{InfoBar, InfoItem, Says as _};
