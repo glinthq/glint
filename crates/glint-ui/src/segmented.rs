@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use glint_kit::tabs::{TabsList, TabsTrigger};
 use gpui_kit::{
-    App, ElementId, IntoElement, ParentElement as _, RenderOnce, SharedString, Window,
-    prelude::FluentBuilder as _,
+    App, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    SharedString, Window, prelude::FluentBuilder as _,
 };
 use smallvec::SmallVec;
 
@@ -64,6 +64,7 @@ impl RenderOnce for SegmentedControl {
         let items = self.items.into_iter().enumerate();
         TabsList::new(self.id).children(items.map(|(ix, label)| {
             TabsTrigger::new(("segment", ix))
+                .debug_selector(move || format!("segment-{ix}"))
                 .active(ix == selected)
                 .child(label)
                 .when_some(handler.clone(), |tab, handler| {

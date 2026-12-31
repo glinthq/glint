@@ -19,8 +19,8 @@ use glint_tasks::{Config, Stage};
 use glint_work_ui::list::{self, ListState};
 use glint_work_ui::panel::{self, BranchState, Fold, PainPoint, tabs};
 use glint_work_ui::{
-    ChatLinks, Group, Line, Loading, NewTask, Overview, PanelTab, SPINNER_DELAY, Snapshot,
-    TaskPanel, WorkEvent, WorkList, make_task, make_task_with, read_snapshot,
+    BranchInfo, ChatLinks, Group, Line, Loading, NewTask, Overview, PanelTab, SPINNER_DELAY,
+    Snapshot, TaskPanel, WorkEvent, WorkList, make_task, make_task_with, read_snapshot,
 };
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -587,13 +587,14 @@ fn tabs_only_when_there_is_something(cx: &mut TestAppContext) {
     project.write("tasks/004-found/research.md", "# R\n");
     let snap = project.read();
     let branch = snap.task(2).and_then(|entry| entry.branch.as_ref());
+    assert_eq!(branch.map(BranchInfo::totals), Some((2, 0)));
     let changed = branch.expect("the branch").files.iter();
     let changed: Vec<_> = changed.map(|file| file.path.as_path()).collect();
     assert_eq!(changed, [Path::new("b.txt")]);
     let of = |number: u32| tabs(snap.task(number).expect("the task"));
     let overview = PanelTab::Overview;
     assert_eq!(of(1), [overview]);
-    assert_eq!(of(2), [overview, PanelTab::Spec, PanelTab::Changes(2, 0)]);
+    assert_eq!(of(2), [overview, PanelTab::Spec, PanelTab::Changes]);
     assert_eq!(of(3), [overview, PanelTab::Research, PanelTab::Spec]);
     assert_eq!(of(4), [overview, PanelTab::Research]);
 

@@ -55,8 +55,8 @@ pub enum PanelTab {
     Research,
     /// Its spec.
     Spec,
-    /// What its branch changes: lines added and removed.
-    Changes(u32, u32),
+    /// What its branch changes. How many lines stands in the header, on the branch's line, and only there.
+    Changes,
 }
 
 impl PanelTab {
@@ -66,12 +66,8 @@ impl PanelTab {
             PanelTab::Overview => tr!(locale, "Overview").to_string(),
             PanelTab::Research => tr!(locale, "Research").to_string(),
             PanelTab::Spec => tr!(locale, "Spec").to_string(),
-            PanelTab::Changes(a, r) => format!("{} +{a} −{r}", tr!(locale, "Changes")),
+            PanelTab::Changes => tr!(locale, "Changes").to_string(),
         }
-    }
-
-    fn same_kind(self, other: PanelTab) -> bool {
-        std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
 }
 
@@ -85,9 +81,8 @@ pub fn tabs(entry: &TaskEntry) -> Vec<PanelTab> {
     if entry.spec().is_some() {
         tabs.push(PanelTab::Spec);
     }
-    if let Some(branch) = &entry.branch {
-        let (a, r) = branch.totals();
-        tabs.push(PanelTab::Changes(a, r));
+    if entry.branch.is_some() {
+        tabs.push(PanelTab::Changes);
     }
     tabs
 }
@@ -1025,12 +1020,10 @@ impl TaskPanel {
         }
         self.entry = entry;
         self.chats = chats;
-        if let Some(entry) = &self.entry {
-            let tabs = tabs(entry);
-            match tabs.iter().find(|t| t.same_kind(self.tab)) {
-                Some(tab) => self.tab = *tab,
-                None => self.tab = PanelTab::Overview,
-            }
+        if let Some(entry) = &self.entry
+            && !tabs(entry).contains(&self.tab)
+        {
+            self.tab = PanelTab::Overview;
         }
         cx.notify();
     }
@@ -2694,21 +2687,28 @@ impl Render for TaskPanel {
         let bar = (tabs.len() > 1).then(|| {
             let picks = tabs.clone();
             let this = cx.entity().downgrade();
+            let control = SegmentedControl::new("task-tabs", tabs.iter().map(|t| t.label(locale)))
+                .selected(selected)
+                .on_select(move |ix, _, cx| {
+                    if let (Some(this), Some(tab)) = (this.upgrade(), picks.get(ix).copied()) {
+                        this.update(cx, |this, cx| this.show_tab(tab, cx));
+                    }
+                });
+            // The control centers its tabs, so in a panel narrower than they are the first would stick
+            // out on the left. It is never narrower than its tabs here; the bar scrolls instead.
             div().flex_none().px(px(8.)).pt(px(8.)).child(
-                SegmentedControl::new("task-tabs", tabs.iter().map(|t| t.label(locale)))
-                    .selected(selected)
-                    .on_select(move |ix, _, cx| {
-                        if let (Some(this), Some(tab)) = (this.upgrade(), picks.get(ix).copied()) {
-                            this.update(cx, |this, cx| this.show_tab(tab, cx));
-                        }
-                    }),
+                div()
+                    .id("task-tab-bar")
+                    .flex()
+                    .overflow_x_scroll()
+                    .child(div().flex_none().min_w_full().child(control)),
             )
         });
         let body = match self.tab {
             PanelTab::Overview => self.render_overview(&entry, cx),
             PanelTab::Research => self.render_document(entry.research(), cx),
             PanelTab::Spec => self.render_document(entry.spec(), cx),
-            PanelTab::Changes(..) => self.render_changes(&entry, cx),
+            PanelTab::Changes => self.render_changes(&entry, cx),
         };
         let header = self.render_header(&entry, cx);
         root.child(header)

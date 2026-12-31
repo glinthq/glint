@@ -22,7 +22,7 @@ use glint_tasks::{Config, Place, Role, Stage};
 use glint_work_ui::activity::{StepState, activity_lines, steps_part};
 use glint_work_ui::gates::{ReviewerRounds, review_part};
 use glint_work_ui::next_step::{StepMove, lesson_text, next_step};
-use glint_work_ui::panel::roles_part;
+use glint_work_ui::panel::{roles_part, tabs};
 use glint_work_ui::{
     BranchInfo, ChangedFile, Doing, MachineCount, MergeProgress, ReviewData, RoleChats,
     RolesConfig, RunNote, TaskEntry, TaskPanel, Turn, Waits, WorkEvent, You,
@@ -484,6 +484,48 @@ fn the_pickers_are_one_column(cx: &mut TestAppContext) {
     pick(cx, window, "task-where", "Home PC · 0/4");
     let events: Vec<String> = events.borrow().iter().map(|e| format!("{e:?}")).collect();
     assert_eq!(events, ["SetMachine(1, \"pc\")"]);
+}
+
+/// The lines a branch adds and removes stand once, in the header's line of the branch and not on the
+/// Changes tab too. All four tabs fit a panel of its usual width, and in a narrower one the first tab
+/// stays where it was instead of sticking out of the bar.
+#[gpui_kit::test]
+fn the_tabs_stay_in_the_bar(cx: &mut TestAppContext) {
+    let project = Project::folder();
+    project.task("001-tabs", "stage: in-progress", "# A task");
+    project.write("tasks/001-tabs/research.md", "# R\n");
+    project.write("tasks/001-tabs/spec.md", "# S\n");
+    let mut entry = project.read().task(1).expect("the task").clone();
+    entry.branch = Some(BranchInfo {
+        files: vec![ChangedFile {
+            path: "a.rs".into(),
+            kind: CommitFileKind::Modified,
+            lines: Some((1234, 567)),
+        }],
+        ..BranchInfo::default()
+    });
+    let names = |locale| tabs(&entry).into_iter().map(move |tab| tab.label(locale));
+    let english: Vec<_> = names(En).collect();
+    assert_eq!(english, ["Overview", "Research", "Spec", "Changes"]);
+    let russian: Vec<_> = names(Ru).collect();
+    assert_eq!(russian, ["Обзор", "Исследование", "Спека", "Изменения"]);
+
+    let (window, panel) = open(cx, TaskPanel::new);
+    show(&panel, &entry, Vec::new(), cx);
+    for locale in [En, Ru] {
+        cx.update(|cx| glint_ui::set_locale(locale, cx));
+        let mut tabs_at = |width| {
+            VisualTestContext::from_window(window, cx).simulate_resize(size(px(width), px(700.)));
+            frame(cx, window);
+            ["segment-0", "segment-3"].map(|tab| bounds(cx, window, tab).expect(tab))
+        };
+        let [first, _] = tabs_at(900.);
+        let [usual, last] = tabs_at(340.);
+        assert_eq!(usual.left(), first.left(), "{locale:?}");
+        assert!(last.right() <= px(340. - 8.), "{locale:?}: {last:?}");
+        let [narrow, _] = tabs_at(220.);
+        assert_eq!(narrow.left(), first.left(), "{locale:?}");
+    }
 }
 
 /// "Move to a QA Task" makes an Inbox task that holds the finding and marks it moved, once; this

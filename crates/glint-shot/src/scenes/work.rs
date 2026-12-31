@@ -1760,7 +1760,7 @@ fn work_steps(shot: WorkShot) -> Vec<Step> {
                 matches!(
                     (shot, tab),
                     (WorkShot::Spec, glint_work_ui::PanelTab::Spec)
-                        | (WorkShot::Changes, glint_work_ui::PanelTab::Changes(..))
+                        | (WorkShot::Changes, glint_work_ui::PanelTab::Changes)
                 )
             })
         });

@@ -3124,7 +3124,9 @@ external merge adds "Branch merged" and leaves the card in its column.
   - **Folds**, closed: About the task (its text and files), Decisions · N (the owner's),
     Notes · N (the builder's notes and pain points), Settings (autostart, owns, where checks
     come from). Part headings are small muted capitals.
-  Research, Spec and Changes tabs appear only when there is something to show. Any other tab:
+  Research, Spec and Changes tabs appear only when there is something to show. How many lines
+  changed stands on the branch's line alone, not on the Changes tab too (the owner, 2026-12-31). In
+  a panel narrower than its tabs the bar scrolls, and the first tab stays at its edge. Any other tab:
   "This tab is not part of a task." with "Open Work".
 - **A done task's worktree** goes, with its build folders, when the task moves to Done. One
   notification says so: the task, the size freed, the branch that keeps its commits, and Undo while
