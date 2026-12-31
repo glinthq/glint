@@ -1,7 +1,7 @@
 //! What the parts of a chat do: a copied block says so, a step opens, a file's × is not the file,
 //! and a conversation follows its end until one scrolls away from it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use glint_kit::trace::{
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AppContext as _, InteractiveElement as _, IntoElement as _, Modifiers, ParentElement as _,
-    Rgba, Styled as _, TestAppContext, VisualTestContext, div, px,
+    Rgba, Styled as _, TestAppContext, VisualTestContext, div, px, red,
 };
 
 use crate::support::show;
@@ -170,4 +170,46 @@ fn a_conversation_follows_its_end_until_one_scrolls_away(cx: &mut TestAppContext
     state.update(window, |state, cx| state.scroll_to_end(cx));
     wait(window, 1);
     assert!(window.debug_bounds("row 29").is_some());
+}
+
+/// A row is cut where the fade over it ends, at every zoom and height: a line of pixels left below it
+/// would show slices of letters at their full brightness.
+#[gpui_kit::test]
+fn no_line_of_a_row_shows_under_the_fade(cx: &mut TestAppContext) {
+    let state = cx.new(|cx| MessageScrollerState::new(2, cx));
+    let height = Rc::new(Cell::new(px(200.)));
+    let window = show(cx, {
+        let (state, height) = (state.clone(), height.clone());
+        move |_, _| {
+            div()
+                .w(px(300.))
+                .h(height.get())
+                .child(
+                    MessageScroller::new("chat", state.clone(), |_, _, _| {
+                        div().h(px(900.)).bg(red())
+                    })
+                    .size_full(),
+                )
+                .into_any_element()
+        }
+    });
+    for zoom in [1., 1.2, 1.44, 1.728] {
+        window.update(|window, cx| window.set_zoom(zoom, cx));
+        for high in 200..300_u16 {
+            height.set(px(f32::from(high)));
+            state.update(window, |state, cx| state.scroll_to_item(0, cx));
+            wait(window, 1);
+            let quads = window.update(|window, _| window.painted_quads());
+            let fade = quads
+                .iter()
+                .find(|quad| quad.background.as_solid().is_none())
+                .expect("a fade");
+            let row = quads
+                .iter()
+                .find(|quad| quad.background.as_solid() == Some(red()))
+                .expect("a row");
+            let shown = row.bounds.intersect(&row.content_mask.bounds);
+            assert_eq!(shown.bottom(), fade.bounds.bottom(), "{high} px at {zoom}");
+        }
+    }
 }

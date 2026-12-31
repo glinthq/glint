@@ -4034,8 +4034,14 @@ impl Window {
     #[inline]
     fn cover_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
-        let left = floor_to_device_pixel(bounds.left().0, scale_factor);
-        let top = floor_to_device_pixel(bounds.top().0, scale_factor);
+        // Glint patch (clip edges): layout puts an edge on a device pixel and says where that is
+        // in logical ones. At a scale like 2.88 (a zoom of 144% on a Retina screen) the way back,
+        // `pixel / scale * scale`, may end a few ten-thousandths past the pixel, and rounding
+        // outward would then add a whole line of pixels that belongs to a neighbor. So an edge
+        // this close to a device pixel is on it.
+        let hair = 1. / 64. / scale_factor;
+        let left = floor_to_device_pixel(bounds.left().0 + hair, scale_factor);
+        let top = floor_to_device_pixel(bounds.top().0 + hair, scale_factor);
         // Rounding outward would turn an empty region into a 1px strip at
         // fractional positions, so return a zero size instead. Negative
         // sizes become zero too, because the blurred shadow shader draws a
@@ -4046,8 +4052,8 @@ impl Window {
                 Size::default(),
             );
         }
-        let right = ceil_to_device_pixel(bounds.right().0, scale_factor).max(left);
-        let bottom = ceil_to_device_pixel(bounds.bottom().0, scale_factor).max(top);
+        let right = ceil_to_device_pixel(bounds.right().0 - hair, scale_factor).max(left);
+        let bottom = ceil_to_device_pixel(bounds.bottom().0 - hair, scale_factor).max(top);
         Bounds::from_corners(
             point(ScaledPixels(left), ScaledPixels(top)),
             point(ScaledPixels(right), ScaledPixels(bottom)),

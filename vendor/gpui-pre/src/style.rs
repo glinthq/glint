@@ -9,7 +9,7 @@ use crate::{
     CornersRefinement, CursorStyle, DefiniteLength, DevicePixels, Edges, EdgesRefinement, Font,
     FontFallbacks, FontFeatures, FontStyle, FontWeight, GridLocation, Hsla, Length, Pixels, Point,
     PointRefinement, Rgba, SharedString, Size, SizeRefinement, Styled, TextRun, Window, black, phi,
-    point, px, quad, rems, size,
+    point, px, quad, rems, size, util::round_stroke_to_device_pixel,
 };
 use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
@@ -639,6 +639,7 @@ impl Style {
         &self,
         bounds: Bounds<Pixels>,
         rem_size: Pixels,
+        scale_factor: f32,
     ) -> Option<ContentMask<Pixels>> {
         match self.overflow {
             Point {
@@ -653,10 +654,16 @@ impl Style {
                     .border_color
                     .is_some_and(|color| !color.is_transparent())
                 {
-                    min.x += self.border_widths.left.to_pixels(rem_size);
-                    max.x -= self.border_widths.right.to_pixels(rem_size);
-                    min.y += self.border_widths.top.to_pixels(rem_size);
-                    max.y -= self.border_widths.bottom.to_pixels(rem_size);
+                    // Glint patch (clip edges): as wide as the border is laid out and painted, a
+                    // whole number of device pixels. The width that was asked for, 2.88 of them
+                    // at a zoom of 144%, would let the content show under the border's inner one.
+                    let widths = self.border_widths.to_pixels(rem_size).map(|width| {
+                        px(round_stroke_to_device_pixel(width.0, scale_factor) / scale_factor)
+                    });
+                    min.x += widths.left;
+                    max.x -= widths.right;
+                    min.y += widths.top;
+                    max.y -= widths.bottom;
                 }
 
                 let bounds = match (
