@@ -86,10 +86,8 @@ impl MachinePick {
                     .text_color(t.text.muted)
                     .child(self.beside.clone()),
             )
-            // What the row does not show whole is in its tooltip.
-            .when(self.cannot, |row| {
-                row.tip(move |_, _| glint_ui::tooltip(whole.clone()))
-            })
+            // A long name is cut, and a reason is short here: the tooltip says it whole.
+            .tip(move |_, _| glint_ui::tooltip(whole.clone()))
     }
 }
 

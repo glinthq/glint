@@ -25,6 +25,7 @@ pub(crate) const LIGHT: &[&str] = &[
     "machines-code",
     "machines-setup",
     "machines-setup-install",
+    "machines-setup-failed",
     "machines-setup-sign-in",
     "host-code",
     "work-on-pc",
@@ -93,7 +94,7 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
 
 /// The settings of the scenes of other machines: the agent profiles, a PC paired by code and an old
 /// laptop over SSH, and Auto, which may start tasks on the PC and here.
-const MACHINE_SETTINGS: &str = r#"{
+pub(super) const MACHINE_SETTINGS: &str = r#"{
     "glint.agent.profiles": [
         {"id": "work", "name": "Claude · work", "agent": "claude", "model": "opus"},
         {"id": "personal", "name": "Claude · personal", "agent": "claude"},
@@ -118,6 +119,8 @@ enum PageShot {
     Setup,
     /// An installer that runs there.
     Install,
+    /// An installer that did not work.
+    InstallFailed,
     /// A sign-in there: its page is open in this computer's browser and gives a code to type here.
     SignIn,
     /// Add over SSH, with the hosts of `~/.ssh/config`.
@@ -132,7 +135,7 @@ enum PageShot {
 fn page_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
     use glint_l10n::Locale::{En, Ru};
     use glint_platform::Platform::{Linux, Mac, Windows};
-    let all: [(PageShot, &[(&'static str, _, _)]); 8] = [
+    let all: [(PageShot, &[(&'static str, _, _)]); 9] = [
         (
             PageShot::Machines,
             &[
@@ -165,6 +168,13 @@ fn page_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
             &[
                 ("machines-setup-install", Mac, En),
                 ("ru-machines-setup-install", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::InstallFailed,
+            &[
+                ("machines-setup-failed", Mac, En),
+                ("ru-machines-setup-failed", Mac, Ru),
             ],
         ),
         (
@@ -270,14 +280,19 @@ fn page_steps(shot: PageShot, open_files: &Arc<StepFn>) -> Vec<Step> {
                 {
                     page.update(cx, |page, cx| page.set_query("482 91", window, cx));
                 }
-                if shot == PageShot::Install {
-                    ws.stand_in_setup("pc", Some(installing()), None, window, cx);
+                if matches!(shot, PageShot::Install | PageShot::InstallFailed) {
+                    let failed = shot == PageShot::InstallFailed;
+                    let shown = installing(failed, glint_ui::locale(cx));
+                    ws.stand_in_setup("pc", Some(shown), None, window, cx);
                 }
             }
         }),
         step(|_, _, _| {}),
     ];
-    if matches!(shot, PageShot::Setup | PageShot::Install | PageShot::SignIn) {
+    if matches!(
+        shot,
+        PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn
+    ) {
         steps.push(click_on("machines-check"));
         steps.push(step(|_, _, _| {}));
     }
@@ -316,10 +331,11 @@ fn reports(shot: PageShot, platform: glint_platform::Platform) -> HashMap<String
         ],
         origin: Origin::NoProject,
         platform: Some(platform),
-        ..Report::default()
     };
     let account = match shot {
-        PageShot::Setup | PageShot::Install | PageShot::SignIn => Account::SignedOut,
+        PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn => {
+            Account::SignedOut
+        }
         _ => signed_in("anna@example.com · max"),
     };
     let there = Report {
@@ -355,17 +371,24 @@ fn seconds_now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
-/// The installer of Codex at work on the PC.
-fn installing() -> glint_pickers::setup_card::Installing {
-    glint_pickers::setup_card::Installing {
-        program: Program::Codex,
-        lines: [
+/// The installer of Codex on the PC, at work or `failed`.
+fn installing(failed: bool, locale: glint_l10n::Locale) -> glint_pickers::setup_card::Installing {
+    let lines = if failed {
+        [
+            "npm error code ENOTFOUND",
+            "npm error network request to https://registry.npmjs.org/@openai%2fcodex failed",
+        ]
+    } else {
+        [
             "npm http fetch GET 200 https://registry.npmjs.org/@openai%2fcodex 412ms",
             "npm http fetch GET 200 https://registry.npmjs.org/@openai/codex/-/codex.tgz 3108ms",
         ]
-        .map(str::to_owned)
-        .to_vec(),
-        failed: None,
+    };
+    let error = glint_pickers::machine_setup::InstallError::Code(1);
+    glint_pickers::setup_card::Installing {
+        program: Program::Codex,
+        lines: lines.map(str::to_owned).to_vec(),
+        failed: failed.then(|| error.text(locale)),
     }
 }
 

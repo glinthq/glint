@@ -109,6 +109,9 @@ impl Workspace {
         let Some(asking) = self.asking(id, cx) else {
             return;
         };
+        // An installer that failed is a matter of the pass before: this one says what is there.
+        let installs = &mut self.machines.setup.installs;
+        installs.retain(|of, install| of != id || install.shown.failed.is_none());
         let report = self.machines.reports.entry(id.to_owned()).or_default();
         *report = report.starts(machine_setup::everyone(&asking.profiles));
         let (say, heard) = futures_channel::mpsc::unbounded();
@@ -421,7 +424,10 @@ impl Workspace {
                 };
                 this.update_in(cx, |this, window, cx| match ended {
                     Ok(()) => this.look_for_installed(&machine, program, window, cx),
-                    Err(why) => this.install_failed(&machine, why, window, cx),
+                    Err(error) => {
+                        let why = error.text(glint_ui::locale(cx));
+                        this.install_failed(&machine, why, window, cx);
+                    }
                 })
                 .ok();
                 break;

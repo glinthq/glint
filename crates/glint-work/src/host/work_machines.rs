@@ -272,8 +272,13 @@ pub(super) fn limit_of(settings: &GlintSettings, id: &str) -> usize {
 
 /// The machines of `glint.work.runOn` that exist, in order; `local` when none does.
 pub(super) fn run_on(settings: &GlintSettings) -> Vec<String> {
+    run_on_of(&settings.work_run_on, settings)
+}
+
+/// [`run_on`] as it would be with `listed` for `glint.work.runOn`: one layer's own list.
+pub fn run_on_of(listed: &[String], settings: &GlintSettings) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for id in &settings.work_run_on {
+    for id in listed {
         let id = id.trim();
         let known = id == LOCAL_MACHINE || machine_settings(settings, id).is_some();
         if known && !out.iter().any(|o| o == id) {

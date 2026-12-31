@@ -279,19 +279,20 @@ impl Report {
             .map(|(_, account)| account)
     }
 
-    /// Claude's account there: that of the first profile signed in, else the default one's.
-    fn claude_account(&self) -> &Account {
+    /// Claude's account there: that of the first profile signed in, else the default one's. With
+    /// the profile's name, when it is not the default one.
+    fn claude_account(&self) -> (Option<&str>, &Account) {
         let of_claude = || {
             self.accounts
                 .iter()
                 .filter(|(who, _)| who.agent == Agent::Claude)
-                .map(|(_, account)| account)
+                .map(|(who, account)| (who.name.as_deref(), account))
         };
         of_claude()
-            .find(|account| matches!(account, Account::SignedIn(_)))
-            .or_else(|| of_claude().find(|account| **account == Account::Checking))
+            .find(|(_, account)| matches!(account, Account::SignedIn(_)))
+            .or_else(|| of_claude().find(|(_, account)| **account == Account::Checking))
             .or_else(|| of_claude().next())
-            .unwrap_or(&Account::Unknown)
+            .unwrap_or((None, &Account::Unknown))
     }
 
     /// How many things are left before tasks can run there. Codex is never one of them, and
@@ -302,7 +303,7 @@ impl Report {
             Found::Yes => Some(0),
             Found::No => Some(1),
         };
-        let account = match (self.claude, self.claude_account()) {
+        let account = match (self.claude, self.claude_account().1) {
             // It cannot be signed in before it is there.
             (Found::No, _) => Some(1),
             (Found::Asking, _) | (_, Account::Checking) => None,
@@ -351,14 +352,18 @@ impl Report {
         }
     }
 
+    /// The programs that tasks need and it lacks.
+    pub fn missing(&self) -> Vec<Program> {
+        [Program::Git, Program::Claude]
+            .into_iter()
+            .filter(|program| self.found(*program) == Found::No)
+            .collect()
+    }
+
     /// [`Report::header_in`] for this computer: the names of what is missing, as nothing here says
     /// them otherwise.
     pub fn header_here(&self, locale: Locale) -> String {
-        let missing: Vec<&str> = [Program::Git, Program::Claude]
-            .into_iter()
-            .filter(|program| self.found(*program) == Found::No)
-            .map(Program::name)
-            .collect();
+        let missing: Vec<&str> = self.missing().into_iter().map(Program::name).collect();
         if missing.is_empty() {
             return match self.left() {
                 Left::Things(1..) => tr!(locale, "Nobody is signed in to Claude here").to_owned(),
@@ -427,10 +432,14 @@ impl Report {
         if self.claude == Found::No {
             return row.says(Mark::Left, tr!(locale, "needs Claude Code first"));
         }
-        match self.claude_account() {
+        let (profile, account) = self.claude_account();
+        match account {
             _ if self.claude == Found::Asking => row.asking(locale),
             Account::Checking => row.asking(locale),
-            Account::SignedIn(who) => row.says(Mark::Good, who),
+            Account::SignedIn(who) => match profile {
+                Some(profile) => row.says(Mark::Good, format!("{profile}: {who}")),
+                None => row.says(Mark::Good, who),
+            },
             Account::SignedOut => row
                 .says(Mark::Left, tr!(locale, "not signed in there"))
                 .fix(Fix::SignIn(Agent::Claude.as_str().to_owned())),
@@ -797,12 +806,53 @@ fn ask_origin(asking: &Asking, machine: &Machine, has_git: bool) -> Origin {
 }
 
 /// What an installer that runs there says.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum InstallNews {
     /// More lines of its output.
     Output(Vec<String>),
-    /// It ended; with the exit code of a failure, or why it did not run.
-    Ended(Result<(), String>),
+    /// It ended, or did not run.
+    Ended(Result<(), InstallError>),
+}
+
+/// Why an installer did not do its work.
+#[derive(Debug)]
+pub enum InstallError {
+    /// The machine did not answer.
+    Unreached(Refusal),
+    /// It could not be started, or its end could not be waited for.
+    Run(std::io::Error),
+    /// It ended with this exit code.
+    Code(i32),
+    /// A signal ended it.
+    Signal,
+}
+
+impl InstallError {
+    /// The error as it is shown, in `locale`; its cause speaks as it does.
+    pub fn text(&self, locale: Locale) -> String {
+        match self {
+            InstallError::Unreached(why) => why.to_string(),
+            InstallError::Run(error) => error.to_string(),
+            InstallError::Code(code) => tr!(locale, "exit code {code}", code = code),
+            InstallError::Signal => tr!(locale, "It was stopped there.").to_owned(),
+        }
+    }
+}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text(Locale::En))
+    }
+}
+
+impl std::error::Error for InstallError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            InstallError::Unreached(why) => Some(why),
+            InstallError::Run(error) => Some(error),
+            InstallError::Code(_) | InstallError::Signal => None,
+        }
+    }
 }
 
 /// An installer that runs on another machine. Dropping it stops the installer.
@@ -835,7 +885,7 @@ impl Install {
                 }
             });
         if let Err(error) = spawned {
-            told(InstallNews::Ended(Err(error.to_string())));
+            told(InstallNews::Ended(Err(InstallError::Run(error))));
         }
         install
     }
@@ -881,8 +931,8 @@ fn run_installer(
     stopped: &AtomicBool,
     running: &std::sync::Mutex<Option<std::process::Child>>,
     say: &(dyn Fn(InstallNews) + Sync),
-) -> Result<(), String> {
-    let machine = asking.reach().map_err(|why| why.to_string())?;
+) -> Result<(), InstallError> {
+    let machine = asking.reach().map_err(InstallError::Unreached)?;
     let line = program.install_command(machine.platform);
     let mut carrier = machine.carry(&installer(line, machine.platform));
     carrier
@@ -895,7 +945,7 @@ fn run_installer(
         if stopped.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let mut child = carrier.spawn_alone().map_err(|error| error.to_string())?;
+        let mut child = carrier.spawn_alone().map_err(InstallError::Run)?;
         let pipes = (child.stdout.take(), child.stderr.take());
         *running = Some(child);
         pipes
@@ -917,11 +967,11 @@ fn run_installer(
     let Some(mut child) = lock(running).take() else {
         return Ok(());
     };
-    let ended = child.wait().map_err(|error| error.to_string())?;
+    let ended = child.wait().map_err(InstallError::Run)?;
     match ended.code() {
         Some(0) => Ok(()),
-        Some(code) => Err(format!("exit code {code}")),
-        None => Err(String::new()),
+        Some(code) => Err(InstallError::Code(code)),
+        None => Err(InstallError::Signal),
     }
 }
 
@@ -1009,6 +1059,17 @@ mod tests {
         ));
         assert_eq!(report.header_in(Locale::En), "Ready for tasks");
         assert!(report.is_ready());
+        // Signed in to a profile alone, it is ready too: the row says which one.
+        report.accounts[0].1 = Account::SignedOut;
+        let work = Who {
+            key: "work".into(),
+            agent: Agent::Claude,
+            name: Some("Work".into()),
+        };
+        let account = Account::SignedIn("me@office.dev".into());
+        report.accounts.push((work, account));
+        assert!(report.is_ready());
+        assert_eq!(report.rows(true, Locale::En)[2].says, "Work: me@office.dev");
         for origin in [Origin::NoProject, Origin::None] {
             report.hear(Answer::Origin(origin));
             assert!(report.is_ready());

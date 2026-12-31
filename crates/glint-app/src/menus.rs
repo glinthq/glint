@@ -161,10 +161,7 @@ pub fn menus(platform: Platform, locale: Locale) -> Vec<Menu> {
         MenuItem::action(tr!(locale, "Files"), FocusFiles),
         MenuItem::action("Git", FocusGit),
         MenuItem::action(tr!(locale, "Problems"), FocusProblems),
-        MenuItem::action(
-            tr!(locale, "Machines"),
-            crate::workspace::machines_page::MachinesShow,
-        ),
+        MenuItem::action(tr!(locale, "Machines"), MachinesShow),
     ];
     if !mac {
         // macOS keeps it in the Window menu.

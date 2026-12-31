@@ -19,13 +19,14 @@ use std::time::Duration;
 
 use glint_app::workspace::Workspace;
 use glint_link::Host;
-use glint_pickers::machine_setup::{Mark, Need, Program};
+use glint_pickers::machine_setup::{Found, Mark, Need, Program};
 use glint_pickers::machines::{self, Refusal};
 use glint_pickers::machines_picker::MachinesPicker;
 use glint_pickers::setup_card::{Setup, SetupCard, SignInStep};
 use glint_platform::Platform;
 use glint_settings::settings::MachineSettings;
 use glint_settings::settings::worktree_setup::WorktreeCommands;
+use glint_tabs::items::terminal::TerminalTool;
 use glint_tasks::Stage;
 use glint_tasks::fix::Step;
 use glint_tasks::runner::Wait;
@@ -894,6 +895,62 @@ fn the_page_lists_every_machine(cx: &mut TestAppContext) {
     assert!(self::page(&ws, cx).is_none());
 }
 
+/// A click on a machine selects it and does nothing more, whatever is in the field; ↵ and Check open
+/// what is left there. The other rows do what they say.
+#[gpui_kit::test]
+fn a_click_selects_a_machine(cx: &mut TestAppContext) {
+    let root = project("click");
+    let there = There::new("Home PC");
+    let machines = [there.pairs()];
+    let (ws, mut cx) = page_window(cx, &root, Path::new(""), &machines, "");
+    let cx = &mut cx;
+    cx.update(|_, cx| ws.update(cx, |ws, _| ws.stand_in_network(Vec::new())));
+    let page = open_page(&ws, cx);
+    let selected = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| page.read(cx).delegate.selected_machine().map(str::to_owned))
+    };
+    let row = |ix: usize| ("glint-picker-row", ix);
+    click(row(1), cx);
+    assert_eq!(selected(cx).as_deref(), Some("home-pc"));
+    assert!(cx.update(|_, cx| ws.read(cx).setup_card().is_none()));
+
+    // Rename… puts the name into the field; another row selected leaves it as it was.
+    let name = |cx: &mut VisualTestContext| {
+        let machines = user_setting("glint.machines", cx).expect("the machines");
+        machines[0]["name"].as_str().expect("a name").to_owned()
+    };
+    let field = |cx: &mut VisualTestContext| cx.update(|_, cx| page.read(cx).query(cx));
+    click("machines-rename", cx);
+    assert_eq!(field(cx), "Home PC");
+    typed(" 2", cx);
+    click(row(0), cx);
+    assert_eq!((field(cx).as_ref(), name(cx).as_str()), ("", "Home PC"));
+    assert_eq!(selected(cx).as_deref(), Some("local"));
+    click(row(1), cx);
+    click("machines-rename", cx);
+    typed(" 2", cx);
+    keys("enter", cx);
+    assert_eq!((field(cx).as_ref(), name(cx).as_str()), ("", "Home PC 2"));
+    assert!(cx.update(|_, cx| ws.read(cx).setup_card().is_none()));
+
+    // A code that did not work is still in the field: the click does not try it again.
+    typed("000000", cx);
+    until(cx, "the code tried", |cx| {
+        let status = cx.update(|cx| page.read(cx).delegate.status_text());
+        status.is_some_and(|status| status.starts_with("No computer"))
+    });
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.click(row(0), cx);
+    });
+    cx.run_until_parked();
+    let status = cx.update(|_, cx| page.read(cx).delegate.status_text());
+    assert!(status.is_some_and(|status| status.starts_with("No computer")));
+    assert_eq!(selected(cx).as_deref(), Some("local"));
+    click(row(2), cx);
+    assert!(cx.update(|_, cx| ws.read(cx).ssh_page().is_some()));
+}
+
 /// Connect by Code, Add Machine, Check and the counts in the status bar lead to the page.
 #[gpui_kit::test]
 fn every_way_leads_to_the_page(cx: &mut TestAppContext) {
@@ -938,6 +995,49 @@ fn every_way_leads_to_the_page(cx: &mut TestAppContext) {
     assert_eq!(shown(&card, cx).name, "Home PC");
     keys("escape", cx);
     assert_eq!(selected(&ws, cx).as_deref(), Some("pc"));
+
+    // With another row selected it asks them all, and the page stays.
+    cx.update(|_, cx| page.update(cx, |page, _| page.delegate.select_add()));
+    all_answered(&page, cx);
+    let asked = pc.log().len();
+    run("glint.machines.check", &ws, cx);
+    until(cx, "asked again", |_| pc.log().len() > asked);
+    assert!(cx.update(|_, cx| ws.read(cx).setup_card().is_none()));
+    assert_eq!(self::page(&ws, cx), Some(page));
+}
+
+/// This computer is mended here: its state names what it lacks, and Install runs the vendor's
+/// command in the terminal.
+#[gpui_kit::test]
+fn this_computer_installs_in_its_terminal(cx: &mut TestAppContext) {
+    let root = project("here");
+    let (ws, mut cx) = page_window(cx, &root, Path::new(""), &[], "");
+    let cx = &mut cx;
+    super::common::terminal_without_a_shell(cx);
+    cx.update(|_, cx| {
+        let nowhere = json!("/nonexistent/claude");
+        glint_base::config::write_user_setting("glint.agent.claudePath", nowhere, cx)
+    })
+    .expect("the setting");
+    let page = open_page(&ws, cx);
+    let state = |cx: &mut VisualTestContext| {
+        let locale = glint_l10n::Locale::En;
+        cx.update(|_, cx| {
+            page.read(cx).delegate.machines()[0]
+                .report
+                .header_here(locale)
+        })
+    };
+    assert_eq!(state(cx), "Not installed here: Claude Code");
+    click("machines-fix", cx);
+    assert!(self::page(&ws, cx).is_none());
+    let shown = cx.update(|_, cx| {
+        let ws = ws.read(cx);
+        let terminals = ws.items_of::<TerminalTool>(cx).into_iter();
+        let shown = terminals.filter(|terminal| ws.is_shown(terminal.entity_id(), cx));
+        shown.count()
+    });
+    assert_eq!(shown, 1);
 }
 
 /// The six digits pair by themselves. A wrong code says so and can be typed again; then the machine
@@ -983,6 +1083,56 @@ fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
     assert_eq!(machines[0]["name"], "Home PC");
     assert_eq!(user_setting("glint.work.runOn", cx), Some(json!(["local"])));
     assert!(!shown(&card, cx).auto);
+}
+
+/// What the page says of a code that did not pair is what the other computer said: it shows none, the
+/// digits are others, or it has a new one after too many tries. Typing takes the words away.
+#[gpui_kit::test]
+fn a_code_that_does_not_pair_says_why(cx: &mut TestAppContext) {
+    let root = project("no-code");
+    let there = There::new("Home PC");
+    let (ws, mut cx) = page_window(cx, &root, Path::new(""), &[], "");
+    let cx = &mut cx;
+    cx.update(|_, cx| ws.update(cx, |ws, _| ws.stand_in_network(Vec::new())));
+    run("glint.machines.connect", &ws, cx);
+    let page = page(&ws, cx).expect("the page");
+    let says = |words: &str, cx: &mut VisualTestContext| {
+        until(cx, words, |cx| {
+            let status = cx.update(|cx| page.read(cx).delegate.status_text());
+            status.as_deref() == Some(words)
+        });
+    };
+    typed("000000", cx);
+    says(
+        "No computer with Glint was found on this network or on Tailscale.",
+        cx,
+    );
+    let hosts = vec![pairing::found(&there.host, "Home PC")];
+    cx.update(|_, cx| ws.update(cx, |ws, _| ws.stand_in_network(hosts)));
+    keys("enter", cx);
+    says(
+        "The PC shows no code now. Press Show Code on the PC for a new one.",
+        cx,
+    );
+
+    // Typing goes on: the words are of the code before, and do not come back.
+    keys("backspace", cx);
+    super::common::settle(cx);
+    let status = cx.update(|_, cx| page.read(cx).delegate.status_text());
+    assert_eq!(status, None);
+
+    let (code, _) = there.host.new_code().expect("a code");
+    let last = if code == "000001" { "2" } else { "1" };
+    typed(last, cx);
+    says("Wrong code. Check the code on the PC.", cx);
+    keys("enter", cx);
+    says("Wrong code. Check the code on the PC.", cx);
+    until(cx, "the computer nearby", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.update(|cx| page.read(cx).delegate.row_texts())[0] == "COMPUTERS NEARBY"
+    });
+    keys("enter", cx);
+    says("Wrong code. The PC shows a new one now.", cx);
 }
 
 /// One pass asks everything, goes on past what is missing, and counts what is left; Codex is not
@@ -1090,6 +1240,14 @@ fn installs_what_is_missing_there(cx: &mut TestAppContext) {
     until(cx, "not found after it", |cx| {
         failed(cx).as_deref() == Some("The installer ended, but Codex is not found there.")
     });
+    // Installed there by hand, then asked again: the failure is no longer said.
+    there.installs("codex", "echo 'codex-cli 1.0.0'");
+    click("machine-setup-check", cx);
+    until(cx, "Codex found", |cx| {
+        let setup = cx.update(|cx| card.read(cx).setup().clone());
+        setup.report.codex == Found::Yes
+    });
+    assert_eq!(shown(&card, cx).installing, None);
 }
 
 /// Sign In opens the agent's page in this computer's browser, and the code of the page goes there;
@@ -1150,7 +1308,7 @@ esac"#
     let card = self::card(&ws, cx);
     let step = |cx: &mut TestAppContext| {
         let setup = cx.update(|cx| card.read(cx).setup().clone());
-        setup.signing_in.map(|(key, step)| (key, step))
+        setup.signing_in
     };
     until(cx, "Codex's page", |cx| {
         let page = SignInStep::Page {
@@ -1294,6 +1452,46 @@ fn auto_is_a_switch_per_machine(cx: &mut TestAppContext) {
     });
 }
 
+/// A project that chooses its own machines for Auto dims the switch, and what the page writes goes
+/// from the person's own list: a machine that is forgotten leaves it, and the project's machines do
+/// not come into it.
+#[gpui_kit::test]
+fn a_projects_own_list_of_auto(cx: &mut TestAppContext) {
+    let root = project("own-auto");
+    std::fs::create_dir_all(root.join(".glint")).expect("the project's folder");
+    let own = r#"{ "glint.work.runOn": ["old", "third"] }"#;
+    std::fs::write(root.join(".glint/settings.json"), own).expect("its settings");
+    let fakes = Fakes::new(&root);
+    let pc = Pc::new(&root);
+    let entry = |id: &str| pc.entry(id, id, 2, "/nonexistent/claude");
+    let machines = [entry("pc"), entry("old"), entry("third")];
+    let run_on = r#"["pc", "gone", "local"]"#;
+    setup(cx, &settings(&fakes, &pc.ssh, &machines, run_on, ""));
+    let (window, ws) = window(cx, &root);
+    let mut cx = VisualTestContext::from_window(window, cx);
+    let cx = &mut cx;
+    cx.update(|window, _| window.activate_window());
+    run("glint.machines.show", &ws, cx);
+    let page = page(&ws, cx).expect("the page");
+    let auto = cx.update(|_, cx| {
+        let machines = page.read(cx).delegate.machines().iter();
+        let auto = machines.filter(|machine| machine.auto);
+        auto.map(|machine| machine.id.clone()).collect::<Vec<_>>()
+    });
+    assert_eq!(auto, ["old", "third"], "the project's");
+    let own = |cx: &mut VisualTestContext| user_setting("glint.work.runOn", cx);
+    select(&page, "old", cx);
+    super::common::frame(cx);
+    cx.update(|window, _| {
+        assert_eq!(window.find("machines-auto").disabled(), Some(true));
+    });
+    click("machines-forget", cx);
+    assert_eq!(own(cx), Some(json!(["pc", "gone", "local"])));
+    select(&page, "pc", cx);
+    click("machines-forget", cx);
+    assert_eq!(own(cx), Some(json!(["gone", "local"])));
+}
+
 /// Agents at once writes the machine's `maxAgents`, and `glint.work.maxAgents` for this computer.
 #[gpui_kit::test]
 fn the_limit_is_set_on_the_page(cx: &mut TestAppContext) {
@@ -1371,6 +1569,20 @@ fn forget_names_what_runs_there(cx: &mut TestAppContext) {
     fakes.go("070-x", 1);
 }
 
+/// Takes the sign-in that the list shows to its end: its page, then the page's code.
+fn signs_in(card: &Entity<SetupCard>, cx: &mut VisualTestContext) {
+    let step = |cx: &mut TestAppContext| {
+        let setup = cx.update(|cx| card.read(cx).setup().clone());
+        setup.signing_in.map(|(_, step)| step)
+    };
+    until(cx, "its page", |cx| {
+        matches!(step(cx), Some(SignInStep::Page { .. }))
+    });
+    typed("the-code", cx);
+    keys("enter", cx);
+    until(cx, "signed in", |cx| step(cx).is_none());
+}
+
 /// The pass, a sign-in and an installer send nothing that signs this computer in: not its agents'
 /// accounts, not a key of its environment, not the password in the project's `origin`.
 #[gpui_kit::test]
@@ -1400,37 +1612,65 @@ fn nothing_secret_is_sent(cx: &mut TestAppContext) {
             pc.ssh.display()
         ),
     );
-    let machines = [pc.entry("pc", "Home PC", 4, &there.display().to_string())];
+    // A computer paired by code, whose programs write down what they are asked too.
+    let paired = There::new("Office PC");
+    let written = |name: &str, does: &str| {
+        let asked = paired.home.join("asked");
+        std::fs::remove_file(paired.home.join("bin").join(name)).ok();
+        paired.installs(
+            name,
+            &format!("echo \"{name} $*\" >> '{}'\n{does}", asked.display()),
+        );
+    };
+    written("sh", "exec /bin/sh \"$@\"");
+    written("git", "echo 'git version 2.50.0'");
+    written("claude", &claude(&paired.home));
+    written("npm", "echo 'added 1 package'");
+    let machines = [
+        pc.entry("pc", "Home PC", 4, &there.display().to_string()),
+        paired.pairs(),
+    ];
     let (ws, mut cx) = page_window(cx, &root, &ssh, &machines, "");
     let cx = &mut cx;
     let page = open_page(&ws, cx);
+
+    select(&page, "office-pc", cx);
+    keys("enter", cx);
+    let card = self::card(&ws, cx);
+    click("machine-setup-install-codex", cx);
+    until(cx, "the installer's end", |cx| {
+        let setup = cx.update(|cx| card.read(cx).setup().clone());
+        setup
+            .installing
+            .is_some_and(|install| install.failed.is_some())
+    });
+    click("machine-setup-sign-in", cx);
+    signs_in(&card, cx);
+    keys("escape", cx);
+
     select(&page, "pc", cx);
     keys("enter", cx);
-    let card = card(&ws, cx);
+    let card = self::card(&ws, cx);
     click("machine-setup-sign-in", cx);
-    let step = |cx: &mut TestAppContext| {
-        let setup = cx.update(|cx| card.read(cx).setup().clone());
-        setup.signing_in.map(|(_, step)| step)
-    };
-    until(cx, "its page", |cx| {
-        matches!(step(cx), Some(SignInStep::Page { .. }))
-    });
-    typed("the-code", cx);
-    keys("enter", cx);
-    until(cx, "signed in", |cx| step(cx).is_none());
+    signs_in(&card, cx);
 
-    let sent = pc.log().join("\n");
-    assert!(
-        sent.contains("ls-remote"),
-        "it was asked for origin: {sent}"
-    );
-    assert!(sent.contains("auth login"), "{sent}");
-    assert!(!sent.contains("secret"), "{sent}");
-    let mut folders = vec![pc.home.clone()];
+    let asked = std::fs::read_to_string(paired.home.join("asked")).expect("programs ran there");
+    assert!(asked.contains("npm install"), "{asked}");
+    for sent in [pc.log().join("\n"), asked] {
+        assert!(
+            sent.contains("ls-remote"),
+            "it was asked for origin: {sent}"
+        );
+        assert!(sent.contains("auth login"), "{sent}");
+        assert!(!sent.contains("secret"), "{sent}");
+    }
+    let mut folders = vec![pc.home, paired.home.clone()];
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(folder).expect("a folder there") {
             let path = entry.expect("an entry").path();
-            if path.is_dir() {
+            if path.is_symlink() {
+                // One of this computer's own tools.
+            } else if path.is_dir() {
                 folders.push(path);
             } else {
                 let text = std::fs::read(&path).expect("a file there");

@@ -354,7 +354,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
         ids.into_iter()
             .map(|id| MachineCount {
                 name: if id == LOCAL_MACHINE {
-                    this_machine_name(glint_theme::platform(cx), glint_ui::locale(cx))
+                    this_machine_name(Platform::native(), glint_ui::locale(cx))
                 } else {
                     Self::machine_name(settings, &id)
                 },

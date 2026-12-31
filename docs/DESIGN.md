@@ -3341,16 +3341,17 @@ runner places a new task ("local" and machine ids); a machine whose chats fill i
   picker. Its field takes the six digits another computer shows, a `user@host`, or a word that filters.
   Under it: **Computers nearby** that show a code now (the heading is absent when there is none), **Your
   machines** with this computer first, and **Add over SSH**. A row has the name, "Windows · by code" or
-  "over SSH" in faint, then at the right its state behind a dot and "0 of 4 agents".
-- **Under the list, the selected machine**: State ("Ready for tasks", or what is wrong, with Set Up… or
-  Update beside it), Agents at once, New tasks, Signed in (a line per account that an agent there can use,
+  "over SSH" in faint, then at the right its state behind a dot and "0 of 4 agents". A click on a machine
+  selects it and does nothing more; ↵ and Check ask it everything and open what is left on it.
+- **Under the list, the selected machine**: State ("Ready for tasks", or what is wrong, with Set Up…,
+  Update or, for a program this computer lacks, Install beside it, which runs in the terminal here), Agents at once, New tasks, Signed in (a line per account that an agent there can use,
   with Sign In where there is none), then Check, Rename… and Forget…. A name is typed in the page's own
   field. Forget… asks in the place of the buttons, and names the tasks that work there.
 - **New tasks** says who may start a task there: "Only when I choose it" (a new machine's) or "Auto may
   start them here". The last machine of Auto cannot leave it, and what a project's own settings choose is
   dimmed; both say why in the tooltip.
-- **What is left on a machine** opens over the page after pairing and on Check, as a card with the machine's
-  name and "2 things left" or "Ready for tasks" at the end of its title. A row each for Git, Claude Code,
+- **What is left on a machine** takes the place of the page after pairing and on Check, and Done or Esc
+  brings the page back. It is a card with the machine's name and "2 things left" or "Ready for tasks" at the end of its title. A row each for Git, Claude Code,
   the Claude accounts, GitHub and Codex: a green tick, an amber mark for what is left, an empty ring for
   Codex, which is optional and never counted. The rows fill as the answers come, and none waits for the one
   before it. A row's button mends it from here: **Install** shows its command first, then its last lines

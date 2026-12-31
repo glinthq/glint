@@ -156,6 +156,10 @@ pub enum MachineAct {
     SetUp(String),
     /// Look for a newer Glint here.
     Update,
+    /// Run the installer of the program in this computer's terminal.
+    InstallHere(Program),
+    /// The code that did not pair is being changed: what was said of it is old.
+    DropError,
     /// So many agents at once there.
     Limit(String, u32),
     /// Whether Auto may start tasks there.
@@ -447,6 +451,19 @@ impl MachinesPicker {
         }
     }
 
+    /// Does what the selected row says, when it is not a machine's.
+    fn open_row(&mut self, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        match self.rows.get(self.selected).cloned() {
+            Some(Row::Nearby(ix)) => {
+                self.chosen = Some(self.shown.nearby[ix].name.clone());
+                cx.notify();
+            }
+            Some(Row::Target(target)) => self.run(MachineAct::ConnectOver(target), window, cx),
+            Some(Row::AddOverSsh) => self.run(MachineAct::AddOverSsh, window, cx),
+            Some(Row::Machine(_) | Row::Heading(_)) | None => {}
+        }
+    }
+
     /// The new name in the field goes to the machine that was being renamed.
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Picker<Self>>) {
         let Some(id) = self.renaming.take() else {
@@ -660,6 +677,10 @@ impl MachinesPicker {
                 tr!(locale, "Set Up…"),
                 MachineAct::SetUp(machine.id.clone()),
             )),
+            (Reach::Online, _) if here => report
+                .missing()
+                .first()
+                .map(|program| (tr!(locale, "Install"), MachineAct::InstallHere(*program))),
             _ => None,
         };
         div()
@@ -937,9 +958,18 @@ impl PickerDelegate for MachinesPicker {
         self.selected
     }
 
-    fn set_selected_index(&mut self, ix: usize, _: &mut Window, _: &mut Context<Picker<Self>>) {
+    fn set_selected_index(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Picker<Self>>,
+    ) {
         if ix != self.selected {
             self.forgetting = None;
+            // The name in the field is that of the machine that was selected.
+            if self.renaming.take().is_some() {
+                clear_field(window, cx);
+            }
         }
         self.selected = ix;
     }
@@ -978,6 +1008,7 @@ impl PickerDelegate for MachinesPicker {
         }
         if typed && matches!(self.shown.pairing, Pairing::Failed(_)) {
             self.shown.pairing = Pairing::None;
+            self.run(MachineAct::DropError, window, cx);
         }
         if let Some(code) = code_in(query)
             && self.tried.as_deref() != Some(code.as_str())
@@ -1054,19 +1085,15 @@ impl PickerDelegate for MachinesPicker {
             }
             return;
         }
-        match self.rows.get(self.selected).cloned() {
-            Some(Row::Machine(ix)) => {
-                let id = self.shown.machines[ix].id.clone();
-                self.run(MachineAct::Check(id), window, cx);
-            }
-            Some(Row::Nearby(ix)) => {
-                self.chosen = Some(self.shown.nearby[ix].name.clone());
-                cx.notify();
-            }
-            Some(Row::Target(target)) => self.run(MachineAct::ConnectOver(target), window, cx),
-            Some(Row::AddOverSsh) => self.run(MachineAct::AddOverSsh, window, cx),
-            Some(Row::Heading(_)) | None => {}
+        if let Some(id) = self.selected_machine().map(str::to_owned) {
+            return self.run(MachineAct::Check(id), window, cx);
         }
+        self.open_row(window, cx);
+    }
+
+    /// A machine is only selected: what it has and lacks is under the list.
+    fn clicked(&mut self, _secondary: bool, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        self.open_row(window, cx);
     }
 
     fn status(&self) -> Option<SharedString> {

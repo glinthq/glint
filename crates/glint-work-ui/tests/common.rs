@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use glint_agent::Agent;
 use glint_agent::history::SessionSummary;
@@ -109,6 +109,23 @@ pub fn pick(
     })
     .expect("the window");
     settle(cx, window);
+}
+
+/// Whether a tooltip comes when the pointer rests on the element with this selector.
+pub fn has_tooltip(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    selector: &'static str,
+) -> bool {
+    let bounds = bounds(cx, window, selector).unwrap_or_else(|| panic!("no {selector}"));
+    let mut visual = VisualTestContext::from_window(window, cx);
+    for at in [Default::default(), bounds.center()] {
+        visual.simulate_mouse_move(at, None, Modifiers::none());
+        visual.executor().advance_clock(Duration::from_secs(1));
+        visual.run_until_parked();
+    }
+    frame(cx, window);
+    drawn(cx, window, "tooltip")
 }
 
 /// Drags the element with the selector `from` onto the one with the selector `to`.

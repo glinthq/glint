@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use glint_l10n::{Locale, tr};
 use glint_link::find::{Found as Host, Via};
-use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind, MachineSettings};
+use glint_settings::settings::{LOCAL_MACHINE, MachineKind, MachineSettings};
 use glint_ui::picker::{Picker, PickerOverlay};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, DismissEvent, Entity, FocusHandle, IntoElement,
@@ -17,19 +17,18 @@ use gpui_kit::{
 
 use super::Workspace;
 use super::machines_setup::SetupState;
+use glint_base::actions::MachinesShow;
 use glint_base::config;
 use glint_pickers::machine_setup::Report;
 use glint_pickers::machines_picker::{
     HERE, MachineAct, MachineEntry, MachinesHost, MachinesPicker, Nearby, Pairing, Reached, Shown,
 };
 use glint_settings::settings::LayerKind;
-use glint_work::host::work_asks::WorkSending as _;
+use glint_work::host::work_asks::{WorkSending as _, run_on_of, this_machine_name};
 
 gpui_kit::actions!(
     workspace,
     [
-        /// Machines: Show Machines: the page, or closes it.
-        MachinesShow,
         /// Machines: Connect by Code: the page, its field ready for the code.
         MachinesConnect,
         /// Machines: Add Machine: the page, on Add over SSH.
@@ -90,6 +89,14 @@ pub(crate) struct MachinesState {
     _loops: Vec<Task<()>>,
 }
 
+/// What a search of the network found.
+struct Searched {
+    /// There is a computer with Glint on it, whether or not it shows a code.
+    any: bool,
+    /// Those that show a code now.
+    showing: Vec<Host>,
+}
+
 /// The listeners of the page's commands on the workspace's root.
 pub(crate) fn machines_listeners(
     root: gpui_kit::Stateful<gpui_kit::Div>,
@@ -121,20 +128,37 @@ pub(crate) fn machines_listeners(
             .and_then(|page| page.read(cx).delegate.selected_machine().map(str::to_owned));
         match selected {
             Some(id) => this.machines_act(MachineAct::Check(id), window, cx),
+            None if this.machines.picker.is_some() => {
+                this.check_every_machine(window, cx);
+                this.refill_machines(window, cx);
+            }
             // Opening it asks every machine.
             None => this.open_machines(None, window, cx),
         }
     }))
 }
 
+/// The machines that Auto may start tasks on in the person's own settings. A project can have a list
+/// of its own over it, which must not come into what is written there.
+fn own_run_on(cx: &App) -> Vec<String> {
+    let listed = config::layer_value(LayerKind::User, RUN_ON_KEY, cx);
+    let ids = listed.as_ref().and_then(serde_json::Value::as_array);
+    let ids = ids.into_iter().flatten();
+    ids.filter_map(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The ids a new machine cannot take: those of the machines, but `except`, and those that
-/// `glint.work.runOn` names, so that a new machine never starts with Auto on.
-pub(super) fn taken_ids(settings: &GlintSettings, except: Option<&str>) -> Vec<String> {
-    let machines = settings.machines.iter().map(|machine| &machine.id);
+/// `glint.work.runOn` names, the person's or the project's, so that a new machine never starts with
+/// Auto on.
+pub(super) fn taken_ids(except: Option<&str>, cx: &App) -> Vec<String> {
+    let settings = &config::settings(cx).glint;
+    let machines = settings.machines.iter().map(|machine| machine.id.clone());
     machines
-        .chain(&settings.work_run_on)
+        .chain(settings.work_run_on.iter().cloned())
+        .chain(own_run_on(cx))
         .filter(|id| Some(id.as_str()) != except)
-        .cloned()
         .collect()
 }
 
@@ -176,6 +200,16 @@ fn paired_entry(paired: &MachineSettings, known: Option<&MachineSettings>) -> se
         }
     }
     entry
+}
+
+/// The error of a code that neither the computers listed (`first`) nor those found after them took
+/// (`second`): a wrong code says more than a computer that shows none.
+fn nearest_error(first: Option<glint_link::Error>, second: glint_link::Error) -> glint_link::Error {
+    let is_wrong = |error: &glint_link::Error| matches!(error, glint_link::Error::WrongCode(_));
+    match first {
+        Some(first) if is_wrong(&first) && !is_wrong(&second) => first,
+        _ => second,
+    }
 }
 
 /// What a failed pairing says, in `locale`.
@@ -324,7 +358,7 @@ impl Workspace {
                 let Ok(search) = this.update(cx, |this, cx| this.search(cx)) else {
                     break;
                 };
-                let nearby = cx.background_spawn(async move { search() }).await;
+                let nearby = cx.background_spawn(async move { search().showing }).await;
                 let shown = this.update_in(cx, |this, window, cx| {
                     if this.machines.nearby != nearby {
                         this.machines.nearby = nearby;
@@ -340,12 +374,15 @@ impl Workspace {
     }
 
     /// The search for computers that show a code now. It blocks.
-    fn search(&self, cx: &App) -> impl FnOnce() -> Vec<Host> + Send + use<> {
+    fn search(&self, cx: &App) -> impl FnOnce() -> Searched + Send + use<> {
         let network = self.machines.network.clone();
         let port = config::settings(cx).glint.host_port;
         move || {
             let hosts = network.unwrap_or_else(|| glint_base::link::find_hosts(port));
-            glint_base::link::showing_a_code(hosts)
+            Searched {
+                any: !hosts.is_empty(),
+                showing: glint_base::link::showing_a_code(hosts),
+            }
         }
     }
 
@@ -366,7 +403,7 @@ impl Workspace {
             let count = counts.iter().find(|count| count.id == id);
             MachineEntry {
                 id: id.to_owned(),
-                name: count.map_or_else(|| name.to_owned(), |count| count.name.clone()),
+                name: name.to_owned(),
                 reached,
                 report: self.machines.reports.get(id).cloned().unwrap_or_default(),
                 running: count.map_or(0, |count| count.running),
@@ -376,7 +413,8 @@ impl Workspace {
                 tasks: self.tasks_working_on(id),
             }
         };
-        let mut machines = vec![entry(HERE, "", Reached::Here)];
+        let here = this_machine_name(glint_theme::platform(cx), glint_ui::locale(cx));
+        let mut machines = vec![entry(HERE, &here, Reached::Here)];
         machines[0].report = self.report_here(cx);
         for machine in &settings.glint.machines {
             let reached = match machine.kind {
@@ -436,6 +474,16 @@ impl Workspace {
             }
             MachineAct::SetUp(id) => self.open_machine_setup(&id, window, cx),
             MachineAct::Update => glint_base::updater::check_now(true, cx),
+            MachineAct::InstallHere(program) => {
+                let command = program.install_command(glint_theme::platform(cx));
+                self.close_machines(window, cx);
+                self.run_in_terminal(command, window, cx);
+            }
+            MachineAct::DropError => {
+                if matches!(self.machines.pairing, Pairing::Failed(_)) {
+                    self.machines.pairing = Pairing::None;
+                }
+            }
             MachineAct::Limit(id, limit) => {
                 if id == HERE {
                     self.write_link_setting(LIMIT_KEY, limit.into(), cx);
@@ -478,8 +526,8 @@ impl Workspace {
 
     /// New tasks: whether Auto may start them on the machine `id`.
     pub(super) fn set_auto(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
-        let listed = config::settings(cx).glint.work_run_on.clone();
-        let effective = self.auto_machines(cx);
+        let listed = own_run_on(cx);
+        let effective = run_on_of(&listed, &config::settings(cx).glint);
         if let Some(next) = run_on_with(&listed, &effective, id, on) {
             self.write_link_setting(RUN_ON_KEY, serde_json::json!(next), cx);
         }
@@ -489,7 +537,7 @@ impl Workspace {
     /// this Glint at its next connect.
     fn forget_machine(&mut self, id: &str, cx: &mut Context<Self>) {
         // Of the two, this one first: an id that names no machine would mean another one later.
-        let listed = config::settings(cx).glint.work_run_on.clone();
+        let listed = own_run_on(cx);
         if listed.iter().any(|known| known == id) {
             let mut next = listed;
             next.retain(|known| known != id);
@@ -520,27 +568,27 @@ impl Workspace {
         let locale = glint_ui::locale(cx);
         let known = self.machines.nearby.clone();
         let search = self.search(cx);
-        let taken = taken_ids(&config::settings(cx).glint, None);
+        let taken = taken_ids(None, cx);
         self.machines.pairing = Pairing::Trying;
         let paired = cx.background_spawn(async move {
             let connect =
                 |hosts: &[Host]| glint_base::link::connect_by_code(&data, &code, hosts, &taken);
-            if !known.is_empty()
-                && let Ok(connected) = connect(&known)
-            {
-                return Ok(connected);
-            }
+            let first = match known.is_empty() {
+                true => None,
+                false => match connect(&known) {
+                    Ok(connected) => return Ok(connected),
+                    Err(error) => Some(error),
+                },
+            };
             // Typed before the search ended, or the computer showed its code after it. Those tried
             // already are not asked again: each takes only so many wrong codes.
-            let found = search();
-            let new: Vec<Host> = found
-                .into_iter()
-                .filter(|host| !known.contains(host))
-                .collect();
-            if new.is_empty() && !known.is_empty() {
-                return Err(glint_link::Error::WrongCode(1));
+            let Searched { any, mut showing } = search();
+            showing.retain(|host| !known.contains(host));
+            match first {
+                Some(error) if showing.is_empty() => Err(error),
+                None if showing.is_empty() && any => Err(glint_link::Error::NoCode),
+                first => connect(&showing).map_err(|error| nearest_error(first, error)),
             }
-            connect(&new)
         });
         self.machines.pair = Some(cx.spawn_in(window, async move |this, cx| {
             let paired = paired.await;
@@ -616,7 +664,14 @@ mod tests {
     /// machine of the list that is not set up any more keeps its place and counts for nothing.
     #[test]
     fn autos_list() {
-        let cases: [(&[&str], &[&str], &str, bool, Option<&[&str]>); 7] = [
+        type Case = (
+            &'static [&'static str],
+            &'static [&'static str],
+            &'static str,
+            bool,
+            Option<&'static [&'static str]>,
+        );
+        let cases: [Case; 7] = [
             (&["local"], &["local"], "pc", true, Some(&["local", "pc"])),
             (&["pc"], &["pc"], "pc", true, Some(&["pc"])),
             (

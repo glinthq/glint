@@ -148,6 +148,7 @@ impl Render for Tooltip {
             pointed: self.trigger.is_some(),
             kbd: self.kbd.as_ref().map(|key| key().in_tooltip(true)),
             ..TooltipContent::new()
+                .debug_selector(|| "tooltip".into())
                 .side(side)
                 .max_w(self.max_width)
                 .child(content)

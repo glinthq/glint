@@ -515,7 +515,7 @@ impl Workspace {
             .iter()
             .find(|machine| machine.ssh.trim() == target.trim())
             .map(|machine| machine.id.clone());
-        let taken = super::machines_page::taken_ids(&settings, known.as_deref());
+        let taken = super::machines_page::taken_ids(known.as_deref(), cx);
         let configured = settings.ssh_path;
         self.popups.link_page.checking = Some(target.clone());
         self.popups.link_page.tried = None;

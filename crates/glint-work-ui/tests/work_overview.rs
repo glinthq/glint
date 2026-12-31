@@ -476,6 +476,11 @@ fn the_pickers_are_one_column(cx: &mut TestAppContext) {
         press(cx, window, "escape");
     }
     cx.update(|cx| glint_ui::set_locale(En, cx));
+    // What a narrow panel cuts is whole in a tooltip.
+    for cut in ["task-role-plan-agent", "task-role-plan-state"] {
+        assert!(has_tooltip(cx, window, cut), "{cut}");
+    }
+    assert!(!has_tooltip(cx, window, "task-where"));
     pick(cx, window, "task-where", "Home PC · 0/4");
     let events: Vec<String> = events.borrow().iter().map(|e| format!("{e:?}")).collect();
     assert_eq!(events, ["SetMachine(1, \"pc\")"]);

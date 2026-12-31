@@ -574,6 +574,7 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ),
     ("", "{name} was stopped.", "{name} остановлена."),
     ("", "exit code {code}", "код выхода {code}"),
+    ("", "It was stopped there.", "Там его остановили."),
     ("", "killed", "процесс убит"),
     (
         "",
