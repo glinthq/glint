@@ -1120,6 +1120,12 @@ fn a_code_pairs_from_the_page(cx: &mut TestAppContext) {
     until(cx, "paired", |cx| {
         cx.update(|cx| ws.read(cx).setup_card().is_some())
     });
+    // Its code is used: it is one of the machines now, not a computer nearby that shows one.
+    let rows = cx.update(|_, cx| page.read(cx).delegate.row_texts());
+    assert!(
+        !rows.iter().any(|row| row.contains("shows a code")),
+        "{rows:?}"
+    );
     let card = card(&ws, cx);
     assert_eq!(shown(&card, cx).name, "Home PC");
     let machines = user_setting("glint.machines", cx).expect("the machine");
