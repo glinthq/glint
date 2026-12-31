@@ -42,6 +42,8 @@ gpui_kit::assets::icon_assets!(
         // Machines: this computer, and a sign-in on another one.
         Laptop,
         LogIn,
+        // Machines…, in the menu that says where a chat works.
+        SlidersHorizontal,
     ]
 );
 

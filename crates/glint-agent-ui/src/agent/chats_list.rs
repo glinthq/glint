@@ -39,10 +39,13 @@ pub struct Chats {
     /// What each live chat looked like when it last changed, by its entity: the list and
     /// the title bar's count read these, not the chats, so a chat that streams a reply
     /// does not draw every window again.
-    shown: HashMap<EntityId, Snapshot>,
+    pub(super) shown: HashMap<EntityId, Snapshot>,
     /// The tasks waiting at a gate (a plan to approve, a review, a failed take), by the project
     /// window that runs them: the title bar's count and the badge count them with the chats.
     gates: HashMap<u64, usize>,
+    /// How many agents of tasks work on each other machine, by the runner that has them there
+    /// ([`super::places`]).
+    pub(super) task_places: HashMap<u64, HashMap<String, usize>>,
     /// Where each live chat stands in the lists, by its entity.
     places: HashMap<EntityId, Place>,
     /// Where the chats closed in this run stood: each stays there as a past chat.
@@ -102,6 +105,10 @@ pub struct Snapshot {
     pub project: Option<PathBuf>,
     /// The branch of the worktree it works in.
     pub branch: Option<String>,
+    /// The name of the other machine it works on.
+    pub machine: Option<String>,
+    /// The other machine it takes a place of, by its id: its agent runs there, or is about to.
+    pub place: Option<String>,
     /// Its agent.
     pub agent: Agent,
     /// Its agent's session, once it has one.
@@ -156,6 +163,8 @@ impl Snapshot {
             activity: view.activity(),
             project: view.root().map(Path::to_path_buf),
             branch: view.chat_worktree().map(|worktree| worktree.branch.clone()),
+            machine: view.session.there().map(|there| there.name.clone()),
+            place: view.takes_place_on().map(str::to_owned),
             agent: view.agent(),
             session: view.known_session().map(str::to_string),
             blank: view.is_untouched(),
@@ -560,6 +569,8 @@ pub struct Row {
     pub project: Option<PathBuf>,
     /// The worktree's branch it runs in, when it has one.
     pub branch: Option<String>,
+    /// The name of the other machine it works on.
+    pub machine: Option<String>,
     /// Its agent.
     pub agent: Agent,
     /// Its agent's session, once it has one.
@@ -624,6 +635,7 @@ impl Row {
             untitled: snapshot.title.is_none(),
             project: snapshot.project.clone(),
             branch: snapshot.branch.clone(),
+            machine: snapshot.machine.clone(),
             agent: snapshot.agent,
             session: snapshot.session.clone(),
             state: Some(State::of(snapshot.activity)),
@@ -649,6 +661,7 @@ impl Row {
             untitled: false,
             project: Some(project.to_path_buf()),
             branch: summary.branch.clone(),
+            machine: summary.machine.clone(),
             agent: summary.agent,
             session: Some(summary.id.clone()),
             state: None,
@@ -675,6 +688,7 @@ impl Row {
             untitled: false,
             project: Some(mark.project.clone()),
             branch: None,
+            machine: None,
             agent,
             session: None,
             state: Some(State::Idle),
@@ -995,6 +1009,7 @@ mod tests {
             folder: PathBuf::from("/p"),
             branch: None,
             profile: None,
+            machine: None,
         };
         Row::past(&summary, Path::new("/p"))
     }

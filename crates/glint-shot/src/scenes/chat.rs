@@ -384,6 +384,7 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
                                 folder: std::path::PathBuf::new(),
                                 branch: None,
                                 profile: None,
+                                machine: None,
                             },
                             cx,
                         )

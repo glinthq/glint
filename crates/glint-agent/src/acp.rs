@@ -1295,6 +1295,8 @@ impl Client {
         for event in events {
             match event {
                 ProcessEvent::Message(message) => self.message(message, thread, settings, now),
+                // No ACP agent runs on another machine.
+                ProcessEvent::Link(_) => {}
                 ProcessEvent::Failed(error) => {
                     gone = true;
                     thread.process_exited(Some(error), now);

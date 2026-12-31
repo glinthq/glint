@@ -546,6 +546,7 @@ fn work_on_pc_steps() -> Vec<Step> {
             codex: String::new(),
             session: None,
             max: 0,
+            chat: false,
         };
         for item in ws.items_of::<glint_tabs::items::tools::AgentItem>(cx) {
             let view = item.read(cx).tool().clone();

@@ -499,6 +499,7 @@ mod tests {
             folder: PathBuf::from("/p"),
             branch: None,
             profile: None,
+            machine: None,
         };
         Row::past(&summary, Path::new("/p"))
     }

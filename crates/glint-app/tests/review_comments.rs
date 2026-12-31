@@ -88,13 +88,13 @@ impl App<'_> {
     }
 
     /// The Changes tool, opened in the left panel (chats open on the right), once it has compared.
-    fn changes(&mut self) -> Entity<ChangesTool> {
+    pub fn changes(&mut self) -> Entity<ChangesTool> {
         self.act(|ws, window, cx| ws.new_tool(ToolId::Changes, Some(Dock::Left), window, cx));
         self.compared(None)
     }
 
     /// A comment on a line (from 1) of the new side of a file in `folder`, as a box saves it.
-    fn comment(
+    pub fn comment(
         &mut self,
         folder: &Path,
         (path, line, quoted, text): (&str, u32, &str, &str),
@@ -120,7 +120,7 @@ impl App<'_> {
         bar.map(|bar| [bar.count, bar.send])
     }
 
-    fn sends_comments(&mut self, tool: &Entity<ChangesTool>) {
+    pub fn sends_comments(&mut self, tool: &Entity<ChangesTool>) {
         tool.update(self.cx, |tool, cx| tool.send_comments(cx));
         self.cx.run_until_parked();
         common::frame(self.cx);

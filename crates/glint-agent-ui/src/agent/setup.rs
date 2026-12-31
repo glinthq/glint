@@ -290,12 +290,15 @@ pub(super) fn repository_of(worktree: &WorktreeInfo) -> std::path::PathBuf {
 impl AgentView {
     /// Give an agent its task command and folder before the first turn.
     pub fn bind_task(&mut self, dir: &std::path::Path, role: &str) {
+        // It works where its task does, wherever the person's own next chat goes.
+        self.start_in_project();
         self.session.set_task_env(dir, role);
     }
 
     /// [`AgentView::bind_task`] for a chat on another machine: `dir` is the task's copy there, as
     /// that machine writes it.
     pub fn bind_task_there(&mut self, dir: &str, role: &str) {
+        self.start_in_project();
         self.session.set_task_there(dir, role);
     }
 

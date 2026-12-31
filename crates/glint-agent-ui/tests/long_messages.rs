@@ -314,6 +314,7 @@ fn past_chat(role: &str, text: &str) -> (SessionSummary, TempDir) {
         folder: std::path::PathBuf::new(),
         branch: None,
         profile: None,
+        machine: None,
     };
     (summary, dir)
 }

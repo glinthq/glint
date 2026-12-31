@@ -36,7 +36,7 @@ pub(crate) fn percent_decode(text: &str) -> String {
 
 /// Whether `text` starts with a drive (`C:`) that a separator or nothing
 /// follows.
-fn starts_with_drive(text: &str) -> bool {
+pub(crate) fn starts_with_drive(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.len() >= 2
         && bytes[0].is_ascii_alphabetic()

@@ -87,10 +87,12 @@ impl AgentView {
     /// Tells the session what `/review` alone compares with: what the chat's worktree was made
     /// from, as Find Issues does.
     pub(super) fn name_review_source(&mut self) {
-        let base = self.chat_worktree().map(|worktree| {
-            let base = &worktree.base;
-            base.branch.clone().unwrap_or_else(|| base.commit.clone())
-        });
+        let there = self.session.there();
+        let base = match self.chat_worktree().map(|worktree| &worktree.base) {
+            Some(base) => Some(base.branch.clone().unwrap_or_else(|| base.commit.clone())),
+            // The clone there may have no branch of that name: only `origin` has it for sure.
+            None => there.map(|there| format!("origin/{}", there.base)),
+        };
         let git = super::rewind::checkpoint_git(&self.worktree.options.git);
         self.session.set_review_source(base, git);
     }

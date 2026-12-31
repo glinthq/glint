@@ -194,6 +194,7 @@ pub fn summary(path: PathBuf, folder: &Path) -> glint_agent::history::SessionSum
         folder: folder.to_path_buf(),
         branch: None,
         profile: None,
+        machine: None,
     }
 }
 

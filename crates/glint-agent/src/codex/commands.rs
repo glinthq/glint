@@ -175,9 +175,10 @@ impl ReviewAsk {
             let Some(base) = &self.base else {
                 return Ok(json!({ "type": "uncommittedChanges" }));
             };
-            // Codex compares with `git diff <base>`, which has no file git does not track.
-            let untracked = !self.remote
-                && git(&["ls-files", "--others", "--exclude-standard"])
+            // Codex compares with `git diff <base>`, which has no file git does not track. Whether
+            // there are such files on another machine is not known here.
+            let untracked = self.remote
+                || git(&["ls-files", "--others", "--exclude-standard"])
                     .is_some_and(|answer| !answer.stdout.is_empty());
             if untracked {
                 return Ok(custom(&format!(
@@ -232,8 +233,14 @@ impl Finding {
 }
 
 /// The words of a command with what is attached to it named after them.
-pub(crate) fn with_mentions(words: &str, attachments: &[crate::Attachment], cwd: &Path) -> String {
-    let mentions: Vec<String> = attachments.iter().map(|a| a.mention(cwd)).collect();
+pub(crate) fn with_mentions(
+    words: &str,
+    attachments: &[crate::Attachment],
+    cwd: &Path,
+    here: bool,
+) -> String {
+    let named = attachments.iter().map(|a| a.mention_for(cwd, here));
+    let mentions: Vec<String> = named.collect();
     match (words.trim(), mentions.is_empty()) {
         (words, true) => words.to_string(),
         ("", false) => mentions.join(" "),

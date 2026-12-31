@@ -424,6 +424,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Open a folder first", "Сначала откройте папку"),
     (
         "",
+        "A chat on another machine works on a project from GitHub.",
+        "Чат на другой машине работает с проектом из GitHub.",
+    ),
+    (
+        "",
         "A dev server runs in a project's folder.",
         "Dev-сервер запускается в папке проекта.",
     ),
@@ -1607,6 +1612,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Its folder is not in a Git repository, or its worktree is gone.",
         "Его папка не в Git-репозитории, или его рабочего дерева больше нет.",
     ),
+    (
+        "",
+        "It works on another machine.",
+        "Он работает на другой машине.",
+    ),
     ("", "No issues to fix", "Нечего исправлять"),
     // ----- The agent chat: going back to a message, and forking -----
     ("", "Copied", "Скопировано"),
@@ -1731,6 +1741,22 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "{agent} не умеет снова открывать чат, поэтому вернуться в нём нельзя",
     ),
     ("", "Not a message of yours", "Это не ваше сообщение"),
+    ("", "The machine does not answer.", "Машина не отвечает."),
+    (
+        "",
+        "The folder is on another machine.",
+        "Папка на другой машине.",
+    ),
+    (
+        "",
+        "Its machine is no longer among Glint's machines.",
+        "Его машины больше нет среди машин Glint.",
+    ),
+    (
+        "",
+        "Not in a chat that works on another machine",
+        "Недоступно в чате, который работает на другой машине",
+    ),
     (
         "",
         "Wait for the chat to go back",
@@ -2037,6 +2063,66 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ),
     ("", "no answer", "нет ответа"),
     ("", "as of {time}", "данные на {time}"),
+    ("", "Other machines", "Другие машины"),
+    ("", "Machines…", "Машины…"),
+    (
+        "",
+        "On its own branch, there. Works while this Mac sleeps.",
+        "На своей ветке, там. Работает, пока этот Mac спит.",
+    ),
+    (
+        "",
+        "On its own branch, there. Works while this PC sleeps.",
+        "На своей ветке, там. Работает, пока этот ПК спит.",
+    ),
+    (
+        "",
+        "On its own branch, there. Works while this computer sleeps.",
+        "На своей ветке, там. Работает, пока этот компьютер спит.",
+    ),
+    (
+        "",
+        "Works on {branch} in {folder}.",
+        "Работает на ветке {branch} в папке {folder}.",
+    ),
+    ("", "Use This Mac", "Запустить на этом Mac"),
+    ("", "Use This PC", "Запустить на этом ПК"),
+    ("", "Use This Computer", "Запустить на этом компьютере"),
+    (
+        "",
+        "{machine} runs Glint {theirs}, not the version here",
+        "На {machine} Glint {theirs}, а не та версия, что здесь",
+    ),
+    (
+        "",
+        "this project has no address both machines reach",
+        "у проекта нет адреса, доступного обеим машинам",
+    ),
+    (
+        "",
+        "the project has no branch checked out",
+        "в проекте не выбрана ветка",
+    ),
+    (
+        "",
+        "{branch} is not on {host} yet. Push it first",
+        "ветки {branch} ещё нет на {host}. Сначала отправьте её",
+    ),
+    (
+        "",
+        "Starts from {branch} on {host}",
+        "Начнёт с {branch} на {host}",
+    ),
+    (
+        "",
+        "The agent may still be working there. Its changes come here when the machine is back.",
+        "Агент, возможно, ещё работает там. Изменения придут сюда, когда машина ответит.",
+    ),
+    (
+        "",
+        "A message you send waits here and goes when the machine is back.",
+        "Ваше сообщение подождёт здесь и уйдёт, когда машина ответит.",
+    ),
     (
         "",
         "Task {name} left its folder on {machine}",
@@ -3125,8 +3211,8 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "type user@host", "введите user@host"),
     (
         "",
-        "An agent works on {name} now: {tasks}. If you forget the machine, Glint no longer sees that work.",
-        "На {name} сейчас работает агент: {tasks}. Если забыть машину, Glint больше не увидит эту работу.",
+        "An agent works on {name} now: {works}. If you forget the machine, Glint no longer sees that work.",
+        "На {name} сейчас работает агент: {works}. Если забыть машину, Glint больше не увидит эту работу.",
     ),
     ("", "Only when I choose it", "Только когда я выберу её"),
     (
@@ -4949,6 +5035,60 @@ pub(crate) const COUNTS: &[(&str, [&str; 4])] = &[
             "Осталось {n} дела",
             "Осталось {n} дел",
             "Осталось {n} дела",
+        ],
+    ),
+    (
+        "{n} uncommitted changes stay on this Mac",
+        [
+            "{n} незакоммиченное изменение остаётся на этом Mac",
+            "{n} незакоммиченных изменения остаются на этом Mac",
+            "{n} незакоммиченных изменений остаются на этом Mac",
+            "{n} незакоммиченного изменения остаются на этом Mac",
+        ],
+    ),
+    (
+        "{n} uncommitted changes stay on this PC",
+        [
+            "{n} незакоммиченное изменение остаётся на этом ПК",
+            "{n} незакоммиченных изменения остаются на этом ПК",
+            "{n} незакоммиченных изменений остаются на этом ПК",
+            "{n} незакоммиченного изменения остаются на этом ПК",
+        ],
+    ),
+    (
+        "{n} uncommitted changes stay on this computer",
+        [
+            "{n} незакоммиченное изменение остаётся на этом компьютере",
+            "{n} незакоммиченных изменения остаются на этом компьютере",
+            "{n} незакоммиченных изменений остаются на этом компьютере",
+            "{n} незакоммиченного изменения остаются на этом компьютере",
+        ],
+    ),
+    (
+        "{n} commits are not pushed",
+        [
+            "{n} коммит не отправлен",
+            "{n} коммита не отправлены",
+            "{n} коммитов не отправлены",
+            "{n} коммита не отправлены",
+        ],
+    ),
+    (
+        "runs {busy} of {n} agents",
+        [
+            "работает {busy} из {n} агента",
+            "работает {busy} из {n} агентов",
+            "работает {busy} из {n} агентов",
+            "работает {busy} из {n} агента",
+        ],
+    ),
+    (
+        "{files} are not on {machine}",
+        [
+            "{files}: нет на {machine}",
+            "{files}: нет на {machine}",
+            "{files}: нет на {machine}",
+            "{files}: нет на {machine}",
         ],
     ),
     (

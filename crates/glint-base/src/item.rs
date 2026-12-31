@@ -351,6 +351,11 @@ pub enum Request {
         /// Worktree was picked.
         worktree: bool,
     },
+    /// The person picked another machine in a blank chat: kept in `glint.agent.machine`.
+    AgentMachinePicked {
+        /// The machine's id.
+        id: String,
+    },
     /// The runs line of a Several Agents chat changed: kept in `glint.agent.runs`.
     AgentRunsPicked {
         /// Every run, the chat's own first.
@@ -435,6 +440,11 @@ pub enum Request {
     ReviewWorktree {
         /// The worktree.
         worktree: glint_agent_ui::agent::WorktreeInfo,
+    },
+    /// Open a Changes tab with what an agent chat did on another machine.
+    ReviewThere {
+        /// Its work, as it was read last.
+        work: glint_agent_ui::agent::WorkThere,
     },
     /// Open a folder as a project of its own, in a new window.
     OpenFolderInNewWindow {

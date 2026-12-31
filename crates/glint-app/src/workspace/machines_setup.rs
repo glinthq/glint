@@ -19,6 +19,7 @@ use glint_pickers::account::Account;
 use glint_pickers::machine_setup::{
     self, Answer, Asking, Found, Install, InstallNews, Program, Reach, Report,
 };
+use glint_pickers::machines;
 use glint_pickers::machines_picker::{HERE, Shown};
 use glint_pickers::setup_card::{
     Installing, LAST_LINES, Setup, SetupAct, SetupCard, SetupHost, SignInStep,
@@ -551,7 +552,7 @@ impl Workspace {
                 }
             };
             let signal = Signal::new();
-            let remote = machine_setup::remote_for(&settings, reached.clone());
+            let remote = machines::remote_for(&settings, reached.clone());
             let login = Login::start_there(
                 agent,
                 &remote,
@@ -656,7 +657,7 @@ impl Workspace {
             report.hear(Answer::Account(key.to_owned(), Account::Checking));
         }
         let asked = cx.background_spawn(async move {
-            let remote = machine_setup::remote_for(&settings, reached);
+            let remote = machines::remote_for(&settings, reached);
             machine_setup::account_there(agent, &remote, profile.as_ref())
         });
         let (id, key) = (id.to_owned(), key.to_owned());

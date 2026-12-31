@@ -4,7 +4,7 @@
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Error;
 use crate::keys::{Identity, PublicKey};
@@ -20,6 +20,12 @@ const REQUEST: Duration = Duration::from_secs(120);
 
 /// How often a running program's thread looks for input to send.
 const POLL: Duration = Duration::from_millis(20);
+
+/// How long a session's host may say nothing before its link counts as lost ([`Attach::silent`]).
+pub const SILENT: Duration = Duration::from_secs(15);
+
+/// In how many parts of that time the host is asked whether it is there.
+const ASKED: u32 = 3;
 
 /// This Glint, as it introduces itself to a host.
 #[derive(Clone, Debug)]
@@ -279,6 +285,7 @@ impl Session {
     /// none and `attach.start`. `None`: there is no such session.
     pub fn attach(mut self, attach: Attach) -> Result<Option<Running>, Error> {
         let session = attach.session.clone();
+        let silent = attach.silent;
         match self.ask(Msg::Attach {
             session: attach.session,
             from: attach.from,
@@ -293,12 +300,20 @@ impl Session {
             Msg::Missing => return Ok(None),
             other => return Err(Error::Failed(format!("Unexpected answer: {other:?}"))),
         }
+        if let Some(silent) = silent
+            && let Err(error) = self.channel.give_up_after(silent)
+        {
+            return Err(self.lost(&error));
+        }
         let (events, receiver) = mpsc::channel();
         let (input, inputs) = mpsc::channel();
         let name = self.welcome.name.clone();
         std::thread::Builder::new()
             .name("glint-link session".into())
-            .spawn(move || carry(self.channel, &name, Some(&session), &events, &inputs))
+            .spawn(move || {
+                let session = Some((session.as_str(), silent));
+                carry(self.channel, &name, session, &events, &inputs);
+            })
             .map_err(|error| Error::Failed(format!("Could not start a thread: {error}")))?;
         Ok(Some(Running {
             events: receiver,
@@ -394,14 +409,18 @@ fn confirm(channel: &mut Channel, session: &str, inputs: &Receiver<Input>) {
     }
 }
 
-/// The thread of a running program: its input out, its output in.
+/// The thread of a running program: its input out, its output in. A session has its id, and how long
+/// its host may say nothing.
 fn carry(
     mut channel: Channel,
     name: &str,
-    session: Option<&str>,
+    session: Option<(&str, Option<Duration>)>,
     events: &Sender<Event>,
     inputs: &Receiver<Input>,
 ) {
+    let silent = session.and_then(|(_, silent)| silent);
+    let mut heard = Instant::now();
+    let mut asked = heard;
     loop {
         // One word at a time, with a look at what came in between: a program can end before it has
         // taken all it is sent.
@@ -419,7 +438,28 @@ fn carry(
             // Nobody holds the program any more: closing the link ends it there.
             Err(TryRecvError::Disconnected) => break,
         };
-        match sent.and_then(|()| channel.recv(wait)) {
+        let sent = sent.and_then(|()| {
+            let Some(silent) = silent else {
+                return Ok(());
+            };
+            if heard.elapsed() >= silent {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "it stopped answering",
+                ));
+            }
+            // A host that is heard need not be asked.
+            if heard.max(asked).elapsed() >= silent / ASKED {
+                asked = Instant::now();
+                return channel.send(&Frame::Control(Msg::Ping));
+            }
+            Ok(())
+        });
+        let came = sent.and_then(|()| channel.recv(wait));
+        if matches!(came, Ok(Some(_))) {
+            heard = Instant::now();
+        }
+        match came {
             Ok(Some(Frame::Stdout(bytes))) => {
                 events.send(Event::Stdout(bytes)).ok();
             }
@@ -428,13 +468,16 @@ fn carry(
             }
             Ok(Some(Frame::Control(Msg::Exited { code }))) => {
                 events.send(Event::Exited(code)).ok();
-                if let Some(session) = session {
+                if let Some((session, _)) = session {
                     confirm(&mut channel, session, inputs);
                 }
                 break;
             }
             Ok(Some(Frame::Control(Msg::Live))) => {
                 events.send(Event::Live).ok();
+            }
+            Ok(Some(Frame::Control(Msg::Got { input }))) => {
+                events.send(Event::Taken(input)).ok();
             }
             Ok(_) => {}
             Err(error) => {
@@ -461,6 +504,9 @@ pub enum Event {
     Lost(String),
     /// A session sent all it had kept: what follows is live.
     Live,
+    /// How many bytes of input a session has taken since it started, by all links so far: first of
+    /// all, and after each piece it is given.
+    Taken(u64),
 }
 
 /// What [`Session::attach`] asks for: a session's id, where its output was left, and the program to
@@ -477,6 +523,9 @@ pub struct Attach {
     pub max: u32,
     /// The program.
     pub run: Run,
+    /// How long the host may say nothing before the link counts as lost: it is asked in between
+    /// ([`SILENT`]). `None`: as long as the connection looks open.
+    pub silent: Option<Duration>,
 }
 
 enum Input {
@@ -579,7 +628,7 @@ impl Running {
                     return Ok(ran);
                 }
                 Ok(Event::Lost(why)) => return Err(Error::Unreachable(why)),
-                Ok(Event::Live) => {}
+                Ok(Event::Live | Event::Taken(_)) => {}
                 Err(_) => return Err(Error::Unreachable("The link ended.".into())),
             }
         }

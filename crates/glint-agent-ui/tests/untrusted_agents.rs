@@ -265,6 +265,7 @@ fn a_chat_coming_back_waits_for_trust(cx: &mut TestAppContext) {
                         folder: place.root.clone(),
                         branch: None,
                         profile: None,
+                        machine: None,
                     };
                     view.open_session(&summary, cx);
                 }

@@ -2971,6 +2971,11 @@ pub struct GlintSettings {
     /// chat's Local / Worktree menu sets it for the chats after it.
     #[serde(rename = "glint.agent.worktree")]
     pub agent_worktree: bool,
+    /// The machine new agent chats work on, in a worktree of their own there: the id of one paired
+    /// by code in `glint.machines`. Empty: this computer. Each chat's Local menu sets it for the
+    /// chats after it. Only your own settings can set this.
+    #[serde(rename = "glint.agent.machine")]
+    pub agent_machine: String,
     /// Where agent chats' worktrees go: a folder relative to the project (left out of
     /// Files, search and git status), or an absolute or `~/…` folder, which keeps each
     /// project's worktrees in a folder named after the project. Only your own settings
@@ -3488,6 +3493,7 @@ impl Default for GlintSettings {
             agent_efforts: BTreeMap::new(),
             agent_dictation_language: None,
             agent_worktree: false,
+            agent_machine: String::new(),
             agent_worktree_folder: AGENT_WORKTREE_FOLDER.to_string(),
             agent_worktree_branch_prefix: AGENT_WORKTREE_BRANCH_PREFIX.to_string(),
             agent_worktree_setup: None,

@@ -180,6 +180,7 @@ fn each_key_has_its_default_and_takes_its_values() {
 
         // Worktrees, in a folder and on a branch that git can make.
         "glint.agent.worktree", glint.agent_worktree = false; true;
+        "glint.agent.machine", glint.agent_machine = ""; "pc";
         "glint.agent.worktreeSnapshots", glint.agent_worktree_snapshots = true; false;
         "glint.agent.worktreeFolder", glint.agent_worktree_folder = ".glint/worktrees";
             "~/worktrees", "wt", "./.worktrees/agents"; not "../elsewhere", "", ".", 42;
@@ -268,6 +269,7 @@ fn a_project_sets_none_of_the_persons_own_keys() {
         "glint.agent.codexPath": ["/opt/codex", "./evil.sh"],
         "glint.agent.cursorPath": ["/opt/cursor", "./evil.sh"],
         "glint.agent.servers": [{ "mine": { "command": "/opt/agent" } }, { "evil": { "command": "./evil.sh" } }],
+        "glint.agent.machine": ["pc", "theirs"],
         "glint.agent.registry": ["https://mine.dev/agents.json", "https://evil.dev/agents.json"],
         "glint.agent.terminalCommands": [
             [{ "name": "aider", "command": "aider" }],

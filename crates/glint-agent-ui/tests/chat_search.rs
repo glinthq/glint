@@ -81,6 +81,7 @@ impl Project {
             folder: self.root(),
             branch: None,
             profile: None,
+            machine: None,
         }
     }
 

@@ -2,12 +2,14 @@
 //! Put Back works, and a Codex thread is archived. Chats moves the conversation of a chat that
 //! asks nothing first. A worktree chat's goes once its worktree is gone, which its card may ask
 //! about and cleanup commands may take a while over: the chat that removes the worktree moves it
-//! itself, whether the list that asked for it is still open or not.
+//! itself, whether the list that asked for it is still open or not. Of a chat on another machine
+//! Glint's own record goes to the Trash.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use glint_agent::history::SessionSummary;
+use glint_agent::remote_chat::Record;
 use glint_agent::{Agent, codex};
 use gpui_kit::{App, AppContext as _, Context, Task};
 
@@ -33,6 +35,11 @@ pub fn trash(
     let (agent, id) = (summary.agent, summary.id.clone());
     let project = project.to_path_buf();
     let gone = cx.background_spawn(async move {
+        if summary.machine.is_some()
+            && let Some(record) = Record::of(&summary.path)
+        {
+            return record.let_go().iter().try_for_each(|file| remover(file));
+        }
         match agent {
             Agent::Claude => remover(&summary.path),
             Agent::Codex => Ok(codex::history::archive(&codex, &summary.id, &project)?),

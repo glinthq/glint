@@ -337,6 +337,7 @@ pub(crate) fn summaries(agent: Agent, result: &Value) -> Vec<SessionSummary> {
                 folder: PathBuf::new(),
                 branch: None,
                 profile: None,
+                machine: None,
             })
         })
         .collect()

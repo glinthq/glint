@@ -18,6 +18,7 @@ use gpui_kit::{
 
 use super::Workspace;
 use super::machines_setup::SetupState;
+use glint_agent_ui::agent::places;
 use glint_base::actions::MachinesShow;
 use glint_base::config;
 use glint_pickers::machine_setup::{Needs, Report};
@@ -402,6 +403,13 @@ impl Workspace {
         }
     }
 
+    /// The tasks and the chats whose agent works on the machine `id` now, by name.
+    fn works_on(&self, id: &str, cx: &App) -> Vec<String> {
+        let mut works = self.tasks_working_on(id);
+        works.extend(places::chats_working_on(id, cx));
+        works
+    }
+
     /// What the page shows, as the settings, Work and the last answers say.
     pub(super) fn machines_shown(&self, cx: &App) -> Shown {
         let settings = config::settings(cx);
@@ -418,7 +426,7 @@ impl Workspace {
                 limit: count.map_or(0, |count| count.limit),
                 in_use: count.is_some_and(|count| count.in_use),
                 auto: auto.iter().any(|known| known == id),
-                tasks: self.tasks_working_on(id),
+                works: self.works_on(id, cx),
             }
         };
         let here = this_machine_name(glint_theme::platform(cx), glint_ui::locale(cx));

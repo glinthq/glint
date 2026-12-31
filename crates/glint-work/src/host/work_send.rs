@@ -5,11 +5,13 @@
 //! What goes over a link runs off the main thread ([`glint_pickers::machines`]); this keeps what
 //! came back, as [`super::work_machines`] does for a machine over SSH.
 
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 use glint_agent::remote::Remote;
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::State;
+use glint_agent_ui::agent::places;
 use glint_platform::Platform;
 use glint_platform::remote::Carrier;
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind};
@@ -350,8 +352,15 @@ pub(super) trait WorkSendingParts: WorkWindow {
 
     /// [`Self::machine_counts`], with no other machine too.
     fn count_machines(&self, settings: &GlintSettings, cx: &gpui_kit::App) -> Vec<MachineCount> {
-        // The slots the runner's last pass counted on each machine.
-        let running = &self.work().runner.machines.used;
+        // The slots the runner's last pass counted on this machine; on another, those its tasks
+        // hold, with the chats there now.
+        let used = &self.work().runner.machines.used;
+        let own = self.task_places();
+        let me = self.work().runner.machines.owner;
+        let running = |id: &str| match id {
+            LOCAL_MACHINE => used.get(id).copied().unwrap_or(0),
+            _ => own.get(id).copied().unwrap_or(0) + places::taken_on(id, me, cx),
+        };
         let mut ids = vec![LOCAL_MACHINE.to_string()];
         for id in run_on(settings) {
             if !ids.contains(&id) {
@@ -370,7 +379,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 } else {
                     Self::machine_name(settings, &id)
                 },
-                running: running.get(&id).copied().unwrap_or(0),
+                running: running(&id),
                 limit: limit_of(settings, &id),
                 in_use: self
                     .work()
@@ -383,6 +392,24 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 id,
             })
             .collect()
+    }
+
+    /// How many slots the project's tasks hold on each other machine, as the last pass counted.
+    fn task_places(&self) -> HashMap<String, usize> {
+        let mut places = HashMap::new();
+        for (_, machine) in &self.work().runner.machines.held_by {
+            if machine != LOCAL_MACHINE {
+                *places.entry(machine.clone()).or_default() += 1;
+            }
+        }
+        places
+    }
+
+    /// Says to the chats and to the other windows what this project's tasks take there.
+    fn say_places(&mut self, cx: &mut Context<Self>) {
+        let owner = cx.entity_id().as_u64();
+        self.work_mut().runner.machines.owner = Some(owner);
+        places::set_task_places(owner, self.task_places(), cx);
     }
 
     /// Asks each machine paired by code how busy it is, now and every [`LOAD_EVERY`] while any is

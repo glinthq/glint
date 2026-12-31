@@ -568,6 +568,7 @@ fn a_limit_there_is_not_one_here(cx: &mut TestAppContext) {
         codex: String::new(),
         session: None,
         max: 0,
+        chat: false,
     };
     cx.update(|cx| view.update(cx, |view, cx| view.set_machine(remote, cx)));
     first_script(&world, "s1", limit(in_an_hour()));

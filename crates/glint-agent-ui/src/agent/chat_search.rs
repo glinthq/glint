@@ -28,6 +28,7 @@ use glint_agent::Agent;
 use glint_agent::acp;
 use glint_agent::codex;
 use glint_agent::history::{self, SessionSummary};
+use glint_agent::remote_chat;
 use glint_agent::search::{self, Index, Indexed, Part, Query, Record, Snippet, Source, Who};
 use gpui_kit::{
     AnyElement, App, AppContext as _, AvailableSpace, Bounds, Context, Div, Element, ElementId,
@@ -35,6 +36,8 @@ use gpui_kit::{
     IntoElement, LayoutId, ParentElement, Pixels, SharedString, Style, Styled, StyledText,
     Subscription, Task, Window, div, point, px, size,
 };
+
+use super::paired::machines_of;
 
 /// A chat, by its agent and its session.
 type Key = (Agent, String);
@@ -741,18 +744,28 @@ fn read(
         if !candidate.readable() || current(candidate) {
             continue;
         }
-        match candidate.summary.agent {
-            Agent::Claude => match search::read_transcript(&candidate.summary, candidate.source) {
-                Ok(record) => records.push(record),
-                Err(error) => {
-                    log::debug!(
-                        "chat search: cannot read {}: {error}",
-                        candidate.summary.path.display()
-                    );
-                    unread.insert(candidate.key());
-                }
-            },
-            _ => codex.push(candidate),
+        let text = match candidate.summary.agent {
+            // Glint keeps it itself: its agent's own transcript is on that machine.
+            _ if candidate.summary.machine.is_some() => {
+                search::read_kept(&candidate.summary, candidate.source)
+                    .map_err(|error| error.to_string())
+            }
+            Agent::Claude => search::read_transcript(&candidate.summary, candidate.source)
+                .map_err(|error| error.to_string()),
+            _ => {
+                codex.push(candidate);
+                continue;
+            }
+        };
+        match text {
+            Ok(record) => records.push(record),
+            Err(error) => {
+                log::debug!(
+                    "chat search: cannot read {}: {error}",
+                    candidate.summary.path.display()
+                );
+                unread.insert(candidate.key());
+            }
         }
     }
     if let Some(first) = codex.first() {
@@ -1026,6 +1039,20 @@ pub struct Scope {
     pub codex: String,
 }
 
+impl Scope {
+    /// The known projects whose chats these are, each once.
+    fn projects(&self) -> Vec<PathBuf> {
+        let mut projects = match &self.transcripts {
+            Some(Transcripts::Projects(projects)) => projects.clone(),
+            Some(Transcripts::Folder(_)) | None => Vec::new(),
+        };
+        projects.extend(self.listed.iter().map(|listing| listing.project.clone()));
+        projects.sort();
+        projects.dedup();
+        projects
+    }
+}
+
 /// One agent's chats of one project, as the agent listed them for a list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listing {
@@ -1185,7 +1212,8 @@ impl TextSearch {
         };
         self.listed = Some(scope.clone());
         let listed_at = Instant::now();
-        let listed = cx.background_spawn(async move { candidates_of(scope) });
+        let records = machines_of(cx).and_then(|machines| machines.records());
+        let listed = cx.background_spawn(async move { candidates_of(scope, records.as_deref()) });
         self.listing = Some(cx.spawn(async move |this, cx| {
             let listed = listed.await;
             this.update(cx, |this, cx| {
@@ -1663,13 +1691,33 @@ fn every_listed(every: Vec<Every>) -> Vec<Complete> {
 /// every folder's could be looked at, its threads when Codex answered for every folder to
 /// the end, and an ACP agent's answer that says so. Where an ACP agent's answer was cut, its
 /// listing of every chat it has there is named ([`Every`]), to be taken after these.
-fn candidates_of(scope: Scope) -> Listed {
+///
+/// The projects' chats on other machines are read from `records`, where Glint keeps them.
+fn candidates_of(scope: Scope, records: Option<&Path>) -> Listed {
     let folders_of = |project: &Path| super::worktree::chat_folders(project, &Default::default());
     let paths = |folders: &[history::ChatFolder]| -> Vec<PathBuf> {
         folders.iter().map(|folder| folder.path.clone()).collect()
     };
     let mut complete = Vec::new();
     let mut summaries: Vec<(Option<PathBuf>, SessionSummary)> = Vec::new();
+    let elsewhere = match records {
+        Some(records) => {
+            let project_of: HashMap<PathBuf, PathBuf> = scope
+                .projects()
+                .into_iter()
+                .flat_map(|project| {
+                    let folders = paths(&folders_of(&project)).into_iter();
+                    folders.map(move |folder| (folder, project.clone()))
+                })
+                .collect();
+            let folders: Vec<PathBuf> = project_of.keys().cloned().collect();
+            let chats = remote_chat::past(records, &folders).into_iter();
+            chats
+                .map(|summary| (project_of.get(&summary.folder).cloned(), summary))
+                .collect()
+        }
+        None => Vec::new(),
+    };
     match &scope.transcripts {
         // Every transcript of a project's folders: a complete listing of its Claude Code
         // chats, taken before the folders are looked at, when every folder could be.
@@ -1826,12 +1874,22 @@ fn candidates_of(scope: Scope) -> Listed {
                 .map(|summary| (Some(project.clone()), summary)),
         );
     }
+    // No agent here names a chat on another machine: its text is not one that went.
+    for (_, summary) in &elsewhere {
+        for listing in &mut complete {
+            if listing.agent == summary.agent {
+                listing.named.insert(summary.id.clone());
+            }
+        }
+    }
+    summaries.extend(elsewhere);
     let mut seen = std::collections::HashSet::new();
     let mut candidates: Vec<Candidate> = summaries
         .into_iter()
         .filter(|(_, summary)| seen.insert(key_of(summary)))
         .map(|(project, summary)| {
             let source = match summary.agent {
+                _ if summary.machine.is_some() => Source::of(&summary.path),
                 Agent::Claude => Source::of(&summary.path),
                 // A thread whose file Codex does not name changes when it is updated.
                 Agent::Codex => Source::of(&summary.path).or(Some(Source {
@@ -1890,6 +1948,7 @@ fn kept_beyond(beyond: &[Beyond], listed: &[Candidate], index: &Index) -> Vec<Ca
                 folder: record.folder.clone(),
                 branch: record.branch.clone(),
                 profile: None,
+                machine: None,
             };
             (!known.contains(&key_of(&summary))).then(|| Candidate {
                 summary,
@@ -1932,6 +1991,7 @@ mod tests {
                 folder: dir.to_path_buf(),
                 branch: None,
                 profile: None,
+                machine: None,
             },
             project: None,
             codex: String::new(),
@@ -1982,6 +2042,7 @@ mod tests {
             folder: folder.clone(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let listing = Complete::of(
             Agent::Claude,
@@ -2046,6 +2107,7 @@ mod tests {
             folder: folder.to_path_buf(),
             branch: None,
             profile: None,
+            machine: None,
         }
     }
 
@@ -2086,11 +2148,14 @@ mod tests {
             complete: true,
             ..listing(&whole, &asked, "cu-old", 2)
         };
-        let listed = candidates_of(Scope {
-            transcripts: None,
-            listed: vec![of_the_cut, of_the_whole],
-            codex: String::new(),
-        });
+        let listed = candidates_of(
+            Scope {
+                transcripts: None,
+                listed: vec![of_the_cut, of_the_whole],
+                codex: String::new(),
+            },
+            None,
+        );
         let chats = listed.candidates.iter().map(|chat| &chat.summary.id);
         assert_eq!(chats.collect::<Vec<_>>(), ["cu-new", "cu-old"]);
         assert!(fake::received(&cursor).is_empty(), "Cursor was asked");

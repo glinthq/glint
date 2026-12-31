@@ -121,7 +121,7 @@ pub enum Msg {
     /// Run a program in a session that outlives this connection, or take up the one of this id
     /// again. The answer is [`Msg::Done`], then the program's output from `from` on as
     /// [`Frame::Stdout`] and [`Frame::Stderr`], [`Msg::Live`] once what was kept is sent, and
-    /// [`Msg::Exited`] at its end; [`Msg::Missing`] when there is no such session and `start` is
+    /// [`Msg::Exited`] at its end, with [`Msg::Got`] in between; [`Msg::Missing`] when there is no such session and `start` is
     /// false.
     Attach {
         /// The session's id, chosen by the asking Glint: letters, digits, `-`, `_` and `.`.
@@ -144,6 +144,16 @@ pub enum Msg {
     },
     /// Everything the session had kept was sent: what follows is live.
     Live,
+    /// How many bytes of input the session has been given since it started, by all connections so
+    /// far: right after the [`Msg::Done`] of an [`Msg::Attach`], after each [`Frame::Stdin`], and as
+    /// the answer to [`Msg::Ping`]. What the other Glint sent past this did not arrive.
+    Got {
+        /// The bytes.
+        input: u64,
+    },
+    /// Asks a session's host whether it is still there: a machine that falls asleep says no goodbye,
+    /// and its connection looks open for minutes.
+    Ping,
     /// The sessions the asking Glint has there: the answer is [`Msg::SessionList`].
     Sessions,
     /// The asking Glint's sessions there.
