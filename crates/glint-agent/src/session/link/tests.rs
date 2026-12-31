@@ -31,8 +31,12 @@ fn pc(dir: &Path) -> Remote {
          exec '{dir}/fake-claude' \"$@\"\n",
         dir = dir.display(),
     );
-    std::fs::write(&helper, script).expect("the helper");
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).expect("it runs");
+    // Beside it and then in its place, as the stand-in agent's own script: Linux refuses to write
+    // to a file that a chat closed a moment ago is just starting ("text file busy").
+    let staged = dir.join("helper.new");
+    std::fs::write(&staged, script).expect("the helper");
+    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).expect("it runs");
+    std::fs::rename(&staged, &helper).expect("the helper's place");
     Remote {
         machine: Machine {
             ssh: helper,
