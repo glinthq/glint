@@ -76,7 +76,7 @@ pub struct ExtensionsSettings {
     #[serde(rename = "extensions.autoUpdate")]
     pub auto_update: bool,
     /// Look for updates and withdrawn versions once a day while an extension from Glint's
-    /// store is installed. With none installed, Glint never asks the store by itself.
+    /// store is installed. Language packs are checked separately when a file opens.
     #[serde(rename = "extensions.autoCheckUpdates")]
     pub auto_check_updates: bool,
     /// No offers to install an extension, such as the TypeScript extension when a
@@ -2803,11 +2803,15 @@ pub struct GlintSettings {
     /// network.
     #[serde(rename = "glint.extensions.disabled")]
     pub extensions_disabled: Vec<String>,
+    /// Automatically install matching language packs and language servers published by Glint
+    /// when you open files in a trusted folder. Only your user settings can change this.
+    #[serde(rename = "glint.extensions.autoInstallLanguages")]
+    pub extensions_auto_install_languages: bool,
     /// The number of extension updates waiting, on the Extensions tool's tab.
     #[serde(rename = "glint.extensions.countBadge")]
     pub extensions_count_badge: bool,
-    /// Extensions whose offer to install you answered Don't Show Again, by id
-    /// (`typescript`).
+    /// Extension ids you chose not to install automatically, by removing a language pack
+    /// or answering Don't Show Again to its offer (`typescript`).
     #[serde(rename = "glint.extensions.ignoredRecommendations")]
     pub extensions_ignored_recommendations: Vec<String>,
     /// TypeScript's type checks (the project's own `tsc --noEmit`) in a project
@@ -3462,6 +3466,7 @@ impl Default for GlintSettings {
             lsp_enabled: true,
             lsp_servers: BTreeMap::new(),
             extensions_disabled: Vec::new(),
+            extensions_auto_install_languages: true,
             extensions_count_badge: true,
             extensions_ignored_recommendations: Vec::new(),
             lint_typescript: true,

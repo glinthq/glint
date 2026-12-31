@@ -30,6 +30,48 @@ fn folds(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Vec<(usize, usi
 }
 
 #[gpui::test]
+fn grammar_id_selects_its_own_snippets(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "let", None);
+    let grammar = glint_syntax::textmate::Language::new(
+        "gleam".into(),
+        "Gleam".into(),
+        "source.gleam".into(),
+        std::sync::Arc::from([std::sync::Arc::from(
+            r#"{"scopeName":"source.gleam","patterns":[{"match":"let","name":"keyword"}]}"#,
+        )]),
+    );
+    let doc = editor.read_with(cx, |editor, _| editor.document().clone());
+    doc.update(cx, |d, cx| d.set_language_mode(None, Some(grammar), cx));
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.snippet_language(cx), "gleam")
+    });
+}
+
+#[gpui::test]
+fn grammar_id_reaches_the_editors_key_context(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "if", None);
+    let grammar = glint_syntax::textmate::Language::new(
+        "demo".into(),
+        "Demo".into(),
+        "source.demo".into(),
+        std::sync::Arc::from([std::sync::Arc::from(
+            r#"{"scopeName":"source.demo","patterns":[{"match":"if","name":"keyword"}]}"#,
+        )]),
+    );
+    let doc = editor.read_with(cx, |editor, _| editor.document().clone());
+    doc.update(cx, |d, cx| d.set_language_mode(None, Some(grammar), cx));
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(
+            editor
+                .key_context(cx)
+                .get("editorLangId")
+                .map(|s| s.as_ref()),
+            Some("demo")
+        )
+    });
+}
+
+#[gpui::test]
 fn typing_goes_through_the_input_handler(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx, "", Some(LanguageId::Rust));
     typed("fn f(", cx);

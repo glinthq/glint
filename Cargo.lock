@@ -901,6 +901,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "boxcar"
+version = "0.2.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36f64beae40a84da1b4b26ff2761a5b895c12adc41dc25aaee1c4f2bbfe97a6e"
+
+[[package]]
 name = "bstr"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3185,6 +3191,8 @@ dependencies = [
  "glint-perf-macros",
  "proptest",
  "ropey",
+ "syntactic",
+ "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-c",
@@ -7801,6 +7809,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rexty"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a5db39a14a725404401c377f9af1f55f7651b266036b110328d89305d3c347c"
+dependencies = [
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8934,6 +8954,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "syntactic"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "64a7e20fe52bd1ec95351278a0d6b153e859188a4f4d2559122235a19eaf32ad"
+dependencies = [
+ "boxcar",
+ "memchr",
+ "regex-automata",
+ "regex-syntax",
+ "rexty",
+ "rustc-hash 2.1.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -254,11 +254,8 @@ impl Editor {
     }
 
     /// The language id snippets are looked up by (`plaintext` for none).
-    pub fn snippet_language(&self, cx: &App) -> &'static str {
-        self.document
-            .read(cx)
-            .language()
-            .map_or("plaintext", |language| language.as_str())
+    pub fn snippet_language<'a>(&self, cx: &'a App) -> &'a str {
+        self.document.read(cx).language_id().unwrap_or("plaintext")
     }
 
     /// Tab after a snippet's prefix: inserts the snippet in place of the

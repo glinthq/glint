@@ -43,6 +43,9 @@ pub struct HostLsp {
     unattended: bool,
     /// The path each open document was opened under.
     pub docs: HashMap<EntityId, PathBuf>,
+    /// A missing language server should not report a failure while its extension is
+    /// still being looked up. The editor remains usable during the lookup.
+    language_waiters: HashMap<EntityId, gpui_kit::WeakEntity<Document>>,
     /// What each server said about each file.
     pub diagnostics: HashMap<(ServerId, PathBuf), Vec<glint_lsp::Diagnostic>>,
     /// Work each server reports, by token.
@@ -78,6 +81,7 @@ impl Default for HostLsp {
             launcher: None,
             unattended: false,
             docs: HashMap::new(),
+            language_waiters: HashMap::new(),
             diagnostics: HashMap::new(),
             progress: HashMap::new(),
             told: HashSet::new(),
@@ -641,6 +645,22 @@ impl ProjectHost {
         }
     }
 
+    /// Resume normal server discovery after a language lookup, including offline,
+    /// stopped and failed installs. A closed document has no work left.
+    pub(super) fn resume_language_servers(&mut self, cx: &mut Context<Self>) {
+        if self.lsp.language_waiters.is_empty() {
+            return;
+        }
+        let waiting = std::mem::take(&mut self.lsp.language_waiters);
+        for (id, weak) in waiting {
+            if !self.lsp.docs.contains_key(&id)
+                && let Some(doc) = weak.upgrade()
+            {
+                self.lsp_open(&doc, cx);
+            }
+        }
+    }
+
     /// Opens `document` in its server (started if needed).
     pub fn lsp_open(&mut self, document: &Entity<Document>, cx: &mut Context<Self>) {
         let (path, language, loading, text) = {
@@ -663,6 +683,16 @@ impl ProjectHost {
         if glint_base::extensions::glint_extensions_pending(cx) {
             return;
         }
+        if self.attended
+            && let Some(id) = glint_extensions_ui::extensions_store::offered_for(&language)
+            && self.language_install_in_progress(id, cx)
+        {
+            self.lsp
+                .language_waiters
+                .insert(document.entity_id(), document.downgrade());
+            return;
+        }
+        self.lsp.language_waiters.remove(&document.entity_id());
         // A worktree's file is another checkout of the project: no server for it here (Open in New
         // Window gives the worktree its own), as Cursor does.
         if self.worktree_of(&path, cx).is_some() {

@@ -35,10 +35,10 @@ pub const IGNORE_RECOMMENDATION_COMMAND: &str = "glint.extensions.ignoreRecommen
 /// Don't Show Again on the offer of `id`: written to the user's
 /// `glint.extensions.ignoredRecommendations`.
 pub(crate) fn write_ignored(id: &str, cx: &mut App) -> Result<(), Box<Notification>> {
-    let mut ignored = config::settings(cx)
-        .glint
-        .extensions_ignored_recommendations
-        .clone();
+    let mut ignored: Vec<String> =
+        config::layer_value(glint_settings::LayerKind::User, IGNORED_KEY, cx)
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
     if !ignored.iter().any(|known| known == id) {
         ignored.push(id.to_string());
     }

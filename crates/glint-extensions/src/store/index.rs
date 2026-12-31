@@ -291,7 +291,7 @@ impl Entry {
         strings(self.newest().map(|v| &v.value), "keywords")
     }
 
-    /// The language ids its servers serve.
+    /// The language ids its servers serve or its grammars highlight.
     pub fn languages(&self) -> Vec<String> {
         let mut out = Vec::new();
         let servers = self
@@ -304,6 +304,18 @@ impl Entry {
                 if !out.contains(&language) {
                     out.push(language);
                 }
+            }
+        }
+        let grammars = self
+            .newest()
+            .and_then(|v| v.value.get("contributes"))
+            .and_then(|c| c.get("grammars"))
+            .and_then(Value::as_array);
+        for grammar in grammars.into_iter().flatten() {
+            if let Some(id) = grammar.get("language").and_then(Value::as_str)
+                && !out.iter().any(|known| known == id)
+            {
+                out.push(id.to_owned());
             }
         }
         out

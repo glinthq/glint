@@ -237,6 +237,10 @@ short "how to use" example. Names below are guidance; behavior is required.
   `python`, `go`, `c`, `cpp`, `json`, `jsonc`, `toml`, `yaml`, `markdown`, `html`, `css`,
   `shellscript`, `lua`), display name, extensions/filenames, grammar, highlight (+injection)
   queries, comment tokens, bracket and auto-pair sets. `detect(path) -> Option<LanguageId>`.
+- Extension grammars live in `glint_syntax::textmate`. Each pack supplies a private set of
+  JSON sources, shared by all documents. The document records edits on the foreground
+  thread. A worker tokenizes changed lines and any lines whose input state changed.
+  The result uses the same byte ranges and `HighlightKind` values as a built-in tree.
 - Per-buffer syntax state: full parse; `edit(&[TextEdit])` + incremental reparse from a rope
   (no full-text copies); tree is `Send + Clone` so parsing can move to a background thread.
 - `highlights(rope, byte_range) -> Vec<HighlightSpan { range, kind }>`: sorted,
@@ -413,6 +417,10 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   (at start). `installed.json` is the record.
 - `glint::permissions::sentences`: what an extension may do, written from its manifest, each with an
   identity (an update's are compared with the installed version's).
+- `Manifest::parse` reads the descriptors of `contributes.grammars` without touching the
+  filesystem. `Manifest::read` checks and loads the bounded files. `glint-base` connects those
+  sources to `glint-syntax`. `store::languages` matches eligible signed first-party extensions
+  for a file. The folder host applies user settings and trust before requesting an install.
 - `sources::glint_extensions` gives Glint extensions' themes, icon themes and snippets the
   shape of a VS Code extension's, so the app's readers serve both.
 - Blocking: everything here reads files or the network; the app calls it off the UI

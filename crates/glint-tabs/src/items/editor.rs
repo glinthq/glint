@@ -285,7 +285,7 @@ pub fn options_in(document: &Entity<Document>, root: Option<&Path>, cx: &App) ->
 /// The editor options for `document` from the live configuration (its language's
 /// settings block included).
 pub fn options_for(document: &Entity<Document>, cx: &App) -> EditorOptions {
-    let language = document.read(cx).language().map(|l| l.as_str());
+    let language = document.read(cx).language_id();
     let mut options = editor_options(&glint_base::config::language_settings(language, cx));
     // ⌥Z overrides `editor.wordWrap` for the session.
     glint_base::word_wrap::apply(&mut options, cx);
@@ -501,7 +501,11 @@ impl EditorItem {
                         // chosen for it or `files.associations` may override what was
                         // detected, and its per-language settings (Markdown wraps,
                         // YAML indents by 2) apply from here.
-                        glint_project_host::language::apply(&this.document(cx), cx);
+                        glint_project_host::project_host::ProjectHost::apply_language(
+                            &this.document(cx),
+                            this.root.as_deref(),
+                            cx,
+                        );
                         this.reapply_options(cx);
                         cx.notify();
                         this.refresh_outline(Duration::ZERO, cx);
@@ -519,7 +523,11 @@ impl EditorItem {
                     DocumentEvent::PathChanged => {
                         // Save As may change the language (and a language change
                         // arrives as this event too).
-                        glint_project_host::language::apply(&this.document(cx), cx);
+                        glint_project_host::project_host::ProjectHost::apply_language(
+                            &this.document(cx),
+                            this.root.as_deref(),
+                            cx,
+                        );
                         this.reapply_options(cx);
                         this.find_file_view(cx);
                         cx.emit(ItemEvent::Changed);
@@ -998,7 +1006,14 @@ impl TabItem for EditorItem {
     }
 
     fn tab_icon(&self, cx: &App) -> TabIcon {
-        TabIcon::File(self.editor.read(cx).title(cx))
+        let name = self.editor.read(cx).title(cx);
+        if self.document(cx).read(cx).grammar().is_some()
+            && glint_ui::file_icon_theme(cx).is_none()
+            && glint_ui::FileType::from_path(&name).is_default()
+        {
+            return TabIcon::Lucide(glint_ui::IconName::FileCode);
+        }
+        TabIcon::File(name)
     }
 
     /// A worktree's file names its branch, so it never passes for the project's own.

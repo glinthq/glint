@@ -2,7 +2,7 @@
 
 A Glint extension is a folder with a manifest, `glint-extension.json`, and the files it names.
 Version 1 of the manifest describes data: language servers, formatters and the programs they
-download, the programs of tools Glint drives, color themes, file icon themes and snippets. For these
+download, the programs of tools Glint drives, color themes, icon themes, grammars and snippets. For these
 Glint's own code does the work. What data cannot say, code can: a server whose command depends on
 the project, a command of your own or a panel (see “Code” below). Linters Glint does not drive
 come later. Extensions are published in Glint's store (see "Publishing" below).
@@ -82,7 +82,7 @@ The whole file is in `crates/glint-extensions/tests/fixtures/glint/typescript/`.
 | `icon` | no | A square PNG or SVG in the folder, at most 256 px. |
 | `keywords` | no | Words search finds it by. |
 | `standsInFor` | no | The Open VSX ids (lower case) whose work it does. |
-| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `snippets`, `mcpServers`; with `code`, `commands`, `configuration`, `views` and `panels`. |
+| `contributes` | no | `languageServers`, `tools`, `formatters`, `themes`, `iconThemes`, `grammars`, `snippets`, `mcpServers`; with `code`, `commands`, `configuration`, `views` and `panels`. |
 | `downloads` | no | The programs it fetches, by name. |
 | `code` | no | `{ "wasm": "extension.wasm", "api": "0.1" }`: its code, and the API it was built for, `0.1` or `0.2` ("Code" below). |
 | `permissions` | no | What its code may do beyond its sandbox; only with `code`. |
@@ -263,6 +263,81 @@ The shapes are VS Code's, so a VS Code theme or snippet file works as it is:
 `id`. A snippets file without a `language` serves the languages its snippets' `scope`
 names. They appear in Color Theme…, File Icon Theme… and the snippet list under the
 extension's name.
+
+## Language packs
+
+Glint 0.13 reads TextMate grammars in JSON. A pack is data. Its only files are the
+manifest, its grammars and its licence and notices. Here is a complete manifest.
+
+```json
+{
+  "id": "routes-syntax",
+  "name": "Routes Syntax",
+  "version": "1.0.0",
+  "publisher": "sample",
+  "description": "Highlights route definitions.",
+  "license": "MIT",
+  "repository": "https://github.com/sample/routes-syntax",
+  "glint": ">=0.13.0",
+  "contributes": {
+    "grammars": [{
+      "language": "routes",
+      "label": "Routes",
+      "scopeName": "source.routes",
+      "path": "routes.tmLanguage.json",
+      "extensions": [".routes", ".api.routes"],
+      "filenames": ["Routesfile"]
+    }]
+  }
+}
+```
+
+Put the following in `routes.tmLanguage.json`.
+
+```json
+{
+  "scopeName": "source.routes",
+  "patterns": [
+    { "match": "#.*", "name": "comment.line" },
+    { "match": "\\b(GET|POST|PATCH|DELETE)\\b", "name": "keyword.control" },
+    { "begin": "\"", "end": "\"", "name": "string.quoted.double" }
+  ]
+}
+```
+
+Give each language a stable `language` id, a `label` for Select Language Mode and
+at least one file name or suffix. Suffixes include the first dot. A file name is
+literal. A pack can give up to 256 names and suffixes per language. Its scopes and
+language ids must be unique within the pack. For an embedded grammar, declare
+only `scopeName` and `path`. A pattern can then include that scope. Each pack has
+its own registry, so an include cannot load a file or reach another pack.
+
+The scope in a file must match its declaration. A pack can name up to 32 grammar
+files, at most 2 MiB each and 4 MiB together. Glint checks them before replacing
+an installed version. The editor tokenizes lines in the background. Very long
+lines (over 20,000 bytes) keep their incoming state. An unsupported regular
+expression gives no matches. A pack supplies syntax colors. Structural selection,
+outline and folding still come from built-in parsers.
+
+Select Language Mode and `files.associations` can choose a language by id or
+`plaintext` to turn highlighting off. Otherwise a built-in parser takes priority.
+Among packs, a file name wins over a suffix, then the longest suffix wins. A tie
+goes to the first installed pack. The editor applies changes to open files.
+
+### Automatic installation
+
+Opening a file in a trusted folder can install a matching language pack or a
+language server from Glint's own publisher. Glint uses its signed store index to
+match the file locally. It sends no file name, path or contents to the store.
+Only a compatible, available version marked as published by Glint can qualify.
+Extensions with code, connectors or unrelated contributions require manual
+installation. A server still needs Smart Mode and language servers enabled.
+The file stays open if the store is unavailable.
+
+After a successful installation a notification names the file kind and the
+extension. Uninstalling it opts out for that id. To stop automatic installations
+altogether, set `"glint.extensions.autoInstallLanguages": false` in your user
+settings. A project cannot turn it back on.
 
 ## MCP servers (connectors)
 

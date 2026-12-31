@@ -103,6 +103,7 @@ test("a category comes from what the manifest contributes", () => {
   const mcp = [{ name: "ada", remote: { url: "https://mcp.ada.example/mcp" } }];
   const kinds: [object, string][] = [
     [{ mcpServers: mcp }, "connectors"], [{ mcpServers: mcp, languageServers: [{}], themes: [{}] }, "connectors"],
+    [{ grammars: [{ language: "ada" }] }, "languages"],
     [{ languageServers: [{}] }, "languages"], [{ formatters: [{}], themes: [{}] }, "languages"], [{ tools: [{}] }, "languages"],
     [{ themes: [{}] }, "themes"], [{ snippets: [{}] }, "other"], [{}, "other"], [{ mcpServers: [] }, "other"],
   ];
@@ -154,6 +155,12 @@ test("what an extension may do, in Glint's words", () => {
   const local = one({ mcpServers: [{ name: "ada", local: { from: "ada" } }] }, { downloads: { ada: github } });
   assert.equal(says(local)[1], "Runs ada, downloaded from github.com (SHA-256 checked), as an MCP server for your agents, with your user's rights.");
 
+  const grammars = one({ grammars: [
+    { language: "ada", label: "Ada", scopeName: "source.ada", path: "ada.json", extensions: [".ada"] },
+    { scopeName: "source.inner", path: "inner.json" },
+  ] });
+  assert.deepEqual(says(grammars), ["Syntax highlighting for Ada"]);
+  assert.deepEqual(says(grammars, "ru"), ["Подсветка синтаксиса для Ada"]);
   const looks = one({ themes: [{ label: "Night" }, { id: "Day" }], iconThemes: [{ id: "i" }], snippets: [{ language: "python" }, { language: "typescript" }] });
   assert.deepEqual(says(looks), ["Color themes: Night, Day", "File icon themes: i", "Snippets for Python and TypeScript"]);
   assert.deepEqual(says(one({ snippets: [{ language: "python" }, {}] })), ["Snippets"]);

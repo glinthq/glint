@@ -1,5 +1,5 @@
 //! The bodies of the fuzz targets for what this crate reads from outside: `.vsix` archives, VS Code
-//! and Glint extension manifests, panel responses and the store's index. `fuzz/` calls them under libFuzzer, and
+//! and Glint extension manifests, TextMate grammars, panel responses and the store's index. `fuzz/` calls them under libFuzzer, and
 //! this crate's tests replay the inputs kept in `fuzz/regressions/` through the same bodies. Each
 //! one only has to return: a panic, a hang or a huge allocation is the finding.
 //!
@@ -60,6 +60,11 @@ pub fn glint_manifest(data: &[u8]) {
             seen(server.host());
         }
     }
+}
+
+/// `textmate`: the JSON grammar contributed by one language pack.
+pub fn textmate(data: &[u8]) {
+    crate::glint::manifest::fuzz_grammar(&text(data));
 }
 
 /// `extension_panel`: a guest's response to a snapshot containing a task and a question.
@@ -135,6 +140,7 @@ mod tests {
         replay::replay(HERE, "vsix", super::vsix);
         replay::replay(HERE, "vscode_manifest", super::vscode_manifest);
         replay::replay(HERE, "glint_manifest", super::glint_manifest);
+        replay::replay(HERE, "textmate", super::textmate);
         replay::replay(HERE, "extension_panel", super::extension_panel);
         replay::replay(HERE, "store_index", super::store_index);
     }

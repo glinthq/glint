@@ -1,0 +1,1 @@
+{"scopeName":"source.sample","patterns":[{"include":"#word"},{"match":"[0-9]+","name":"constant.numeric"}],"repository":{"word":{"match":"let","name":"keyword"}}}

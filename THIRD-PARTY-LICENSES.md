@@ -8,8 +8,8 @@ edit it by hand.
 
 ## Overview
 
-- Apache License 2.0 (532)
-- MIT License (203)
+- Apache License 2.0 (534)
+- MIT License (204)
 - ISC License (26)
 - Unicode License v3 (23)
 - Mozilla Public License 2.0 (18)
@@ -6661,6 +6661,7 @@ Used by:
 - [regex-syntax 0.8.12](https://github.com/rust-lang/regex)
 - [regex 1.13.2](https://github.com/rust-lang/regex)
 - [renderdoc-sys 1.1.0](https://github.com/ebkalderon/renderdoc-rs)
+- [rexty 0.2.0](https://github.com/taquangtrung/rexty)
 - [ring 0.17.14](https://github.com/briansmith/ring)
 - [roxmltree 0.20.0](https://github.com/RazrFalcon/roxmltree)
 - [roxmltree 0.21.2](https://github.com/RazrFalcon/roxmltree)
@@ -6687,6 +6688,7 @@ Used by:
 - [string_cache 0.8.9](https://github.com/servo/string-cache)
 - [svgtypes 0.16.2](https://github.com/linebender/svgtypes)
 - [swash 0.2.10](https://github.com/dfrg/swash)
+- [syntactic 0.2.3](https://github.com/taquangtrung/syntactic)
 - [tar 0.4.46](https://github.com/composefs/tar-rs)
 - [tempfile 3.27.0](https://github.com/Stebalien/tempfile)
 - [tendril 0.4.3](https://github.com/servo/tendril)
@@ -14241,9 +14243,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
@@ -15297,6 +15300,35 @@ Used by:
 MIT License
 
 Copyright (c) [2021] [Marvin Countryman]
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+## MIT License
+
+Used by:
+
+- [boxcar 0.2.14](https://github.com/ibraheemdev/boxcar)
+
+```text
+MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

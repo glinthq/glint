@@ -17,6 +17,7 @@
 
 pub mod format;
 mod given;
+mod language_packs;
 pub mod links;
 pub mod lint;
 pub mod lsp;
@@ -113,6 +114,10 @@ pub struct ProjectHost {
     attended: bool,
     /// Whether the folder is trusted, asked once ([`ProjectHost::trusted_now`] asks again).
     trusted: std::cell::OnceCell<bool>,
+    /// Language settings shared by every view, invalidated by either global generation.
+    languages: language_packs::Cache,
+    /// Files waiting for the initial extension scan or a shared signed store lookup.
+    language_pending: Vec<language_packs::Pending>,
     /// What hears each document it serves ([`ProjectHost::track`]).
     tracked: HashMap<gpui_kit::EntityId, gpui_kit::Subscription>,
     /// What hears its project's files change.
@@ -218,8 +223,14 @@ impl ProjectHost {
             // An install or Disable in any window, a setting changed anywhere: the
             // folder follows once, whichever windows show it.
             _globals: vec![
+                cx.observe_global::<glint_extensions_ui::extensions_store::StoreState>(
+                    |host, cx| {
+                        host.install_pending_languages(cx);
+                    },
+                ),
                 cx.observe_global::<glint_base::extensions::GlintExtensions>(|host, cx| {
                     host.follow_given(cx);
+                    host.install_pending_languages(cx);
                 }),
                 cx.observe_global::<glint_base::config::AppConfig>(|host, cx| {
                     host.settings_changed(cx)
@@ -227,6 +238,8 @@ impl ProjectHost {
             ],
             attended,
             trusted: std::cell::OnceCell::new(),
+            languages: Default::default(),
+            language_pending: Vec::new(),
             tracked: HashMap::new(),
             _project: None,
             task_files: Vec::new(),
@@ -246,6 +259,17 @@ impl ProjectHost {
             .iter()
             .filter_map(WeakEntity::upgrade)
             .find(|host| host.read(cx).tracked.contains_key(&document.entity_id()))
+    }
+
+    /// Apply editor language choices from the one folder serving this shared document.
+    /// Only a view with no host yet uses the folder it was created in.
+    pub fn apply_language(document: &Entity<Document>, fallback: Option<&Path>, cx: &mut App) {
+        if let Some(host) = Self::serving(document, cx) {
+            let folder = host.read(cx).language_settings(cx);
+            crate::language::apply_with(document, &folder, cx);
+        } else {
+            crate::language::apply_in(document, fallback, cx);
+        }
     }
 
     /// The host that has `path` open already, if one does: a file is one document, whatever
@@ -378,6 +402,8 @@ impl ProjectHost {
                 });
             })
             .detach();
+            // An editable diff may be the only tab showing this file.
+            self.language_opened(document, cx);
             // Already read (an untitled file that got a path, a restored tab): the
             // others are linted when they are loaded.
             self.lint_document(document, LintTrigger::Opened, cx);
@@ -423,6 +449,11 @@ impl ProjectHost {
                 self.lint_document(document, LintTrigger::Edited, cx);
             }
             DocumentEvent::Loaded | DocumentEvent::Reloaded => {
+                if matches!(event, DocumentEvent::Loaded) {
+                    self.language_opened(document, cx);
+                } else {
+                    crate::language::apply_with(document, &self.language_settings(cx), cx);
+                }
                 self.lsp_reloaded(document, cx);
                 self.lint_document(document, LintTrigger::Opened, cx);
             }
@@ -492,6 +523,9 @@ impl ProjectHost {
     /// start for its open documents.
     pub fn trusted_now(&mut self, cx: &mut Context<Self>) {
         self.trusted = std::cell::OnceCell::new();
+        for (_, document) in self.documents.all() {
+            self.language_opened(&document, cx);
+        }
         self.lint_reset(cx);
         self.lsp_reset(cx);
     }
@@ -499,8 +533,14 @@ impl ProjectHost {
     /// Whether the extension `id` would be offered for a file of the folder: offers are on,
     /// it is not installed, and it was not offered for the folder yet.
     pub fn may_offer(&self, id: &str, cx: &App) -> bool {
-        glint_extensions_ui::extensions_store::offer_allowed(id, cx)
+        let language = glint_extensions_ui::extensions_store::OFFERS
+            .iter()
+            .any(|(_, candidate)| *candidate == id);
+        !(language && self.automatic_languages_enabled(cx))
+            && !self.language_settings(cx).disabled.contains(id)
+            && glint_extensions_ui::extensions_store::offer_allowed(id, cx)
             && !self.lsp.offered.contains(id)
+            && !self.language_install_in_progress(id, cx)
     }
 
     /// The agent worktree `path` is in: its folder and branch. A worktree in the project's
