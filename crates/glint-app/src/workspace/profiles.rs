@@ -17,9 +17,8 @@ use gpui_kit::{
 use super::Workspace;
 use glint_base::config;
 use glint_base::notifications::Notification;
-use glint_pickers::profiles_picker::{
-    Account, MachineState, ProfileEntry, ProfileOutcome, ProfilesHost, ProfilesPicker,
-};
+use glint_pickers::account::Account;
+use glint_pickers::profiles_picker::{ProfileEntry, ProfileOutcome, ProfilesHost, ProfilesPicker};
 
 gpui_kit::actions!(
     workspace,
@@ -28,10 +27,6 @@ gpui_kit::actions!(
         ProfilesOpen,
         /// Agents: Add Profile: the page, ready to name a new profile.
         ProfilesAdd,
-        /// Machines: Add Machine, a picker: Connect by Code, or an SSH host.
-        MachinesAdd,
-        /// Machines: Check: the Agent Profiles page, every machine asked again.
-        MachinesCheck,
     ]
 );
 
@@ -40,8 +35,6 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn gpui_kit::Action>)> {
     vec![
         ("glint.agent.profiles.open", Box::new(ProfilesOpen)),
         ("glint.agent.profiles.add", Box::new(ProfilesAdd)),
-        ("glint.machines.add", Box::new(MachinesAdd)),
-        ("glint.machines.check", Box::new(MachinesCheck)),
     ]
 }
 
@@ -68,8 +61,6 @@ pub(crate) struct ProfilesState {
     accounts: HashMap<String, Account>,
     /// The accounts are a scene's, not asked of the agents (glint-shot).
     stood_in: bool,
-    /// What each machine answered, and the profiles' accounts there, by machine id.
-    pub(super) machines: HashMap<String, (MachineState, Vec<(String, Account)>)>,
     _watch: Vec<Subscription>,
     /// Says anew every minute what is left of the limits, while the page is open.
     _clock: Option<Task<()>>,
@@ -85,16 +76,6 @@ pub(crate) fn profiles_listeners(
         .on_action(cx.listener(|this, _: &ProfilesAdd, window, cx| {
             if this.profiles.picker.is_none() {
                 this.open_profiles(window, cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &MachinesAdd, window, cx| {
-            this.open_link_page(glint_pickers::link_picker::Page::Add, window, cx)
-        }))
-        .on_action(cx.listener(|this, _: &MachinesCheck, window, cx| {
-            if this.profiles.picker.is_none() {
-                this.open_profiles(window, cx);
-            } else {
-                this.check_machines(None, window, cx);
             }
         }))
 }
@@ -255,7 +236,6 @@ impl Workspace {
                 .ok();
         });
         let mut delegate = ProfilesPicker::new(Some(host), self.profile_entries(cx));
-        delegate.set_machines(self.machine_entries(cx));
         delegate.set_switching(Self::switches_accounts(cx));
         let delegate = delegate
             .with_locale(glint_ui::locale(cx))
@@ -296,7 +276,6 @@ impl Workspace {
             }
         }));
         self.check_accounts(None, window, cx);
-        self.check_machines(None, window, cx);
         cx.notify();
     }
 
@@ -341,13 +320,6 @@ impl Workspace {
                     .unwrap_or_default()
             })
         };
-        let account = |key: &str| {
-            self.profiles
-                .accounts
-                .get(key)
-                .cloned()
-                .unwrap_or(Account::Checking)
-        };
         let settings = config::settings(cx);
         let paused = glint_base::accounts::paused(&settings.glint);
         let is_paused = |agent: Agent, id: Option<&str>| {
@@ -363,7 +335,7 @@ impl Workspace {
             name: glint_tools::agents::account_name(agent, None, cx),
             folder: None,
             model: model.clone(),
-            account: account(agent.as_str()),
+            account: self.account_here(agent.as_str()),
             limits: limits(agent, None),
             paused: is_paused(agent, None),
         });
@@ -373,7 +345,7 @@ impl Workspace {
             name: profile.name.clone(),
             folder: Some(profile.folder.clone()),
             model: profile.model.clone(),
-            account: account(&profile.id),
+            account: self.account_here(&profile.id),
             limits: limits(profile.agent, Some(&profile.id)),
             paused: is_paused(profile.agent, Some(&profile.id)),
         });
@@ -405,18 +377,27 @@ impl Workspace {
         ]
     }
 
-    /// Fills the page again, as the settings, the accounts and the usage say now.
+    /// The account of the profile `key` on this computer, as last asked.
+    pub(super) fn account_here(&self, key: &str) -> Account {
+        self.profiles
+            .accounts
+            .get(key)
+            .cloned()
+            .unwrap_or(Account::Checking)
+    }
+
+    /// Fills the page again, as the settings, the accounts and the usage say now; the Machines
+    /// page shows the accounts too.
     pub(super) fn refill_profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refill_machines(window, cx);
         let Some(picker) = self.profiles_picker() else {
             return;
         };
         let entries = self.profile_entries(cx);
         let models = self.profile_models(cx);
-        let machines = self.machine_entries(cx);
         let switching = Self::switches_accounts(cx);
         picker.update(cx, |picker, cx| {
             picker.delegate.set_switching(switching);
-            picker.delegate.set_machines(machines);
             picker.delegate.set_entries(entries);
             picker.delegate.set_models(models);
             picker.matches_updated(window, cx);
@@ -457,23 +438,14 @@ impl Workspace {
         self.profiles.stood_in = true;
     }
 
-    /// The page shows `machines` as they answered, and asks none (screenshots).
-    pub fn stand_in_machines(
-        &mut self,
-        machines: HashMap<String, (MachineState, Vec<(String, Account)>)>,
-    ) {
-        self.profiles.machines = machines;
-        self.profiles.stood_in = true;
-    }
-
-    /// Whether the page's answers are a scene's.
-    pub(super) fn profiles_stood_in(&self) -> bool {
-        self.profiles.stood_in
-    }
-
     /// Asks each profile's agent which account it is signed in to (only `only`, when
     /// given), in the background: the rows say "Checking…" until it answers.
-    fn check_accounts(&mut self, only: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn check_accounts(
+        &mut self,
+        only: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.profiles.stood_in {
             self.refill_profiles(window, cx);
             return;
@@ -635,16 +607,6 @@ impl Workspace {
                 }
             }
             ProfileOutcome::Edit => self.open_settings_json(false, Some(KEY), window, cx),
-            ProfileOutcome::CheckMachine(id) => self.check_machines(Some(&id), window, cx),
-            ProfileOutcome::SignInThere(machine, key) => {
-                self.sign_in_there(&machine, &key, window, cx);
-            }
-            ProfileOutcome::AddMachine => {
-                self.close_profiles(window, cx);
-                self.open_link_page(glint_pickers::link_picker::Page::Add, window, cx);
-            }
-            ProfileOutcome::ForgetMachine(id) => self.forget_machine(&id, window, cx),
-            ProfileOutcome::UpdateGlint => glint_base::updater::check_now(true, cx),
             // The page fills its own query; nothing reaches here.
             ProfileOutcome::BeginRename(_) => {}
         }
@@ -683,7 +645,12 @@ impl Workspace {
 
     /// Sign In: a chat of the profile opens beside and signs in there, with the browser and
     /// the code as any chat's sign-in, into that profile's folder only.
-    fn sign_in_profile(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sign_in_profile(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((agent, profile)) = self.profile_of_key(key, cx) else {
             return;
         };

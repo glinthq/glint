@@ -35,6 +35,8 @@ mod follow;
 mod link_page;
 pub(crate) mod links;
 pub mod lint;
+pub mod machines_page;
+mod machines_setup;
 /// The commands of the pairing pages.
 pub use link_page::command_actions as link_page_commands;
 mod locale;
@@ -46,7 +48,6 @@ pub mod pane;
 mod perf;
 mod preview;
 pub mod profiles;
-mod profiles_machines;
 pub(crate) mod quick_fix;
 mod render;
 pub mod split;
@@ -272,6 +273,8 @@ pub struct Workspace {
     /// The MCP Servers window and dialogs.
     mcp: mcp::McpState,
     profiles: profiles::ProfilesState,
+    /// The Machines page and what is known of the machines.
+    machines: machines_page::MachinesState,
     next_pane: PaneId,
     options: WorkspaceOptions,
     focus: FocusHandle,
@@ -618,6 +621,7 @@ impl Workspace {
             work: WorkHost::new(window.window_handle()),
             mcp: mcp::McpState::default(),
             profiles: profiles::ProfilesState::default(),
+            machines: machines_page::MachinesState::default(),
             next_pane,
             options,
             focus: cx.focus_handle(),

@@ -9,9 +9,6 @@
 //!   a chat goes on there when another account runs out, its folder, and its actions (Sign In, Sign
 //!   Out, Rename… or Rename to the query, Remove). **The foot**: + Claude Profile and + Codex
 //!   Profile, named by what the query holds.
-//! - **Machines**, under it: each machine of `glint.machines`, its state (online, unreachable, not
-//!   set up and what is missing), its limit, and the selected profile's account there; Check asks
-//!   it again, Sign In There signs the profile in on it. + Machine adds one to settings.json.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -34,18 +31,7 @@ use gpui_kit::{
     ParentElement, SharedString, Styled, Task, Window, div, px,
 };
 
-/// What a profile's account is, as far as Glint knows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Account {
-    /// Being asked of the agent.
-    Checking,
-    /// No account is signed in.
-    SignedOut,
-    /// Signed in: the email and the plan, or what the agent says of it.
-    SignedIn(String),
-    /// The agent is not installed, or did not answer.
-    Unknown,
-}
+use crate::account::{Account, mark};
 
 /// One row of the page.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,73 +129,6 @@ fn column_text(row: &WindowRow, locale: Locale) -> String {
     }
 }
 
-/// What a machine of `glint.machines` is, as far as Glint knows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MachineState {
-    /// Not asked yet.
-    Unchecked,
-    /// Being asked.
-    Checking,
-    /// It answers and has git and an agent: its system ("Windows").
-    Online(String),
-    /// It answers but lacks these ("git", "Claude Code").
-    NotSetUp(Vec<String>),
-    /// It does not answer, and why.
-    Unreachable(String),
-    /// The Glint there runs another version: its version.
-    VersionsDiffer(String),
-}
-
-/// One machine of the Machines part.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MachineEntry {
-    /// Its id in `glint.machines`.
-    pub id: String,
-    /// Its name ("Home PC").
-    pub name: String,
-    /// How it is reached: "by code" for a paired computer, "SSH · `target`".
-    pub target: String,
-    /// It was paired by code: it can be forgotten.
-    pub by_code: bool,
-    /// Task chats at once there.
-    pub max_agents: u32,
-    /// What it answered.
-    pub state: MachineState,
-    /// The profiles' accounts there, by the row's key.
-    pub accounts: Vec<(String, Account)>,
-}
-
-impl MachineEntry {
-    /// What its row says of its state, in `locale`.
-    pub fn state_in(&self, locale: Locale) -> String {
-        match &self.state {
-            MachineState::Unchecked => tr!(locale, "Not checked").to_owned(),
-            MachineState::Checking => tr!(locale, "Checking…").to_owned(),
-            MachineState::Online(system) => tr!(locale, "Online · {system}", system = system),
-            MachineState::NotSetUp(missing) => tr!(
-                locale,
-                "Not set up: {missing} missing",
-                missing = missing.join(", ")
-            ),
-            MachineState::Unreachable(why) => tr!(locale, "Unreachable: {why}", why = why),
-            MachineState::VersionsDiffer(theirs) => tr!(
-                locale,
-                "Glint versions differ: {theirs} there, {ours} here. Update the older one.",
-                theirs = theirs,
-                ours = glint_link::VERSION
-            ),
-        }
-    }
-
-    /// The account of the profile `key` there.
-    pub fn account_of(&self, key: &str) -> Option<&Account> {
-        self.accounts
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, account)| account)
-    }
-}
-
 /// What the page asks the workspace to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ProfileOutcome {
@@ -233,16 +152,6 @@ pub enum ProfileOutcome {
     Pause(String, bool),
     /// Edit `glint.agent.profiles` in settings.json.
     Edit,
-    /// Ask the machine (its id) again: Check.
-    CheckMachine(String),
-    /// Sign the profile (its key) in on the machine (its id).
-    SignInThere(String, String),
-    /// Add a machine: the Add Machine picker.
-    AddMachine,
-    /// Forget a machine paired by code (its id), once asked.
-    ForgetMachine(String),
-    /// Look for a Glint update here (versions differ).
-    UpdateGlint,
 }
 
 /// Does what the page was asked for.
@@ -259,8 +168,6 @@ pub struct ProfilesPicker {
     removing: Option<String>,
     /// The models a profile's menu offers, by agent.
     models: Vec<(Agent, Vec<String>)>,
-    /// The machines of `glint.machines`.
-    machines: Vec<MachineEntry>,
     /// Whether a chat goes on with another account on a usage limit at all
     /// (`glint.agent.switchOnLimit` is not `off`).
     switching: bool,
@@ -278,7 +185,6 @@ impl ProfilesPicker {
             selected: 0,
             removing: None,
             models: Vec::new(),
-            machines: Vec::new(),
             switching: true,
             locale: Locale::default(),
         };
@@ -306,67 +212,6 @@ impl ProfilesPicker {
     /// Whether a chat goes on with another account on a usage limit at all.
     pub fn set_switching(&mut self, switching: bool) {
         self.switching = switching;
-    }
-
-    /// The machines of the Machines part, again.
-    pub fn set_machines(&mut self, machines: Vec<MachineEntry>) {
-        self.machines = machines;
-    }
-
-    /// The Machines part as drawn: each machine's name, state, limit, and the selected
-    /// profile's account there (tests).
-    pub fn machine_rows(&self) -> Vec<(String, String, String, String)> {
-        let key = self.selected_entry().map(ProfileEntry::key);
-        self.machines
-            .iter()
-            .map(|machine| {
-                let account = key
-                    .as_deref()
-                    .and_then(|key| machine.account_of(key))
-                    .map_or_else(
-                        || "—".to_owned(),
-                        |account| account_text(account, self.locale),
-                    );
-                (
-                    machine.name.clone(),
-                    machine.state_in(self.locale),
-                    tr!(self.locale, "limit {n}", n = machine.max_agents),
-                    account,
-                )
-            })
-            .collect()
-    }
-
-    /// The actions of the machine `id` for the selected profile, as their buttons say them
-    /// in English (tests): Check, and Sign In There while the profile is signed out there.
-    pub fn machine_actions(&self, id: &str) -> Vec<(String, ProfileOutcome)> {
-        let Some(machine) = self.machines.iter().find(|m| m.id == id) else {
-            return Vec::new();
-        };
-        let mut out = vec![(
-            "Check".to_owned(),
-            ProfileOutcome::CheckMachine(id.to_owned()),
-        )];
-        if matches!(machine.state, MachineState::VersionsDiffer(_)) {
-            out.push(("Update".to_owned(), ProfileOutcome::UpdateGlint));
-        }
-        if machine.by_code {
-            out.push((
-                "Forget".to_owned(),
-                ProfileOutcome::ForgetMachine(id.to_owned()),
-            ));
-        }
-        if let Some(entry) = self.selected_entry()
-            && matches!(machine.state, MachineState::Online(_))
-            && entry.agent == Agent::Claude
-            && machine.account_of(&entry.key()) == Some(&Account::SignedOut)
-        {
-            out.push((
-                "Sign In There".to_owned(),
-                ProfileOutcome::SignInThere(id.to_owned(), entry.key()),
-            ));
-        }
-        out
     }
 
     /// Takes the rows again (something changed), keeping the selected profile.
@@ -562,11 +407,6 @@ fn account_text(account: &Account, locale: Locale) -> String {
 /// The words of an action's button in `locale`.
 fn shown(label: &str, outcome: &ProfileOutcome, locale: Locale) -> String {
     match outcome {
-        ProfileOutcome::CheckMachine(_) => tr!(locale, "Check").to_owned(),
-        ProfileOutcome::SignInThere(..) => tr!(locale, "Sign In There").to_owned(),
-        ProfileOutcome::AddMachine => tr!(locale, "Machine").to_owned(),
-        ProfileOutcome::ForgetMachine(_) => tr!(locale, "Forget").to_owned(),
-        ProfileOutcome::UpdateGlint => tr!(locale, "Update").to_owned(),
         ProfileOutcome::SignIn(_) => tr!(locale, "Sign In").to_owned(),
         ProfileOutcome::SignOut(_) => tr!(locale, "Sign Out").to_owned(),
         ProfileOutcome::Rename(_, name) => tr!(locale, "Rename to “{name}”", name = name.clone()),
@@ -577,22 +417,6 @@ fn shown(label: &str, outcome: &ProfileOutcome, locale: Locale) -> String {
         }
         _ => label.to_owned(),
     }
-}
-
-/// The agent's mark, as the chat's cards draw it.
-fn mark(agent: Agent, t: &glint_theme::Theme) -> AnyElement {
-    let mark = match agent {
-        Agent::Codex => glint_ui::AgentMark::OpenAi,
-        _ => glint_ui::AgentMark::Claude,
-    };
-    div()
-        .size(px(16.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(mark.render(px(14.), t.appearance))
-        .into_any_element()
 }
 
 /// A column of a row's limits: the short name, a bar and the percent. It is as wide without a limit,
@@ -642,94 +466,6 @@ fn column(
         None => cell.child(text.w(px(88.)).flex_none().flex().justify_end()),
     })
     .into_any_element()
-}
-
-impl ProfilesPicker {
-    /// The Machines part: a heading, then a row per machine with its state, its limit, the selected
-    /// profile's account there and its buttons. Nothing without machines.
-    fn render_machines(
-        &self,
-        t: &glint_theme::Theme,
-        cx: &mut Context<Picker<Self>>,
-    ) -> Option<AnyElement> {
-        if self.machines.is_empty() {
-            return None;
-        }
-        let locale = self.locale;
-        let rows = self.machine_rows();
-        let mut part = div()
-            .debug_selector(|| "agent-profiles-machines".into())
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .pt(px(6.))
-            .child(
-                div()
-                    .text_size(t.font.ui_size_sm)
-                    .text_color(t.text.faint)
-                    .child(tr!(locale, "Machines")),
-            );
-        for (ix, (machine, (name, state, limit, account))) in
-            self.machines.iter().zip(rows).enumerate()
-        {
-            let dot = match machine.state {
-                MachineState::Online(_) => t.status.success,
-                MachineState::Unreachable(_) | MachineState::VersionsDiffer(_) => t.status.error,
-                MachineState::NotSetUp(_) => t.status.warning,
-                _ => t.text.faint,
-            };
-            let buttons = self
-                .machine_actions(&machine.id)
-                .into_iter()
-                .enumerate()
-                .map(|(at, (label, outcome))| {
-                    Button::new(("machine-action", ix * 8 + at))
-                        .xsmall()
-                        .ghost()
-                        .label(shown(&label, &outcome, locale))
-                        .on_click(cx.listener(move |picker, _, window, cx| {
-                            picker.delegate.run(outcome.clone(), window, cx)
-                        }))
-                });
-            let id = machine.id.clone();
-            part = part.child(
-                div()
-                    .debug_selector(move || format!("machine-row-{id}"))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(t.font.ui_size_sm)
-                    .child(div().size(px(6.)).flex_none().rounded_full().bg(dot))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(6.))
-                                    .child(div().text_color(t.text.primary).child(name))
-                                    .child(
-                                        div()
-                                            .text_color(t.text.faint)
-                                            .truncate()
-                                            .child(format!("{} · {limit}", machine.target)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .text_color(t.text.secondary)
-                                    .truncate()
-                                    .child(format!("{state} · {account}")),
-                            ),
-                    )
-                    .children(buttons),
-            );
-        }
-        Some(part.into_any_element())
-    }
 }
 
 impl PickerDelegate for ProfilesPicker {
@@ -841,7 +577,6 @@ impl PickerDelegate for ProfilesPicker {
             .children(
                 self.adds()
                     .into_iter()
-                    .chain([("Machine".to_owned(), ProfileOutcome::AddMachine)])
                     .enumerate()
                     .map(|(ix, (label, outcome))| {
                         Button::new(("profiles-add", ix))
@@ -854,7 +589,6 @@ impl PickerDelegate for ProfilesPicker {
                             }))
                     }),
             );
-        let machines = self.render_machines(&t, cx);
         let entry = self.selected_entry().cloned()?;
         let line = |label: String, value: String| {
             div()
@@ -1052,8 +786,7 @@ impl PickerDelegate for ProfilesPicker {
                     .gap(px(6.))
                     .pt(px(2.))
                     .children(buttons),
-            )
-            .children(machines);
+            );
         // The details scroll when the window is too low for them, each profile's from its top. The
         // foot is not in them: nothing else adds a profile.
         let id = SharedString::from(format!("agent-profiles-scroll-{}", entry.key()));

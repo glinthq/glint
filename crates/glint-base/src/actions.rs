@@ -289,6 +289,8 @@ gpui_kit::actions!(
         StartMainChatOver,
         /// `glint.agents.openProjectMemory`: `.glint/memory.md` in the editor.
         OpenProjectMemory,
+        /// `glint.machines.show`: the Machines page, or closes it.
+        MachinesShow,
     ]
 );
 

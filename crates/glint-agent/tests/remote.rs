@@ -387,3 +387,48 @@ fn sign_in_runs_there() {
     assert_eq!(status.email.as_deref(), Some("anna@example.com"));
     std::fs::remove_dir_all(&world.root).ok();
 }
+
+/// Codex signs in there with a code: its ordinary sign-in would wait for a browser on an address
+/// of the other machine. The page and the code come here.
+#[test]
+fn codex_signs_in_there_with_a_code() {
+    use glint_agent::auth::{Login, LoginEvent, LoginMethod};
+    use glint_agent::process::Signal;
+    let world = world("codex-sign-in");
+    let codex = world.cli.join("codex");
+    std::fs::write(
+        &codex,
+        "#!/bin/sh\n\
+         [ \"$*\" = 'login --device-auth' ] || exit 9\n\
+         printf '1. Open this link\\n   \\033[94mhttps://auth.openai.com/codex/device\\033[0m\\n'\n\
+         printf '2. Enter this one-time code\\n   \\033[94mABCD-12345\\033[0m\\n'\n",
+    )
+    .expect("the stand-in");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let mut remote = remote(&world, &codex);
+    remote.cwd = String::new();
+    remote.codex = codex.display().to_string();
+    let login = Login::start_there(
+        Agent::Codex,
+        &remote,
+        LoginMethod::Claude,
+        None,
+        Signal::new(),
+    );
+    let deadline = Instant::now() + HANG_GUARD;
+    let mut events = Vec::new();
+    while events.len() < 3 && Instant::now() < deadline {
+        events.extend(login.drain());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        events,
+        [
+            LoginEvent::Url("https://auth.openai.com/codex/device".into()),
+            LoginEvent::Code("ABCD-12345".into()),
+            LoginEvent::Succeeded,
+        ]
+    );
+    std::fs::remove_dir_all(&world.root).ok();
+}

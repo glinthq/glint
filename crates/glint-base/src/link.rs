@@ -95,6 +95,27 @@ pub fn find_hosts(port: u16) -> Vec<Found> {
     glint_link::find::hosts(port, glint_link::find::tailscale_program().as_deref())
 }
 
+/// Those of `hosts` that show a code now. Each is asked at its addresses until one answers;
+/// blocking.
+pub fn showing_a_code(hosts: Vec<Found>) -> Vec<Found> {
+    let asked: Vec<_> = hosts
+        .into_iter()
+        .map(|host| {
+            std::thread::spawn(move || {
+                let shows = host
+                    .addresses
+                    .iter()
+                    .any(|address| glint_link::pairing::shows_code(*address, glint_link::VERSION));
+                shows.then_some(host)
+            })
+        })
+        .collect();
+    asked
+        .into_iter()
+        .filter_map(|asked| asked.join().ok().flatten())
+        .collect()
+}
+
 /// A machine Connect by Code added.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Connected {
@@ -249,6 +270,25 @@ pub fn with_entry(
     serde_json::Value::Array(entries)
 }
 
+/// `glint.machines` (`current`) with `field` of the machine `id` set to `value`.
+pub fn with_field(
+    current: Option<&serde_json::Value>,
+    id: &str,
+    field: &str,
+    value: serde_json::Value,
+) -> serde_json::Value {
+    let mut entries = current.cloned().unwrap_or_else(|| serde_json::json!([]));
+    let machine = entries
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .find(|known| known.get("id").and_then(serde_json::Value::as_str) == Some(id));
+    if let Some(machine) = machine.and_then(serde_json::Value::as_object_mut) {
+        machine.insert(field.to_owned(), value);
+    }
+    entries
+}
+
 /// `glint.machines` (`current`) without the machine `id`.
 pub fn without_entry(current: Option<&serde_json::Value>, id: &str) -> serde_json::Value {
     let mut entries = match current {
@@ -358,8 +398,9 @@ pub fn stop_token(data: &Path) -> std::io::Result<String> {
 }
 
 /// Starts a host for `hosting`, stopping one this account left running in the
-/// background on the same port first.
-fn start(data: &Path, hosting: &Hosting) -> std::io::Result<Host> {
+/// background on the same port first. `alone`: only this computer reaches it, and it is not
+/// announced.
+fn start(data: &Path, hosting: &Hosting, alone: bool) -> std::io::Result<Host> {
     std::fs::create_dir_all(&hosting.folder)?;
     let token = stop_token(data)?;
     let mut config = HostConfig::new(
@@ -368,18 +409,24 @@ fn start(data: &Path, hosting: &Hosting) -> std::io::Result<Host> {
         hosting.folder.display().to_string(),
     );
     config.port = hosting.port;
+    if alone {
+        config.bind = std::net::Ipv4Addr::LOCALHOST.into();
+        config.announce = false;
+    }
     config.stop_token = Some(token.clone());
     config.only_when_idle = hosting.only_when_idle;
     config.session_log = hosting.session_log.clone();
     // An agent CLI there finds what a terminal finds, and the Glint on the other end finds
     // Claude Code and Codex by name where the agent panel here finds them, `PATH` or not.
-    config.path = Some(host_path(
-        &glint_lint::login_path(),
-        &agents_here(&hosting.claude_path, &hosting.codex_path)
-            .into_iter()
-            .filter_map(|(_, found)| found)
-            .collect::<Vec<_>>(),
-    ));
+    let agents = (hosting.claude_path.clone(), hosting.codex_path.clone());
+    let path = move |login: &std::ffi::OsStr| {
+        let found = agents_here(&agents.0, &agents.1);
+        let found: Vec<PathBuf> = found.into_iter().filter_map(|(_, found)| found).collect();
+        host_path(login, &found)
+    };
+    config.path = Some(path(&glint_lint::login_path()));
+    // The other Glint installs what is missing here, and asks for it a moment later.
+    config.path_again = Some(Arc::new(move || path(&path_now())));
     let mut asked = false;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
@@ -417,6 +464,18 @@ pub fn sync_host(wanted: Option<Hosting>, data: &Path) -> anyhow::Result<()> {
     if let Err(error) = written {
         log::warn!("link: the sign-in item: {error}");
     }
+    swap_host(wanted, data, false)
+}
+
+/// [`sync_host`] for a test: only this computer reaches the host, and the sign-in item, which is
+/// this account's, is not touched.
+pub fn sync_host_alone(wanted: Option<Hosting>, data: &Path) -> anyhow::Result<()> {
+    let _one = SYNCING.lock().unwrap_or_else(PoisonError::into_inner);
+    swap_host(wanted, data, true)
+}
+
+/// Starts, restarts or stops the host as `wanted` says; [`SYNCING`] is held.
+fn swap_host(wanted: Option<Hosting>, data: &Path, alone: bool) -> anyhow::Result<()> {
     let old = {
         let mut current = HOST.lock().unwrap_or_else(PoisonError::into_inner);
         match (&mut *current, &wanted) {
@@ -439,7 +498,7 @@ pub fn sync_host(wanted: Option<Hosting>, data: &Path) -> anyhow::Result<()> {
     let Some(wanted) = wanted else {
         return Ok(());
     };
-    let host = start(data, &wanted).map_err(|error| {
+    let host = start(data, &wanted, alone).map_err(|error| {
         saying(error, |e| {
             format!("Glint could not listen on port {}: {e}", wanted.port)
         })
@@ -487,7 +546,7 @@ pub fn headless_main(args: &[String]) -> Option<i32> {
     let Some(hosting) = Hosting::from_settings(&store.settings().glint) else {
         return Some(0);
     };
-    let host = match start(&data, &hosting) {
+    let host = match start(&data, &hosting, false) {
         Ok(host) => host,
         Err(error) => {
             log::warn!("link: the background host did not start: {error}");
@@ -520,15 +579,46 @@ fn agents_here(claude_path: &str, codex_path: &str) -> [(&'static str, Option<Pa
 /// `~/.local/bin`, which on Windows is on no `PATH` until the person adds it; the other
 /// Glint starts it there by name, so its folder has to be on the host's `PATH`.
 pub fn host_path(login: &std::ffi::OsStr, programs: &[PathBuf]) -> std::ffi::OsString {
-    let mut dirs: Vec<PathBuf> = std::env::split_paths(login).collect();
-    for program in programs {
-        if let Some(dir) = program.parent().filter(|dir| !dir.as_os_str().is_empty())
-            && !dirs.iter().any(|known| known == dir)
-        {
-            dirs.push(dir.to_path_buf());
+    let folders = programs.iter().filter_map(|program| program.parent());
+    with_folders(login, folders.map(Path::to_path_buf))
+}
+
+/// `path` with those of `folders` it lacks at its end.
+fn with_folders(
+    path: &std::ffi::OsStr,
+    folders: impl Iterator<Item = PathBuf>,
+) -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path).collect();
+    for folder in folders {
+        if !folder.as_os_str().is_empty() && !dirs.contains(&folder) {
+            dirs.push(folder);
         }
     }
-    std::env::join_paths(&dirs).unwrap_or_else(|_| login.to_os_string())
+    std::env::join_paths(&dirs).unwrap_or_else(|_| path.to_os_string())
+}
+
+/// The `PATH` a terminal opened now has. On Windows an installer writes its folder to the registry,
+/// and a program that runs already keeps the `PATH` of its own start. Blocking.
+fn path_now() -> std::ffi::OsString {
+    use glint_platform::process::Spawn as _;
+    let login = glint_lint::login_path();
+    if !Platform::native().is_windows() {
+        return login;
+    }
+    let ask = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+               [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + \
+               [Environment]::GetEnvironmentVariable('Path', 'User')";
+    let written = glint_platform::command("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ask])
+        .stdin(std::process::Stdio::null())
+        .output_alone();
+    let folders = match written {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        }
+        Ok(_) | Err(_) => return login,
+    };
+    with_folders(&login, std::env::split_paths(&folders))
 }
 
 /// What is missing here for agents, by name: git, Claude Code, Codex. Git is looked up on
@@ -638,5 +728,9 @@ mod tests {
         }
         assert_eq!(with_entry(None, pc.clone()), json!([pc]), "the first one");
         assert_eq!(without_entry(Some(&machines), "pc"), json!([home, refused]));
+        assert_eq!(
+            with_field(Some(&machines), "pc", "name", json!("Office")),
+            json!([by_ssh("pc", "Office", "anna@pc"), home, refused])
+        );
     }
 }

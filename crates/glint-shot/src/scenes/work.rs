@@ -7,6 +7,7 @@ use glint_app::workspace::Workspace;
 use glint_base::item::OpenMode;
 use glint_base::tools::ToolId;
 use glint_work::host::work_asks::*;
+use glint_work_ui::places::{Load, Says};
 use gpui_kit::{App, px};
 
 use super::usage::PROFILE_SETTINGS;
@@ -24,6 +25,8 @@ pub(crate) const LIGHT: &[&str] = &[
     "work-tool-queue",
     "work-roles-profiles",
     "work-new-task-stage",
+    "work-new-task-where",
+    "work-new-task-where-list",
     // A task that works in rounds.
     "work-loop-board",
     "work-loop-off",
@@ -311,6 +314,11 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
             RolesShot::RolesProfiles,
             glint_l10n::Locale::En,
         ),
+        (
+            "ru-work-roles-profiles",
+            RolesShot::RolesProfiles,
+            glint_l10n::Locale::Ru,
+        ),
         ("work-reviewer", RolesShot::Reviewer, glint_l10n::Locale::En),
         (
             "work-sent-back",
@@ -357,6 +365,39 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
     scenes.push(Scene {
         fresh: true,
         ..scene("work-new-task-stage", stage)
+    });
+    // With a PC set up: Auto says which machine it would take now, and the list of them.
+    for (name, open, locale) in [
+        ("work-new-task-where", false, glint_l10n::Locale::En),
+        ("work-new-task-where-list", true, glint_l10n::Locale::En),
+        ("ru-work-new-task-where-list", true, glint_l10n::Locale::Ru),
+    ] {
+        let mut steps = vec![step(|_, _, cx| {
+            glint_base::config::set_user_settings_text(super::machines::MACHINE_SETTINGS, cx);
+        })];
+        steps.extend(roles_steps(RolesShot::NewTaskForm));
+        steps.push(step(|ws, _, cx| {
+            let load = |busy, limit| Says::Room(Load { busy, limit });
+            let auto = vec![("pc".into(), load(0, 4)), ("local".into(), load(1, 2))];
+            if let Some(dialog) = ws.new_task_dialog().cloned() {
+                dialog.update(cx, |dialog, cx| dialog.set_auto(auto, cx));
+            }
+        }));
+        if open {
+            steps.extend([click_on("new-task-where"), step(|_, _, _| {})]);
+        }
+        scenes.push(Scene {
+            fresh: true,
+            locale,
+            ..scene(name, steps)
+        });
+    }
+    let mut reviewer = roles_steps(RolesShot::RolesProfiles);
+    reviewer.extend([step(|_, _, _| {}), click_on("task-role-review")]);
+    reviewer.push(step(|_, _, _| {}));
+    scenes.push(Scene {
+        fresh: true,
+        ..scene("work-roles-profiles-list", reviewer)
     });
     scenes
 }
@@ -1719,7 +1760,7 @@ fn work_steps(shot: WorkShot) -> Vec<Step> {
                 matches!(
                     (shot, tab),
                     (WorkShot::Spec, glint_work_ui::PanelTab::Spec)
-                        | (WorkShot::Changes, glint_work_ui::PanelTab::Changes(..))
+                        | (WorkShot::Changes, glint_work_ui::PanelTab::Changes)
                 )
             })
         });

@@ -15,6 +15,7 @@ use glint_platform::remote::Carrier;
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind};
 use glint_tasks::format::FieldValue;
 use glint_tasks::{Change, Place, Stage};
+use glint_work_ui::picks::MachinePick;
 use glint_work_ui::places::CannotTake;
 use glint_work_ui::{Away, MachineCount, MoveFailed};
 use gpui_kit::{AppContext as _, Context, Entity, EntityId, Task};
@@ -42,8 +43,20 @@ pub struct MachineChoiceRow {
     pub label: String,
     /// Its state ("2/4", "in use", "does not answer"), or why it cannot take the task.
     pub detail: String,
-    /// It cannot take the task: the row is dimmed and picks nothing.
-    pub cannot: bool,
+    /// Why it cannot take the task: the row is dimmed and picks nothing.
+    pub cannot: Option<CannotTake>,
+}
+
+impl MachineChoiceRow {
+    /// The choice as a row of New Task's Where.
+    pub(super) fn pick(self, locale: glint_l10n::Locale) -> MachinePick {
+        match self.cannot {
+            Some(why) => MachinePick::new(self.value, self.label, "").refused(&why, locale),
+            // What Auto means now is said by the form, which knows the agents chosen.
+            None if self.value == "auto" => MachinePick::new(self.value, self.label, ""),
+            None => MachinePick::new(self.value, self.label, &self.detail),
+        }
+    }
 }
 
 /// How long a machine must have been gone, in seconds, for a turn that ended meanwhile to say it
@@ -62,6 +75,28 @@ pub trait WorkSending: WorkWindow {
         let counts = &self.work().snapshot.machines;
         let any = counts.iter().any(|count| count.running > 0 || count.in_use);
         any.then(|| glint_work_ui::machine_counts(counts, glint_ui::locale(cx)))
+    }
+
+    /// This machine and every other one of the settings, with how many of the tasks' agents run on
+    /// each, how many may, and whether its host says it is in use (the Machines page).
+    fn machines_now(&self, cx: &gpui_kit::App) -> Vec<MachineCount> {
+        self.count_machines(&self.work_settings(cx).glint, cx)
+    }
+
+    /// The machines that Auto may start tasks on: those of `glint.work.runOn` that exist, in its
+    /// order; this one when none does.
+    fn auto_machines(&self, cx: &gpui_kit::App) -> Vec<String> {
+        run_on(&self.work_settings(cx).glint)
+    }
+
+    /// The tasks whose agent works on the machine `id` now, by their titles.
+    fn tasks_working_on(&self, id: &str) -> Vec<String> {
+        let work = self.work();
+        let held = work.runner.machines.held_by.iter();
+        held.filter(|(_, machine)| machine == id)
+            .filter_map(|(number, _)| work.snapshot.task(*number))
+            .map(|entry| entry.task.title.clone())
+            .collect()
     }
 
     /// Sets how busy machine `id` says it is, as its host would (tests and glint-shot's
@@ -211,7 +246,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 value: "auto".into(),
                 label: glint_l10n::tr!(locale, "Auto").to_string(),
                 detail: glint_l10n::tr!(locale, "where there is room").to_string(),
-                cannot: false,
+                cannot: None,
             });
         }
         let mut ids = vec![LOCAL_MACHINE.to_string()];
@@ -237,13 +272,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 glint_l10n::tr!(locale, "does not answer").to_string()
             } else {
                 match count_of(&id) {
-                    Some(count) if count.in_use => format!(
-                        "{}/{} · {}",
-                        count.running,
-                        count.limit,
-                        glint_l10n::tr!(locale, "in use")
-                    ),
-                    Some(count) => format!("{}/{}", count.running, count.limit),
+                    Some(count) => count.state(locale),
                     None => format!("0/{}", limit_of(settings, &id)),
                 }
             };
@@ -255,7 +284,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
                 },
                 label,
                 detail,
-                cannot: cannot.is_some(),
+                cannot,
             });
         }
         rows
@@ -304,7 +333,11 @@ pub(super) trait WorkSendingParts: WorkWindow {
         if settings.machines.is_empty() {
             return Vec::new();
         }
-        let locale = glint_ui::locale(cx);
+        self.count_machines(settings, cx)
+    }
+
+    /// [`Self::machine_counts`], with no other machine too.
+    fn count_machines(&self, settings: &GlintSettings, cx: &gpui_kit::App) -> Vec<MachineCount> {
         // The slots the runner's last pass counted on each machine.
         let running = &self.work().runner.machines.used;
         let mut ids = vec![LOCAL_MACHINE.to_string()];
@@ -321,7 +354,7 @@ pub(super) trait WorkSendingParts: WorkWindow {
         ids.into_iter()
             .map(|id| MachineCount {
                 name: if id == LOCAL_MACHINE {
-                    this_machine_name(Platform::native(), locale)
+                    this_machine_name(Platform::native(), glint_ui::locale(cx))
                 } else {
                     Self::machine_name(settings, &id)
                 },

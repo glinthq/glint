@@ -3096,7 +3096,8 @@ external merge adds "Branch merged" and leaves the card in its column.
 - **Task** (right island, in front of Structure): the task of the tab in front of the focused
   island. Above its tabs a header: the title in two lines at most with the ⋯ menu; one muted line
   with the number, the stage chip coloured by whose turn it is ("Review · your turn" amber), the
-  pull request link and its checks; one with `base ← branch`, how the branch stands and `+N −M`. No
+  pull request link and its checks; one with `base ← branch`, how the branch stands and `+N −M`
+  in the git colours (the owner, 2026-12-31), with a dot between, as "up to date" is green too. No
   property grid. The Overview, top to bottom:
   - **Next step**, always first: a card that says whose turn it is and why, in words, with the
     moves that change it. The person's turn is amber (Merge into main, Send Back…, which opens a
@@ -3124,7 +3125,9 @@ external merge adds "Branch merged" and leaves the card in its column.
   - **Folds**, closed: About the task (its text and files), Decisions · N (the owner's),
     Notes · N (the builder's notes and pain points), Settings (autostart, owns, where checks
     come from). Part headings are small muted capitals.
-  Research, Spec and Changes tabs appear only when there is something to show. Any other tab:
+  Research, Spec and Changes tabs appear only when there is something to show. How many lines
+  changed stands on the branch's line alone, not on the Changes tab too (the owner, 2026-12-31). In
+  a panel narrower than its tabs the bar scrolls, and the first tab stays at its edge. Any other tab:
   "This tab is not part of a task." with "Open Work".
 - **A done task's worktree** goes, with its build folders, when the task moves to Done. One
   notification says so: the task, the size freed, the branch that keeps its commits, and Undo while
@@ -3342,32 +3345,61 @@ runner places a new task ("local" and machine ids); a machine whose chats fill i
 - **The task file** of a task there is copied back every 30 s and when a turn ends, so the
   board shows its stage. Review pushes the branch there and fetches it here; merge happens
   here on the fetched branch, then the worktree there is removed.
-- **The Agent Profiles page** has a Machines part under the profiles: a row per machine with its
-  name, its state ("Online · Windows", "Not set up: claude missing", "Unreachable: …"), "limit N"
-  and the account each profile has there. Check asks again; Sign In There signs a Claude profile in
-  on that machine; "+ Machine" opens Add Machine.
+- **The Machines page** lists them with this computer: "Machines, a page of its own" below.
+
+## Machines, a page of its own
+
+"The first thing I think is that machines have no place in agent accounts and limits" (the owner,
+2026-12-31). Agent Profiles is about accounts and limits only; what agents run on has a page.
+
+- **Machines** (⇧⌘P Machines: Show Machines, View in the menus, a click on the status bar's counts) is a
+  picker. Its field takes the six digits another computer shows, a `user@host`, or a word that filters.
+  Under it: **Computers nearby** that show a code now (the heading is absent when there is none), **Your
+  machines** with this computer first, and **Add over SSH**. A row has the name, "Windows · by code" or
+  "over SSH" in faint, then at the right its state behind a dot and "0 of 4 agents". A click on a machine
+  selects it and does nothing more; ↵ and Check ask it everything and open what is left on it. A click on a
+  computer nearby asks for its code, which then goes to that computer only.
+- **Under the list, the selected machine**: State ("Ready for tasks", or what is wrong, with Set Up…,
+  Update or, for a program this computer lacks, Install beside it, which runs in the terminal here), Agents
+  at once, New tasks, Signed in (a line per account that an agent there can use, with Sign In where there is
+  none), then Check, Rename… and Forget…. A name is typed in the page's own field. Forget… asks in the place
+  of the buttons, and names the tasks that work there. Esc gives up the name or the question first, then
+  closes the page.
+- **New tasks** says who may start a task there: "Only when I choose it" (a new machine's) or "Auto may
+  start them here". The last machine of Auto cannot leave it, and what a project's own settings choose is
+  dimmed; both say why in the tooltip.
+- **What is left on a machine** takes the place of the page after pairing and on Check, and Done or Esc
+  brings the page back. It is a card with a computer's icon, the machine's name, and "2 things left" in amber
+  or "Ready for tasks" at the end of its title. A row each for Git, Claude Code, the Claude accounts, GitHub
+  and Codex: a green tick, an amber mark for what is left, an empty ring for Codex, which is optional and
+  never counted. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from here: **Install** shows its command first, then its last lines
+  under the row; **Sign In** opens the page in this computer's browser and takes or shows the code; **How to
+  Fix** opens what to do about GitHub. The ring of arrows in the footer asks everything again, Done closes
+  the card at any time.
+- **Nothing secret is sent there.** A sign-in is made on that machine; what goes over is the code the page
+  gave.
+- **Auto** takes the machine with the smallest share of its agents busy (0 of 4 before 1 of 3), a tie by the
+  order of `glint.work.runOn`. New Task names the one it would be now, also when that changes while it is open.
 
 ## A PC paired by code
 
 Glint on the other computer is the host: no OpenSSH, keys or settings.json there.
 
-- **Host: Let Agents Use This PC** is a page in the popup: the switch, the folder for projects
-  (`~/GlintWork`, Change… opens a folder picker), "Keep running after Glint is closed" (the
-  system's own sign-in item, no admin rights), a row per missing program with Install (typed
-  into the terminal), Pair a Mac (Pair a computer on a Mac or Linux), and Paired machines, each
-  with when it last connected, its agents here now and Disconnect. The status line says
-  "Listening on port 47107", or why not.
-- **The code** shows big under the rows, as "123 456" in the code font, with "Type this code in
-  Glint on your Mac: Machines → Connect by Code" and "Works for 9:41 more, once". A code that
-  ran out says so in the status line; the third wrong try shows a new code.
-- **Machines: Connect by Code**: the query is the code; below it the computers found on this
-  network and on Tailscale, and Look again. Six digits pair at once, with no Enter. A wrong code
-  says so in the status line and can be typed again.
-- **Machines: Add Machine** is a picker like VS Code's Remote-SSH: Connect by Code first, a typed
-  `user@host`, then the hosts of `~/.ssh/config`. Choosing one checks it in one step and
-  writes its entry; each problem is one line with what to do (Copy for `ssh-copy-id`).
-- **The Machines part** says "by code" or "SSH · target", offers Forget for a paired one, and
-  "Glint versions differ: 0.8.1 there, 0.8.0 here. Update the older one." with Update.
+- **Host: Let Agents Use This PC** is a card with one switch at the end of its title. Turning it on starts
+  the host, keeps Glint running after its window is closed and shows a code at once; turning it off ends all
+  three. Then the folder for projects (`~/GlintWork`, Change… opens a folder picker), "Keep running after
+  Glint is closed" (the system's own sign-in item, no admin rights), "Only when nobody is using this PC", and
+  Paired machines, each with when it last connected, its agents here now and Disconnect. What is missing
+  on the PC is not asked for here: the other computer finds and installs it.
+- **The code** is the largest thing on the card, "482 913" in an inset, with "Type this code in Glint on your
+  Mac" (on a Mac or Linux "on your other computer") and "Works for 9:41 more, once". Without one, Show Code
+  stands in its place. A code that ran out says so; the third wrong try shows a new code.
+- **On the other computer** the code is typed in the Machines page. Six digits pair at once, with no Enter. A
+  wrong code says so in the foot and can be typed again.
+- **Machines: Add Machine** is a picker like VS Code's Remote-SSH: a typed `user@host`, then the hosts of
+  `~/.ssh/config`. Choosing one checks it in one step and writes its entry; each problem is one line
+  with what to do (Copy for `ssh-copy-id`).
+- **Two versions of Glint** that cannot talk: "Glint there is 0.11.2, here 0.12.0. Update it there."
 - **The status bar** shows "Agents from Anna's MacBook Pro: 2" while another Glint's agents
   run here; a click opens the host page.
 
@@ -3375,16 +3407,19 @@ Glint on the other computer is the host: no OpenSSH, keys or settings.json there
 
 A task can run on a PC paired by code, and its agent goes on there while the Mac sleeps.
 
-- **Where** is the fourth row of the Overview's Roles, with the server glyph: before the first
-  chat a kit select with Auto, This Mac and each machine as "Home PC · 1/4" (and "· in use"),
-  writing `machine:`; after it, the machine the task is on, and its items read "Move to This
-  Mac · 1/2". While an agent is in a turn, or the pull request is open, the select is dimmed
-  and its tooltip says why. New Task has the same choice as "Where: Auto"; the panel's ⋯ menu
-  and a card's right-click menu have the same items ("Run on Home PC", "Move to …").
-- **A machine that cannot take the task** stays in every list of machines, dimmed, with the reason
-  in place of its load: "Old laptop · no Glint there: connect it by code" (a machine reached over
-  SSH, for a task whose record is `task.json`), "Home PC · a loop runs only on this Mac", "Home PC ·
-  Cursor runs only on this Mac" (an agent that speaks the Agent Client Protocol). Auto passes over it.
+- **Roles and Where** in the Overview are the kit's small selects, with the rows of New Task: "Project's
+  choice (…)", a line, the agents. Three columns: the names, the pickers, the states. The pickers have one left
+  edge and one width, the widest name's but at most 47% of the row; what is cut, a name or a state, is whole
+  in its tooltip.
+- **Where** is the fourth of them: before the first chat Auto, This Mac and each machine with its load at
+  the right ("1/4", and "· in use"), writing `machine:`; after it, the machine the task is on, and "Move to"
+  as the heading over the machines. While an agent is in a turn, or the pull request is open, the select is
+  dimmed and its tooltip says why. New Task has the same choice; the panel's ⋯ menu and a card's right-click
+  menu have the same items ("Run on Home PC", "Move to …").
+- **A machine that cannot take the task** stays in every list of machines, dimmed, with a short reason in
+  place of its load: "no Glint there" (a machine reached over SSH, for a task whose record is `task.json`),
+  "loop: only here", "Cursor: only here" (an agent that speaks the Agent Client Protocol). The whole sentence
+  is the row's tooltip: "no Glint there: connect it by code". Auto passes over it.
 - **A machine that does not answer** leaves the task as it was last seen: the card's meta line and
   the panel's header say "Home PC does not answer · as of 14:20", and a task nothing here knows
   to be at work reads "Waiting for Home PC", never "Idle"; its role says "no answer". On a card this
@@ -3400,7 +3435,7 @@ A task can run on a PC paired by code, and its agent goes on there while the Mac
   machine ("This Mac 1/2 · Home PC 1/4 · in use"). The List has a Where column with the
   machine's whole name.
 - **The status bar** shows the per-machine counts while an agent runs anywhere or a PC is in
-  use; a click opens Agent Profiles.
+  use; a click opens Machines.
 - **The host page** adds "Only when nobody is using this PC": Auto then passes the PC by while
   someone has used it in the last 10 minutes.
 

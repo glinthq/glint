@@ -42,6 +42,16 @@ impl CannotTake {
         }
         .to_string()
     }
+
+    /// The reason in a few words, as a list of machines shows it beside the name. [`Self::text`]
+    /// is its tooltip.
+    pub fn short(&self, locale: Locale) -> String {
+        match self {
+            CannotTake::NoGlint => tr!(locale, "no Glint there").to_string(),
+            CannotTake::Loop => tr!(locale, "loop: only here").to_string(),
+            CannotTake::Agent(agent) => tr!(locale, "{agent}: only here", agent = agent),
+        }
+    }
 }
 
 /// Why another machine cannot take `entry`; `None` when it can. `has_glint`: it is paired by code.
@@ -96,19 +106,37 @@ pub fn needed_of_here(
         })
 }
 
+/// How many of the agents a machine may run it runs now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Load {
+    /// The tasks' agents there.
+    pub busy: usize,
+    /// How many may work there at once.
+    pub limit: usize,
+}
+
+impl Load {
+    /// Whether a smaller share of this machine's agents is busy than of the `other`'s. The shares
+    /// are compared as fractions, so 1 of 3 is less than 2 of 5 with no rounding.
+    fn is_freer_than(self, other: Load) -> bool {
+        self.busy * other.limit.max(1) < other.busy * self.limit.max(1)
+    }
+}
+
 /// What is known of a machine when Auto looks for one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
     /// It answers and has a free slot.
-    Room,
+    Room(Load),
     /// It has all the agents it may.
     Full,
     /// It is busy, or someone uses it.
     Busy,
     /// It does not answer.
     Lost,
-    /// It is not known yet: it is asked, and waited for.
-    Unknown,
+    /// It has a free slot, but nothing is known of it yet: it is asked, and waited for when it
+    /// would be the one.
+    Unknown(Load),
     /// The project has no `origin`, so nothing can go there.
     NoOrigin,
     /// It can never take this task.
@@ -141,28 +169,45 @@ pub struct AutoWaits {
     pub cannot: Option<(String, CannotTake)>,
 }
 
-/// The rule of Auto: the first machine of `order` (`glint.work.runOn`) with room. One that is
-/// busy, does not answer or cannot take the task is passed over.
+/// The rule of Auto: of the machines of `order` (`glint.work.runOn`) with room, the one with the
+/// smallest share of its agents busy; of equal ones, the first. One that is busy, does not answer
+/// or cannot take the task is passed over.
 pub fn auto(order: &[String], mut says: impl FnMut(&str) -> Says) -> Auto {
     let mut waits = AutoWaits::default();
+    let mut freest: Option<(Load, Auto)> = None;
     for id in order {
-        match says(id) {
-            Says::Room => return Auto::Takes(id.clone()),
-            Says::Unknown => return Auto::Asks(id.clone()),
-            Says::Full => waits.full = true,
+        let (load, found) = match says(id) {
+            Says::Room(load) => (load, Auto::Takes(id.clone())),
+            Says::Unknown(load) => (load, Auto::Asks(id.clone())),
+            Says::Full => {
+                waits.full = true;
+                continue;
+            }
             Says::Busy => {
                 waits.busy.get_or_insert_with(|| id.clone());
+                continue;
             }
             Says::Lost => {
                 waits.lost.get_or_insert_with(|| id.clone());
+                continue;
             }
-            Says::NoOrigin => waits.no_origin = true,
+            Says::NoOrigin => {
+                waits.no_origin = true;
+                continue;
+            }
             Says::Cannot(why) => {
                 waits.cannot.get_or_insert_with(|| (id.clone(), why));
+                continue;
             }
+        };
+        if freest
+            .as_ref()
+            .is_none_or(|(best, _)| load.is_freer_than(*best))
+        {
+            freest = Some((load, found));
         }
     }
-    Auto::Waits(waits)
+    freest.map_or(Auto::Waits(waits), |(_, found)| found)
 }
 
 #[cfg(test)]
@@ -170,7 +215,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_takes_the_first_with_room() {
+    fn auto_passes_over_who_cannot() {
         let order: Vec<String> = ["ssh", "pc", "local"].map(String::from).to_vec();
         let auto = |ssh, pc, local| {
             auto(&order, |id: &str| match id {
@@ -179,18 +224,37 @@ mod tests {
                 _ => Says::clone(&local),
             })
         };
+        let load = |busy, limit| Load { busy, limit };
         let no_glint = || Says::Cannot(CannotTake::NoGlint);
         assert_eq!(
-            auto(no_glint(), Says::Room, Says::Room),
-            Auto::Takes("pc".into())
+            auto(no_glint(), Says::Room(load(0, 4)), Says::Room(load(0, 3))),
+            Auto::Takes("pc".into()),
+            "equal shares go by the order"
         );
         assert_eq!(
-            auto(no_glint(), Says::Busy, Says::Room),
+            auto(no_glint(), Says::Room(load(1, 3)), Says::Room(load(0, 4))),
             Auto::Takes("local".into())
         );
         assert_eq!(
-            auto(no_glint(), Says::Unknown, Says::Room),
+            auto(no_glint(), Says::Busy, Says::Room(load(1, 2))),
+            Auto::Takes("local".into())
+        );
+        assert_eq!(
+            auto(
+                no_glint(),
+                Says::Unknown(load(0, 2)),
+                Says::Room(load(0, 2))
+            ),
             Auto::Asks("pc".into())
+        );
+        assert_eq!(
+            auto(
+                no_glint(),
+                Says::Unknown(load(1, 2)),
+                Says::Room(load(0, 2))
+            ),
+            Auto::Takes("local".into()),
+            "a machine that would not be the one is not waited for"
         );
         assert_eq!(
             auto(no_glint(), Says::Lost, Says::Full),

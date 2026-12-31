@@ -12,7 +12,7 @@ use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::chats_list::State;
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind, MachineSettings};
 use glint_tasks::Place;
-use glint_work_ui::places::{self, Auto, Says};
+use glint_work_ui::places::{self, Auto, Load, Says};
 use glint_work_ui::{RunNote, TaskEntry};
 use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Task};
 
@@ -75,6 +75,8 @@ pub(crate) struct Machines {
     pub(super) settling: HashSet<u32>,
     /// The slots the runner's last pass held on each machine (`local`: this one).
     pub(super) used: HashMap<String, usize>,
+    /// The tasks that held them, each with its machine.
+    pub(super) held_by: Vec<(u32, String)>,
     /// How many syncs began.
     syncs: u64,
     /// The tasks with a copy there whose agent ended its turn, with the first sync that began
@@ -123,7 +125,7 @@ enum Reach {
     Asking(#[allow(dead_code)] Task<()>),
     /// It answers.
     Online,
-    /// It did not answer (why is in the log, and on the Agent Profiles page's Check).
+    /// It did not answer (why is in the log, and on the Machines page's Check).
     Lost,
 }
 
@@ -270,8 +272,13 @@ pub(super) fn limit_of(settings: &GlintSettings, id: &str) -> usize {
 
 /// The machines of `glint.work.runOn` that exist, in order; `local` when none does.
 pub(super) fn run_on(settings: &GlintSettings) -> Vec<String> {
+    run_on_of(&settings.work_run_on, settings)
+}
+
+/// [`run_on`] as it would be with `listed` for `glint.work.runOn`: one layer's own list.
+pub fn run_on_of(listed: &[String], settings: &GlintSettings) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for id in &settings.work_run_on {
+    for id in listed {
         let id = id.trim();
         let known = id == LOCAL_MACHINE || machine_settings(settings, id).is_some();
         if known && !out.iter().any(|o| o == id) {
@@ -355,9 +362,8 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         matches!(self.work().runner.machines.reach.get(id), Some(Reach::Lost))
     }
 
-    /// Where a task that `plan` started goes: the machine it is on already, else the first
-    /// machine of `runOn` with a free slot that answers. `None`: it waits, and `runs` says
-    /// why.
+    /// Where a task that `plan` started goes: the machine it is on already, else the freest
+    /// machine of `runOn` that answers ([`places::auto`]). `None`: it waits, and `runs` says why.
     fn spot_for(
         &mut self,
         entry: &TaskEntry,
@@ -448,26 +454,10 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         let order = run_on(settings);
         let has_local = order.iter().any(|id| id == LOCAL_MACHINE);
         let found = places::auto(&order, |id| {
-            if id == LOCAL_MACHINE {
-                return if free(id, used) {
-                    Says::Room
-                } else {
-                    Says::Full
-                };
-            }
-            if let Some(why) = self.cannot_go(entry, id, settings) {
-                return Says::Cannot(why);
-            }
-            let machines = &self.work().runner.machines;
-            match (&machines.origin, machines.reach.get(id)) {
-                (Origin::None, _) => Says::NoOrigin,
-                (Origin::Unknown | Origin::Asking(_), _) => Says::Unknown,
-                (Origin::Has, _) if self.too_busy(id, settings) => Says::Busy,
-                (Origin::Has, Some(Reach::Online)) if free(id, used) => Says::Room,
-                (Origin::Has, Some(Reach::Online)) => Says::Full,
-                (Origin::Has, Some(Reach::Lost)) => Says::Lost,
-                (Origin::Has, Some(Reach::Asking(_)) | None) => Says::Unknown,
-            }
+            let cannot = (id != LOCAL_MACHINE)
+                .then(|| self.cannot_go(entry, id, settings))
+                .flatten();
+            self.says(id, used, cannot, settings)
         });
         let waits = match found {
             Auto::Takes(id) => {
@@ -524,6 +514,63 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         };
         runs.insert(number, note);
         None
+    }
+
+    /// What the machine `id` says to Auto, with `used` slots taken on each machine; `cannot`: why it
+    /// can never take the task.
+    fn says(
+        &self,
+        id: &str,
+        used: &HashMap<String, usize>,
+        cannot: Option<places::CannotTake>,
+        settings: &GlintSettings,
+    ) -> Says {
+        let load = Load {
+            busy: used.get(id).copied().unwrap_or(0),
+            limit: limit_of(settings, id),
+        };
+        let full = load.busy >= load.limit;
+        if id == LOCAL_MACHINE {
+            return if full { Says::Full } else { Says::Room(load) };
+        }
+        if let Some(why) = cannot {
+            return Says::Cannot(why);
+        }
+        let machines = &self.work().runner.machines;
+        match (&machines.origin, machines.reach.get(id)) {
+            (Origin::None, _) => Says::NoOrigin,
+            (Origin::Has, _) if self.too_busy(id, settings) => Says::Busy,
+            (Origin::Has, Some(Reach::Lost)) => Says::Lost,
+            // One with no free slot is not waited for, whatever it would answer.
+            _ if full => Says::Full,
+            (Origin::Has, Some(Reach::Online)) => Says::Room(load),
+            _ => Says::Unknown(load),
+        }
+    }
+
+    /// What each machine of `runOn` says to Auto about a new task, in its order: New Task names
+    /// the one it would be.
+    fn auto_for_a_new_task(&self, settings: &GlintSettings) -> Vec<(String, Says)> {
+        let machines = &self.work().runner.machines;
+        let used = &machines.used;
+        run_on(settings)
+            .into_iter()
+            .map(|id| {
+                // A new task is a `task.json` one, which needs Glint there.
+                let cannot = (!has_glint(settings, &id)).then_some(places::CannotTake::NoGlint);
+                let says = match self.says(&id, used, cannot, settings) {
+                    // Its host said a moment ago how busy it is, so it answers.
+                    Says::Unknown(load)
+                        if matches!(machines.origin, Origin::Has)
+                            && machines.loads.contains_key(&id) =>
+                    {
+                        Says::Room(load)
+                    }
+                    says => says,
+                };
+                (id, says)
+            })
+            .collect()
     }
 
     /// Why nothing starts for a task that is on `machine` already: an agent given to it since then
@@ -834,6 +881,8 @@ pub(super) trait WorkMachinesParts: WorkWindow {
         if settings.machines.is_empty() && self.work().runner.machines.placed.is_empty() {
             return;
         }
+        // New Task says which machine Auto would take, which this decides.
+        self.ask_origin(settings, cx);
         self.watch_loads(settings, cx);
         if !self.work().runner.machines.loaded {
             self.work_mut().runner.machines.loaded = true;
@@ -1385,3 +1434,58 @@ pub(super) trait WorkMachinesParts: WorkWindow {
 }
 
 impl<W: WorkWindow> WorkMachinesParts for W {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glint_platform::seeds::{self, Rng};
+
+    /// Auto takes the machine with the smallest share of its agents busy, and of equal ones the
+    /// first of `runOn`, whatever the loads are. The model sorts the machines with room by their
+    /// share as a number.
+    #[test]
+    fn auto_takes_the_freest() {
+        let ids: Vec<String> = ["local", "pc", "server", "laptop"].map(Into::into).to_vec();
+        seeds::run(
+            "glint-work",
+            "auto_takes_the_freest",
+            seeds::DEFAULT_ITERATIONS,
+            |rng: &mut Rng| {
+                let machines: Vec<(String, usize, usize, bool)> = ids
+                    .iter()
+                    .map(|id| {
+                        let limit = 1 + rng.below(6);
+                        (id.clone(), rng.below(limit + 1), limit, rng.chance(25))
+                    })
+                    .collect();
+                let found = places::auto(&ids, |id| {
+                    let (_, busy, limit, away) =
+                        machines.iter().find(|m| m.0 == id).expect("known");
+                    let load = Load {
+                        busy: *busy,
+                        limit: *limit,
+                    };
+                    match (*away, busy < limit) {
+                        (true, _) => Says::Lost,
+                        (_, true) => Says::Room(load),
+                        (_, false) => Says::Full,
+                    }
+                });
+                let mut model: Vec<(f64, usize)> = Vec::new();
+                for (ix, (_, busy, limit, away)) in machines.iter().enumerate() {
+                    if !away && busy < limit {
+                        let [busy, limit] = [*busy, *limit]
+                            .map(|n| f64::from(u32::try_from(n).expect("a small number")));
+                        model.push((busy / limit, ix));
+                    }
+                }
+                model.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                match (model.first(), found) {
+                    (Some((_, ix)), Auto::Takes(id)) => assert_eq!(id, ids[*ix], "{machines:?}"),
+                    (None, Auto::Waits(_)) => {}
+                    (model, found) => panic!("{model:?} and {found:?} of {machines:?}"),
+                }
+            },
+        );
+    }
+}

@@ -27,7 +27,7 @@ use glint_project::git::CommitFileKind;
 use glint_tasks::{Place, SectionKind, Stage, Task};
 use glint_theme::Theme;
 use glint_ui::IconName;
-use gpui_kit::{App, Hsla};
+use gpui_kit::{App, Div, Hsla, ParentElement as _, Styled as _, div, px};
 
 pub mod activity;
 mod age;
@@ -40,6 +40,7 @@ pub mod list;
 pub mod new_task;
 pub mod next_step;
 pub mod panel;
+pub mod picks;
 pub mod places;
 pub mod rounds;
 pub mod schedule;
@@ -158,6 +159,17 @@ impl BranchInfo {
     pub fn has_changes(&self) -> bool {
         !self.files.is_empty()
     }
+}
+
+/// `+N −M`, lines added and removed in the git colours: one look on the board's cards and rows, on the
+/// branch's line of an open task and beside its changed files.
+fn line_counts(added: u32, removed: u32, t: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .gap(px(4.))
+        .child(div().text_color(t.git.added).child(format!("+{added}")))
+        .child(div().text_color(t.git.deleted).child(format!("−{removed}")))
 }
 
 /// One task as the Work tool and the panel show it.
@@ -440,18 +452,23 @@ pub struct MachineCount {
     pub has_glint: bool,
 }
 
+impl MachineCount {
+    /// "2/3", and "2/3 · in use" while someone uses it.
+    pub fn state(&self, locale: glint_l10n::Locale) -> String {
+        let text = format!("{}/{}", self.running, self.limit);
+        if self.in_use {
+            format!("{text} · {}", glint_l10n::tr!(locale, "in use"))
+        } else {
+            text
+        }
+    }
+}
+
 /// The counts as one line: "This Mac 2/3 · Home PC 3/4 · in use".
 pub fn machine_counts(counts: &[MachineCount], locale: glint_l10n::Locale) -> String {
     counts
         .iter()
-        .map(|count| {
-            let text = format!("{} {}/{}", count.name, count.running, count.limit);
-            if count.in_use {
-                format!("{text} · {}", glint_l10n::tr!(locale, "in use"))
-            } else {
-                text
-            }
-        })
+        .map(|count| format!("{} {}", count.name, count.state(locale)))
         .collect::<Vec<_>>()
         .join(" · ")
 }

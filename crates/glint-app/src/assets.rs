@@ -39,6 +39,9 @@ gpui_kit::assets::icon_assets!(
         Volume2,
         VolumeX,
         Repeat,
+        // Machines: this computer, and a sign-in on another one.
+        Laptop,
+        LogIn,
     ]
 );
 

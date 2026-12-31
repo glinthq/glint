@@ -224,6 +224,9 @@ fn last_line(text: &str) -> Option<&str> {
 pub enum LoginEvent {
     /// The sign-in page (the CLI has opened it; this is for opening it again).
     Url(String),
+    /// The one-time code that the person types on the page: Codex's sign-in on another machine
+    /// shows one, because the page cannot come back to that machine by itself.
+    Code(String),
     /// Signed in: the CLI stored the credentials.
     Succeeded,
     /// It didn't work; the text says why.
@@ -259,10 +262,26 @@ pub struct Login {
 
 /// The address in "If the browser didn't open, visit: <url>".
 fn url_in(line: &str) -> Option<String> {
+    // Codex prints its address in colour.
+    let line = crate::worktree_setup::strip_escapes(line);
     let start = line.find("https://").or_else(|| line.find("http://"))?;
     let url = line[start..].split_whitespace().next()?;
     // Cursor's prints its query escaped for HTML.
     Some(url.replace("&amp;", "&"))
+}
+
+/// The one-time code that `codex login --device-auth` prints on a line of its own ("ABCD-12345").
+fn device_code_in(line: &str) -> Option<String> {
+    let line = crate::worktree_setup::strip_escapes(line);
+    let code = line.trim();
+    let (first, second) = code.split_once('-')?;
+    let part = |part: &str| {
+        (4..=6).contains(&part.len())
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+    };
+    (part(first) && part(second)).then(|| code.to_owned())
 }
 
 impl Login {
@@ -323,9 +342,10 @@ impl Login {
         Self::start_with(prepare, signal)
     }
 
-    /// Starts signing in to `agent` on another machine: `claude auth login` (or Codex's `login`)
-    /// runs there over `ssh`, into the profile's folder there. The page's address comes back here
-    /// and opens in this machine's browser; a code typed here goes there.
+    /// Starts signing in to `agent` on another machine: `claude auth login` (or Codex's
+    /// `login --device-auth`) runs there, into the profile's folder there. The page's address
+    /// comes back here, to open in this machine's browser. Claude's page shows a code that goes
+    /// there through [`Login::submit_code`]; Codex's asks for the code of [`LoginEvent::Code`].
     pub fn start_there(
         agent: Agent,
         remote: &crate::remote::Remote,
@@ -335,6 +355,9 @@ impl Login {
     ) -> Self {
         let args: Vec<String> = match agent {
             Agent::Claude => vec!["auth".into(), "login".into(), method.flag().into()],
+            // Codex's ordinary sign-in waits for the browser on an address of its own machine,
+            // which this machine's browser does not reach.
+            Agent::Codex => vec!["login".into(), "--device-auth".into()],
             _ => vec!["login".into()],
         };
         let launch = remote.launch(agent, args, remote.profile_env(profile));
@@ -400,11 +423,14 @@ impl Login {
                         // end; the address comes on a full line before it.
                         for line in BufReader::new(stdout).lines() {
                             let Ok(line) = line else { break };
-                            if let Some(url) = url_in(&line) {
+                            let event = url_in(&line)
+                                .map(LoginEvent::Url)
+                                .or_else(|| device_code_in(&line).map(LoginEvent::Code));
+                            if let Some(event) = event {
                                 queue
                                     .lock()
                                     .unwrap_or_else(PoisonError::into_inner)
-                                    .push_back(LoginEvent::Url(url));
+                                    .push_back(event);
                                 signal.notify();
                             }
                         }
@@ -552,6 +578,18 @@ mod tests {
                 .as_deref(),
             Some("https://cursor.com/loginDeepControl?challenge=x&uuid=y&mode=login")
         );
+        // Codex prints its own in colour, and the code to type on a line of its own.
+        assert_eq!(
+            url_in("   \u{1b}[94mhttps://auth.openai.com/codex/device\u{1b}[0m").as_deref(),
+            Some("https://auth.openai.com/codex/device")
+        );
+        assert_eq!(
+            device_code_in("   \u{1b}[94mABCD-12345\u{1b}[0m").as_deref(),
+            Some("ABCD-12345")
+        );
+        for other in ["2. Enter this one-time code", "one-time", "AB-CD", "-", ""] {
+            assert_eq!(device_code_in(other), None, "{other}");
+        }
     }
 
     #[cfg(unix)]

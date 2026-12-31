@@ -2438,6 +2438,8 @@ impl AgentView {
                     cx.open_url(&url);
                     self.sign_in.url = Some(url);
                 }
+                // Its page comes back by itself.
+                LoginEvent::Code(_) => {}
                 LoginEvent::Succeeded => {
                     self.sign_in.waiting = false;
                     self.sign_in.url = None;
@@ -2538,6 +2540,8 @@ impl AgentView {
         for event in events {
             match event {
                 LoginEvent::Url(url) => self.sign_in.url = Some(url),
+                // Only Codex's sign-in on another machine has one, and no chat runs it.
+                LoginEvent::Code(_) => {}
                 LoginEvent::Succeeded => {
                     self.sign_in.login = None;
                     self.sign_in.url = None;

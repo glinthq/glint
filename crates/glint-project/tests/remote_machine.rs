@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use glint_platform::Platform;
 use glint_platform::process::Spawn as _;
 use glint_platform::remote::{Carrier, Machine, Shell, stand_in_log, stand_in_ssh};
-use glint_project::git::remote_machine::{self, Git, Project, ProjectError};
+use glint_project::git::remote_machine::{self, Git, OriginRefused, Project, ProjectError};
 
 /// The project's `origin`, where the way git reaches it matters.
 const SSH_URL: &str = "git@github.com:glinthq/glint.git";
@@ -468,6 +468,55 @@ fn a_refused_key_says_what_to_do() {
         assert_eq!((Path::new(&in_folder), &*ran), (&**place, command));
         assert_eq!(code, Some(128));
     }
+}
+
+/// The machine is asked whether its own git reads the project's `origin`: a refused key and a
+/// missing sign-in are told apart, nothing is made there, and a password in the URL stays here.
+#[test]
+fn the_origin_is_asked_for_there() {
+    let world = World::new("can-read");
+    world.ssh_there("");
+    let asked = |url: &str| remote_machine::can_read_origin(&world.git, url);
+    assert_eq!(asked(&world.origin), Ok(()));
+    assert_eq!(asked(SSH_URL), Ok(()), "a host it had not seen");
+    world.ssh_is(".deny", true);
+    let host = "github.com".to_owned();
+    let refused = asked(SSH_URL).expect_err("no key");
+    assert_eq!(
+        refused.to_string(),
+        "github.com did not accept the SSH key of the machine."
+    );
+    assert_eq!(refused, OriginRefused::Key { host });
+    let gone = world.root.join("gone.git").display().to_string();
+    assert!(
+        matches!(asked(&gone), Err(OriginRefused::Said(why)) if why.contains("repository")),
+        "git's last line"
+    );
+
+    // A server that wants a name and a password, as GitHub does for a private repository.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = server.local_addr().expect("its address");
+    std::thread::spawn(move || {
+        use std::io::{Read as _, Write as _};
+        for mut stream in server.incoming().flatten() {
+            let mut request = [0; 4096];
+            if stream.read(&mut request).is_ok() {
+                let no = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"git\"\r\n\
+                          Content-Length: 0\r\nConnection: close\r\n\r\n";
+                stream.write_all(no.as_bytes()).ok();
+            }
+        }
+    });
+    let url = format!("http://me:not-for-there@{address}/glint.git");
+    let host = "127.0.0.1".to_owned();
+    assert_eq!(asked(&url), Err(OriginRefused::SignIn { host }));
+    let ran = stand_in_log(&world.machine);
+    assert!(ran.iter().any(|line| line.contains(&address.to_string())));
+    assert!(
+        !ran.iter().any(|line| line.contains("not-for-there")),
+        "{ran:?}"
+    );
+    assert!(!world.cloned());
 }
 
 /// A broken setting, and a checkout or a worktree of another account.

@@ -53,6 +53,14 @@ const STARTS: &[(&str, usize, Gets)] = &[
             "another machine's Glint, through the link: it runs there with that machine's PATH",
         ),
     ),
+    // A program's own installer on another machine, through the link.
+    (
+        "crates/glint-pickers/src/machine_setup.rs",
+        3,
+        Gets::Own(
+            "another machine's Glint, through the link: it runs there with that machine's PATH",
+        ),
+    ),
     // `git merge-file`, for a document changed on two machines.
     ("crates/glint-tasks/src/guest.rs", 1, Gets::Login),
     // Git, the task file and Check on another machine, through `ssh`.
@@ -115,12 +123,15 @@ const STARTS: &[(&str, usize, Gets)] = &[
             "the system's own sysctl, vm_stat, ioreg or loginctl, reading load and idle: no person's tool.",
         ),
     ),
-    // The app's side of the link: `scutil` for the computer's name, and Glint's own program started
-    // as the host when Glint closes.
+    // The app's side of the link: `scutil` for the computer's name, Glint's own program started as
+    // the host when Glint closes, and PowerShell, which reads the PATH that Windows gives a new
+    // terminal.
     (
         "crates/glint-base/src/link.rs",
-        4,
-        Gets::Own("macOS' own scutil, and Glint's own program: no person's tool."),
+        6,
+        Gets::Own(
+            "macOS' own scutil, Windows' own PowerShell and Glint's own program: no person's tool.",
+        ),
     ),
     // The sign-in item of "Keep running after Glint is closed".
     (

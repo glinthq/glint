@@ -737,18 +737,15 @@ impl Workspace {
         let bar = match crate::hosting::state(cx).status_item(glint_ui::locale(cx)) {
             Some(label) => bar.item(InfoItem::new(label).on_click(
                 "info-hosted-agents",
-                cx.listener(|this, _, window, cx| {
-                    this.open_link_page(glint_pickers::link_picker::Page::Host, window, cx)
-                }),
+                cx.listener(|this, _, window, cx| this.open_host_page(window, cx)),
             )),
             None => bar,
         };
-        // With another machine set up, one count per machine; a click opens the Machines part of
-        // Agent Profiles.
+        // With another machine set up, one count per machine; a click opens the Machines page.
         let bar = if let Some(label) = self.machines_status(cx) {
             bar.item(InfoItem::new(label).on_click(
                 "info-agents-working",
-                cx.listener(|this, _, window, cx| this.open_profiles(window, cx)),
+                cx.listener(|this, _, window, cx| this.open_machines(None, window, cx)),
             ))
         } else if working > 0 {
             let locale = glint_ui::locale(cx);
@@ -1367,6 +1364,7 @@ impl Render for Workspace {
         let locale_picker = self.render_locale_picker(cx);
         let extension_pick = self.render_extension_pick(cx);
         let link_page = self.render_link_page(cx);
+        let machines = self.render_machines(cx);
         let clone_picker = self.render_clone_picker(cx);
         let work_picker = self.render_work_picker(cx);
         let youtrack_picker = self.render_youtrack_picker(cx);
@@ -1379,6 +1377,7 @@ impl Render for Workspace {
         let root = super::mcp::mcp_listeners(root, cx);
         let root = super::profiles::profiles_listeners(root, cx);
         let root = super::link_page::link_listeners(root, cx);
+        let root = super::machines_page::machines_listeners(root, cx);
         let root = self.dev_tools_listeners(root, cx);
         let root = self.glint_extensions_listeners(root, cx);
         let root = self.extension_code_listeners(root, cx);
@@ -2203,6 +2202,7 @@ impl Render for Workspace {
             .children(extension_pick)
             .children(locale_picker)
             .children(link_page)
+            .children(machines)
             .children(clone_picker)
             .children(work_picker)
             .children(youtrack_picker)

@@ -845,7 +845,7 @@ pub trait WorkTasks: WorkWindow {
                 if self.work_settings(cx).glint.machines.is_empty() {
                     let why = glint_l10n::tr!(
                         glint_ui::locale(cx),
-                        "No other machine is set up: add one in Agent Profiles."
+                        "No other machine is set up: add one in Machines."
                     );
                     self.notify(Notification::info(why), cx);
                     return true;
@@ -1079,6 +1079,7 @@ pub trait WorkTasks: WorkWindow {
         } else {
             self.machine_choices(None, false, cx)
         };
+        let locale = glint_ui::locale(cx);
         let options = NewTaskOptions {
             stage: stage.or(self.last_new_task_stage()).unwrap_or(Stage::Inbox),
             stage_chosen: stage.is_some(),
@@ -1087,23 +1088,9 @@ pub trait WorkTasks: WorkWindow {
             autostart: settings.glint.work_autostart,
             config: config.clone(),
             assembler,
-            cannot: machines
-                .iter()
-                .filter(|row| row.cannot)
-                .map(|row| row.value.clone())
-                .collect(),
+            auto: self.auto_for_a_new_task(&settings.glint),
             roles_config: Self::roles_config(&settings.glint),
-            machines: machines
-                .into_iter()
-                .map(|row| {
-                    let label = if row.cannot {
-                        format!("{} · {}", row.label, row.detail)
-                    } else {
-                        row.label
-                    };
-                    (row.value, label)
-                })
-                .collect(),
+            machines: machines.into_iter().map(|row| row.pick(locale)).collect(),
         };
         let youtrack = crate::youtrack::address_of(&settings.glint);
         let dialog = cx.new(|cx| {

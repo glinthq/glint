@@ -798,14 +798,9 @@ fn card_face(
                     line = line.child(div().flex_none().child(" · "));
                 }
                 line = match (&changes, card.changes) {
-                    (Some(text), Some((a, r))) if text == *part => line.child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .gap(px(4.))
-                            .child(div().text_color(t.git.added).child(format!("+{a}")))
-                            .child(div().text_color(t.git.deleted).child(format!("−{r}"))),
-                    ),
+                    (Some(text), Some((a, r))) if text == *part => {
+                        line.child(super::line_counts(a, r, t))
+                    }
                     _ => line.child(div().min_w_0().truncate().child((*part).clone())),
                 };
             }
@@ -2273,13 +2268,8 @@ impl BoardView {
         let selected = self.selected == Some(number);
         let changes = || {
             div()
-                .flex()
-                .gap(px(4.))
                 .text_size(t.font.ui_size_sm)
-                .when_some(card.changes, |d, (a, r)| {
-                    d.child(div().text_color(t.git.added).child(format!("+{a}")))
-                        .child(div().text_color(t.git.deleted).child(format!("−{r}")))
-                })
+                .children(card.changes.map(|(a, r)| super::line_counts(a, r, &t)))
         };
         let age = || {
             div()

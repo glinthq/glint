@@ -34,8 +34,13 @@ fn list(hub: &mut CommandHub) {
         crate::workspace::profiles::command_actions(),
         actions::KEY_CONTEXT,
     );
-    // Host: Let Agents Use This PC, Pair a Mac; Machines: Connect by Code.
+    // Host: Let Agents Use This PC, Pair a Mac.
     hub.register(crate::workspace::link_page_commands(), actions::KEY_CONTEXT);
+    // Machines: Show Machines, Connect by Code, Add Machine, Check.
+    hub.register(
+        crate::workspace::machines_page::command_actions(),
+        actions::KEY_CONTEXT,
+    );
     // Git: Clone.
     hub.register(
         glint_pickers::clone_picker::command_actions(),

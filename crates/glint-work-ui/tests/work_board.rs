@@ -426,7 +426,7 @@ fn options(stage: Stage, autostart: bool) -> NewTaskOptions {
         },
         assembler: "Codex".into(),
         machines: Vec::new(),
-        cannot: Vec::new(),
+        auto: Vec::new(),
         roles_config: Default::default(),
     }
 }

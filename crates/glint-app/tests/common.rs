@@ -120,6 +120,23 @@ pub fn options() -> WorkspaceOptions {
     }
 }
 
+/// The terminal of a window opened by other means than [`window`] shows a prompt too, and runs no
+/// shell: what the app types there does not happen.
+pub fn terminal_without_a_shell(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| register_terminal(cx));
+}
+
+fn register_terminal(cx: &mut gpui_kit::App) {
+    glint_base::tools::register(
+        ToolDescriptor::new(ToolId::Terminal, |ctx, window, cx| {
+            let settings = ctx.settings.clone();
+            Box::new(cx.new(|cx| TerminalTool::display_only(b"$ ", &settings, window, cx)))
+                as Box<dyn ItemHandle>
+        }),
+        cx,
+    );
+}
+
 /// The app is set up: once for a test, however many windows it opens.
 struct Ready;
 
@@ -139,14 +156,7 @@ pub fn window<'a>(
         cx.set_global(Ready);
         glint_base::config::init_static(cx);
         glint_app::app::init(cx);
-        glint_base::tools::register(
-            ToolDescriptor::new(ToolId::Terminal, |ctx, window, cx| {
-                let settings = ctx.settings.clone();
-                Box::new(cx.new(|cx| TerminalTool::display_only(b"$ ", &settings, window, cx)))
-                    as Box<dyn ItemHandle>
-            }),
-            cx,
-        );
+        register_terminal(cx);
     });
     let root = root.map(Path::to_path_buf);
     let mut built = None;

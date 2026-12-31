@@ -25,11 +25,13 @@ use glint_kit::dialog::{
 };
 use glint_kit::scroll_area::ScrollArea;
 use glint_l10n::tr;
+
+use crate::{IconName, icon};
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, Interactivity,
-    IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, SharedString, Styled as _, Window,
-    anchored, deferred, div, point, px,
+    IntoElement, MouseButton, ParentElement, Pixels, Rems, RenderOnce, SharedString, Styled as _,
+    Window, anchored, deferred, div, point, px,
 };
 
 /// What stays clear between the card and the window's edges, on every side.
@@ -40,6 +42,12 @@ const ROW_GAP: Pixels = px(12.);
 
 /// What the title leaves to the × at the end of its line.
 const CROSS: Pixels = px(24.);
+
+/// The title's line, whatever stands at its end: a switch is taller.
+const TITLE_LINE: Rems = Rems(1.);
+
+/// How far the middle of the × is above the middle of the title's line.
+const ABOVE_TITLE: Pixels = px(2.);
 
 /// Room for a field's focus ring, which is painted outside its border: the scrolled body
 /// clips what leaves it.
@@ -61,6 +69,8 @@ pub struct DialogCard {
     has_cross: bool,
     width: Pixels,
     title: Option<SharedString>,
+    title_icon: Option<IconName>,
+    title_end: Option<AnyElement>,
     description: Option<SharedString>,
     body: Vec<AnyElement>,
     notice: Option<AnyElement>,
@@ -84,6 +94,8 @@ impl DialogCard {
             id,
             width,
             title: None,
+            title_icon: None,
+            title_end: None,
             description: None,
             body: Vec::new(),
             notice: None,
@@ -120,6 +132,20 @@ impl DialogCard {
     /// The title.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// The icon of the thing named by the title, before it. What is under the title stays in line with
+    /// its words.
+    pub fn title_icon(mut self, glyph: IconName) -> Self {
+        self.title_icon = Some(glyph);
+        self
+    }
+
+    /// What stands at the end of the title's line, before the ×: how the thing named by the title
+    /// is doing.
+    pub fn title_end(mut self, element: impl IntoElement) -> Self {
+        self.title_end = Some(element.into_any_element());
         self
     }
 
@@ -185,18 +211,51 @@ impl RenderOnce for DialogCard {
                     )
                     .into_any_element()
             } else {
-                DialogHeader::new()
+                let words = DialogHeader::new()
                     .debug_selector(move || name)
                     .flex_none()
-                    .children(
-                        self.title
-                            .map(|title| DialogTitle::new().pr(cross).child(title)),
-                    )
+                    .children(self.title.map(|words| {
+                        let title = DialogTitle::new().pr(cross);
+                        match self.title_end {
+                            None => title.child(words),
+                            Some(end) => title.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(ROW_GAP)
+                                    .h(TITLE_LINE)
+                                    .child(div().min_w_0().child(words))
+                                    .child(
+                                        div().flex_none().relative().top(-ABOVE_TITLE).child(end),
+                                    ),
+                            ),
+                        }
+                    }))
                     .children(
                         self.description
                             .map(|description| DialogDescription::new().child(description)),
-                    )
-                    .into_any_element()
+                    );
+                match self.title_icon {
+                    None => words.into_any_element(),
+                    Some(glyph) => {
+                        let color = glint_theme::theme(cx).text.secondary;
+                        div()
+                            .flex_none()
+                            .flex()
+                            .gap(ROW_GAP)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .h(TITLE_LINE)
+                                    .child(icon(glyph, px(16.), color)),
+                            )
+                            .child(words.flex_1().min_w_0())
+                            .into_any_element()
+                    }
+                }
             }
         });
         let body = (!self.body.is_empty()).then(|| {

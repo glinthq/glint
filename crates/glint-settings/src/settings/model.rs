@@ -3036,9 +3036,9 @@ pub struct GlintSettings {
     #[serde(rename = "glint.work.maxAgents")]
     #[schemars(range(min = 1))]
     pub work_max_agents: u32,
-    /// Where task chats start, in order, by machine id: `local` is this machine, the others are
-    /// `glint.machines`. A task goes to the first one with a free slot that can be reached, and
-    /// stays there for all its roles.
+    /// The machines that Auto may start tasks on, by id: `local` is this machine, the others are
+    /// `glint.machines`. A task goes to the one with the smallest share of its agents at work, of
+    /// those as free to the first in this order, and stays there for all its roles.
     #[serde(rename = "glint.work.runOn")]
     pub work_run_on: Vec<String>,
     /// How busy another machine may be, in percent of its CPU or memory, and still take a new task

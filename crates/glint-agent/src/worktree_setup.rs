@@ -364,7 +364,7 @@ pub(crate) fn in_own_group(command: &mut std::process::Command) {
 /// Bytes of output into lines without escape sequences. A carriage return alone starts
 /// the line again, as a terminal shows a progress bar: only its last state is kept.
 #[derive(Default)]
-struct LineSplitter {
+pub struct LineSplitter {
     pending: Vec<u8>,
 }
 
@@ -372,7 +372,8 @@ struct LineSplitter {
 const PENDING_LIMIT: usize = 64 * 1024;
 
 impl LineSplitter {
-    fn push(&mut self, bytes: &[u8]) -> Vec<String> {
+    /// Takes the next bytes and gives the lines they end.
+    pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
         self.pending.extend_from_slice(bytes);
         let mut lines = Vec::new();
         while let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
@@ -393,7 +394,8 @@ impl LineSplitter {
         lines
     }
 
-    fn finish(&mut self) -> Option<String> {
+    /// What came after the last line end, once the output is over.
+    pub fn finish(&mut self) -> Option<String> {
         if self.pending.is_empty() {
             return None;
         }

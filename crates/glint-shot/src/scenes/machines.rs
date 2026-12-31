@@ -1,12 +1,16 @@
 //! Agents and tasks on another machine, and this one as a host.
 
+use std::collections::HashMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use glint_agent::Agent;
 use glint_app::workspace::Workspace;
 use glint_base::tools::ToolId;
+use glint_pickers::account::Account;
+use glint_pickers::machine_setup::{Found, Origin, Program, Reach, Report, Who};
 use glint_work::host::work_asks::*;
 use gpui_kit::App;
 
@@ -18,6 +22,12 @@ use crate::scene::{Scene, Step, StepFn, click_on, scene, step};
 pub(crate) const LIGHT: &[&str] = &[
     // Agents on another machine.
     "machines",
+    "machines-code",
+    "machines-setup",
+    "machines-setup-install",
+    "machines-setup-failed",
+    "machines-setup-sign-in",
+    "host-code",
     "work-on-pc",
     "work-on-pc-away",
     "work-where-reasons",
@@ -64,118 +74,333 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
             ..scene(name, send_steps(shot, locale))
         });
     }
-    // The PC's page with "Only when nobody is using this PC" on.
-    scenes.push(scene(
-        "host-idle",
-        vec![
-            step(|ws, window, cx| {
-                glint_base::config::set_user_settings_text(
-                    r#"{ "glint.host.onlyWhenIdle": true, "glint.host.folder": "~/GlintWork" }"#,
-                    cx,
-                );
-                ws.stand_in_link_page(Vec::new(), Vec::new(), None, None, Vec::new());
-                ws.open_link_page(glint_pickers::link_picker::Page::Host, window, cx);
-            }),
-            step(|_, _, _| {}),
-        ],
-    ));
+    // The list of Where of a task that runs on the PC: "Move to" over the machines.
+    for (name, locale) in [
+        ("send-where-list", glint_l10n::Locale::En),
+        ("ru-send-where-list", glint_l10n::Locale::Ru),
+    ] {
+        let mut steps = send_steps(SendShot::Where, locale);
+        steps.extend([click_on("task-where"), step(|_, _, _| {})]);
+        scenes.push(Scene {
+            fresh: true,
+            locale,
+            ..scene(name, steps)
+        });
+    }
+    scenes.extend(page_scenes(open_files));
     scenes.extend(machine_scenes(open_files));
     scenes
 }
 
-/// The settings of the scenes of other machines: the agent profiles, a PC and an old laptop, and
-/// tasks placed on the PC first.
-const MACHINE_SETTINGS: &str = r#"{
+/// The settings of the scenes of other machines: the agent profiles, a PC paired by code and an old
+/// laptop over SSH, and Auto, which may start tasks on the PC and here.
+pub(super) const MACHINE_SETTINGS: &str = r#"{
     "glint.agent.profiles": [
         {"id": "work", "name": "Claude · work", "agent": "claude", "model": "opus"},
         {"id": "personal", "name": "Claude · personal", "agent": "claude"},
         {"id": "codex-team", "name": "Codex · team", "agent": "codex"}
     ],
     "glint.machines": [
-        {"id": "pc", "name": "Home PC", "ssh": "anna@100.64.0.7", "folder": "D:/glint-work", "maxAgents": 4},
+        {"id": "pc", "name": "Home PC", "kind": "link", "key": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c",
+         "addresses": ["192.168.1.20:47107"], "folder": "D:/glint-work", "maxAgents": 4},
         {"id": "laptop", "name": "Old laptop", "ssh": "laptop", "folder": "~/glint-work", "maxAgents": 1}
     ],
     "glint.work.runOn": ["pc", "local"]
 }"#;
 
-/// The Machines part of Agent Profiles (one machine online, one unreachable), in English and
-/// Russian; a task's card and chat on the PC; a file of the PC read-only.
+/// The Machines page and the pages beside it.
+#[derive(Clone, Copy, PartialEq)]
+enum PageShot {
+    /// The page: this computer, a PC that is ready and selected, a laptop that does not answer.
+    Machines,
+    /// The code of a computer nearby, half typed; nothing is paired yet.
+    Code,
+    /// What is left on the PC: one thing.
+    Setup,
+    /// An installer that runs there.
+    Install,
+    /// An installer that did not work.
+    InstallFailed,
+    /// A sign-in there: its page is open in this computer's browser and gives a code to type here.
+    SignIn,
+    /// Add over SSH, with the hosts of `~/.ssh/config`.
+    Ssh,
+    /// The other computer's page: the switch is on and the code is shown.
+    HostCode,
+    /// The same page later: a Glint is paired, and agents wait while somebody is at the computer.
+    HostPaired,
+}
+
+/// The pages of machines in English and in Russian, on macOS, Windows and Linux.
+fn page_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
+    use glint_l10n::Locale::{En, Ru};
+    use glint_platform::Platform::{Linux, Mac, Windows};
+    let all: [(PageShot, &[(&'static str, _, _)]); 9] = [
+        (
+            PageShot::Machines,
+            &[
+                ("machines", Mac, En),
+                ("win-machines", Windows, En),
+                ("linux-machines", Linux, En),
+                ("ru-machines", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::Code,
+            &[
+                ("machines-code", Mac, En),
+                ("win-machines-code", Windows, En),
+                ("linux-machines-code", Linux, En),
+                ("ru-machines-code", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::Setup,
+            &[
+                ("machines-setup", Mac, En),
+                ("win-machines-setup", Windows, En),
+                ("linux-machines-setup", Linux, En),
+                ("ru-machines-setup", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::Install,
+            &[
+                ("machines-setup-install", Mac, En),
+                ("ru-machines-setup-install", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::InstallFailed,
+            &[
+                ("machines-setup-failed", Mac, En),
+                ("ru-machines-setup-failed", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::SignIn,
+            &[
+                ("machines-setup-sign-in", Mac, En),
+                ("ru-machines-setup-sign-in", Mac, Ru),
+            ],
+        ),
+        (
+            PageShot::Ssh,
+            &[("machines-ssh", Mac, En), ("ru-machines-ssh", Mac, Ru)],
+        ),
+        (
+            PageShot::HostCode,
+            &[
+                ("host-code", Mac, En),
+                ("win-host-code", Windows, En),
+                ("linux-host-code", Linux, En),
+                ("ru-host-code", Mac, Ru),
+                ("win-ru-host-code", Windows, Ru),
+            ],
+        ),
+        (
+            PageShot::HostPaired,
+            &[
+                ("win-host-paired", Windows, En),
+                ("win-ru-host-paired", Windows, Ru),
+            ],
+        ),
+    ];
+    let mut scenes = Vec::new();
+    for (shot, named) in all {
+        for (name, platform, locale) in named {
+            scenes.push(Scene {
+                platform: *platform,
+                locale: *locale,
+                ..scene(name, page_steps(shot, open_files))
+            });
+        }
+    }
+    scenes
+}
+
+/// The steps that open the page of `shot`. Everything on it is stood in for: nothing is asked of
+/// a machine or looked for on the network.
+fn page_steps(shot: PageShot, open_files: &Arc<StepFn>) -> Vec<Step> {
+    let files = open_files.clone();
+    let mut steps = vec![
+        step(move |ws, window, cx| files(ws, window, cx)),
+        step(move |_, _, cx| {
+            let settings = match shot {
+                PageShot::Code => "{}",
+                PageShot::HostCode => {
+                    r#"{ "glint.host.enabled": true, "glint.host.background": true, "glint.host.folder": "~/GlintWork" }"#
+                }
+                PageShot::HostPaired => {
+                    r#"{ "glint.host.enabled": true, "glint.host.background": true, "glint.host.onlyWhenIdle": true, "glint.host.folder": "D:\\GlintWork" }"#
+                }
+                _ => MACHINE_SETTINGS,
+            };
+            glint_base::config::set_user_settings_text(settings, cx);
+        }),
+        step(move |ws, window, cx| match shot {
+            PageShot::HostCode | PageShot::HostPaired => {
+                let code = (shot == PageShot::HostCode).then(|| ("482913".to_owned(), 581));
+                let paired = glint_app::hosting::Paired {
+                    key: "5c".repeat(32),
+                    name: "Anna's MacBook Pro".into(),
+                    last_seen: seconds_now().saturating_sub(180),
+                    agents: 2,
+                };
+                glint_app::hosting::stand_in(
+                    glint_app::hosting::HostState {
+                        listening: true,
+                        code,
+                        paired: if shot == PageShot::HostPaired {
+                            vec![paired]
+                        } else {
+                            Vec::new()
+                        },
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                ws.stand_in_link_page(Vec::new(), None);
+                ws.open_host_page(window, cx);
+            }
+            PageShot::Ssh => {
+                let hosts = ["build-server", "home-pc", "laptop"];
+                ws.stand_in_link_page(hosts.map(str::to_owned).to_vec(), None);
+                ws.open_ssh_page(None, window, cx);
+            }
+            _ => {
+                let nearby: &[&str] = match shot {
+                    PageShot::Code => &["Home PC"],
+                    _ => &[],
+                };
+                ws.stand_in_machines(reports(shot, glint_theme::platform(cx)), nearby);
+                ws.open_machines(Some("pc"), window, cx);
+                if shot == PageShot::Code
+                    && let Some(page) = ws.machines_page()
+                {
+                    page.update(cx, |page, cx| page.set_query("482 91", window, cx));
+                }
+                if matches!(shot, PageShot::Install | PageShot::InstallFailed) {
+                    let failed = shot == PageShot::InstallFailed;
+                    let shown = installing(failed, glint_ui::locale(cx));
+                    ws.stand_in_setup("pc", Some(shown), None, window, cx);
+                }
+            }
+        }),
+        step(|_, _, _| {}),
+    ];
+    if matches!(
+        shot,
+        PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn
+    ) {
+        steps.push(click_on("machines-check"));
+        steps.push(step(|_, _, _| {}));
+    }
+    if shot == PageShot::SignIn {
+        steps.push(step(|ws, window, cx| {
+            let page = glint_pickers::setup_card::SignInStep::Page {
+                url: "https://claude.ai/oauth/authorize?code=true".into(),
+                code: None,
+            };
+            ws.stand_in_setup("pc", None, Some(("claude".into(), page)), window, cx);
+        }));
+        steps.push(step(|_, _, _| {}));
+    }
+    steps
+}
+
+/// What the machines of [`MACHINE_SETTINGS`] answered: this computer and the PC, and that the
+/// laptop does not answer.
+fn reports(shot: PageShot, platform: glint_platform::Platform) -> HashMap<String, Report> {
+    let who = |key: &str, agent, name: Option<&str>| Who {
+        key: key.into(),
+        agent,
+        name: name.map(str::to_owned),
+    };
+    let claude = |account| (who("claude", Agent::Claude, None), account);
+    let codex = |account| (who("codex", Agent::Codex, None), account);
+    let signed_in = |email: &str| Account::SignedIn(email.into());
+    let here = Report {
+        reach: Reach::Online,
+        git: Found::Yes,
+        claude: Found::Yes,
+        codex: Found::Yes,
+        accounts: vec![
+            claude(signed_in("anna@example.com · max")),
+            codex(signed_in("Logged in using ChatGPT")),
+        ],
+        origin: Origin::NoProject,
+        platform: Some(platform),
+    };
+    let account = match shot {
+        PageShot::Setup | PageShot::Install | PageShot::InstallFailed | PageShot::SignIn => {
+            Account::SignedOut
+        }
+        _ => signed_in("anna@example.com · max"),
+    };
+    let there = Report {
+        platform: Some(glint_platform::Platform::Windows),
+        codex: if shot == PageShot::Machines {
+            Found::Yes
+        } else {
+            Found::No
+        },
+        accounts: vec![claude(account), codex(signed_in("Logged in using ChatGPT"))],
+        origin: Origin::Reads {
+            host: Some("github.com".into()),
+        },
+        ..here.clone()
+    };
+    let laptop = Report {
+        reach: Reach::Unreachable(
+            "ssh: connect to host laptop port 22: Operation timed out".into(),
+        ),
+        ..Report::default()
+    };
+    HashMap::from([
+        ("local".into(), here),
+        ("pc".into(), there),
+        ("laptop".into(), laptop),
+    ])
+}
+
+/// Now, in seconds since 1970.
+fn seconds_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// The installer of Codex on the PC, at work or `failed`.
+fn installing(failed: bool, locale: glint_l10n::Locale) -> glint_pickers::setup_card::Installing {
+    let lines = if failed {
+        [
+            "npm error code ENOTFOUND",
+            "npm error network request to https://registry.npmjs.org/@openai%2fcodex failed",
+        ]
+    } else {
+        [
+            "npm http fetch GET 200 https://registry.npmjs.org/@openai%2fcodex 412ms",
+            "npm http fetch GET 200 https://registry.npmjs.org/@openai/codex/-/codex.tgz 3108ms",
+        ]
+    };
+    let error = glint_pickers::machine_setup::InstallError::Code(1);
+    glint_pickers::setup_card::Installing {
+        program: Program::Codex,
+        lines: lines.map(str::to_owned).to_vec(),
+        failed: failed.then(|| error.text(locale)),
+    }
+}
+
+/// A task's card and chat on the PC; a file of the PC read-only.
 fn machine_scenes(open_files: &Arc<StepFn>) -> Vec<Scene> {
-    use glint_pickers::profiles_picker::{Account, MachineState};
     let files = || {
         let f = open_files.clone();
         step(move |ws, window, cx| f(ws, window, cx))
     };
     let settings =
         || step(|_, _, cx| glint_base::config::set_user_settings_text(MACHINE_SETTINGS, cx));
-    let page = || {
-        step(|ws, window, cx| {
-            let accounts = [
-                ("claude", Account::SignedIn("anna@example.com · max".into())),
-                ("codex", Account::SignedIn("Logged in using ChatGPT".into())),
-                (
-                    "work",
-                    Account::SignedIn("anna@company.example · team".into()),
-                ),
-                (
-                    "personal",
-                    Account::SignedIn("anna@example.com · pro".into()),
-                ),
-                (
-                    "codex-team",
-                    Account::SignedIn("Logged in using an API key".into()),
-                ),
-            ]
-            .into_iter()
-            .map(|(key, account)| (key.to_owned(), account))
-            .collect();
-            ws.stand_in_profile_accounts(accounts);
-            let there = |list: &[(&str, Account)]| -> Vec<(String, Account)> {
-                list.iter()
-                    .map(|(key, account)| ((*key).to_owned(), account.clone()))
-                    .collect()
-            };
-            ws.stand_in_machines(std::collections::HashMap::from([
-                (
-                    "pc".to_owned(),
-                    (
-                        MachineState::Online("Windows".into()),
-                        there(&[
-                            ("claude", Account::SignedIn("anna@example.com · max".into())),
-                            (
-                                "work",
-                                Account::SignedIn("anna@company.example · team".into()),
-                            ),
-                            ("personal", Account::SignedOut),
-                            ("codex-team", Account::Unknown),
-                        ]),
-                    ),
-                ),
-                (
-                    "laptop".to_owned(),
-                    (
-                        MachineState::Unreachable(
-                            "ssh: connect to host laptop port 22: Operation timed out".into(),
-                        ),
-                        Vec::new(),
-                    ),
-                ),
-            ]));
-            ws.open_profiles(window, cx);
-            if let Some(picker) = ws.profiles_picker() {
-                picker.update(cx, |picker, cx| {
-                    picker.delegate.select("personal");
-                    cx.notify();
-                });
-            }
-        })
-    };
     vec![
-        scene("machines", vec![files(), settings(), page()]),
-        Scene {
-            locale: glint_l10n::Locale::Ru,
-            ..scene("ru-machines", vec![files(), settings(), page()])
-        },
         // On a project of its own, as the other scenes with tasks: no later scene shows these.
         Scene {
             fresh: true,

@@ -34,6 +34,7 @@ use gpui_kit::{
 
 use super::new_task::{role_icon, role_name};
 use super::next_step::{NextStep, StepMove};
+use super::picks::{MachinePick, agent_select, machine_select};
 use super::turn::{Look, Turn};
 use super::{
     ChangedFile, Need, RoleChats, RolesConfig, TaskChecks, TaskEntry, WorkEvent, agent_of, need_of,
@@ -54,8 +55,8 @@ pub enum PanelTab {
     Research,
     /// Its spec.
     Spec,
-    /// What its branch changes: lines added and removed.
-    Changes(u32, u32),
+    /// What its branch changes. How many lines stands in the header, on the branch's line, and only there.
+    Changes,
 }
 
 impl PanelTab {
@@ -65,12 +66,8 @@ impl PanelTab {
             PanelTab::Overview => tr!(locale, "Overview").to_string(),
             PanelTab::Research => tr!(locale, "Research").to_string(),
             PanelTab::Spec => tr!(locale, "Spec").to_string(),
-            PanelTab::Changes(a, r) => format!("{} +{a} −{r}", tr!(locale, "Changes")),
+            PanelTab::Changes => tr!(locale, "Changes").to_string(),
         }
-    }
-
-    fn same_kind(self, other: PanelTab) -> bool {
-        std::mem::discriminant(&self) == std::mem::discriminant(&other)
     }
 }
 
@@ -84,9 +81,8 @@ pub fn tabs(entry: &TaskEntry) -> Vec<PanelTab> {
     if entry.spec().is_some() {
         tabs.push(PanelTab::Spec);
     }
-    if let Some(branch) = &entry.branch {
-        let (a, r) = branch.totals();
-        tabs.push(PanelTab::Changes(a, r));
+    if entry.branch.is_some() {
+        tabs.push(PanelTab::Changes);
     }
     tabs
 }
@@ -1024,12 +1020,10 @@ impl TaskPanel {
         }
         self.entry = entry;
         self.chats = chats;
-        if let Some(entry) = &self.entry {
-            let tabs = tabs(entry);
-            match tabs.iter().find(|t| t.same_kind(self.tab)) {
-                Some(tab) => self.tab = *tab,
-                None => self.tab = PanelTab::Overview,
-            }
+        if let Some(entry) = &self.entry
+            && !tabs(entry).contains(&self.tab)
+        {
+            self.tab = PanelTab::Overview;
         }
         cx.notify();
     }
@@ -1416,15 +1410,13 @@ impl TaskPanel {
         read_only: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        use glint_kit::dropdown_menu::DropdownMenu as _;
-        use glint_kit::menu::PopupMenuItem;
         let t = glint_theme::theme(cx).clone();
         let locale = glint_ui::locale(cx);
         let this = cx.entity().downgrade();
         let config = self.roles.1.clone();
         let fields = entry.task.file.fields.clone();
         let now = SystemTime::now();
-        let rows: Vec<AnyElement> = self
+        let mut rows: Vec<(AnyElement, AnyElement, AnyElement)> = self
             .roles()
             .into_iter()
             .map(|row| {
@@ -1458,49 +1450,22 @@ impl TaskPanel {
                     ),
                     None => (row.agent_name.clone(), None),
                 };
-                let picker = Button::new(id)
-                    .ghost()
-                    .xsmall()
-                    .label(label)
-                    .when_some(why, |button, why| button.says(why))
-                    .dropdown_caret(true)
-                    .disabled(read_only.is_some())
-                    .dropdown_menu_with_anchor(
-                        gpui_kit::Anchor::TopLeft,
-                        move |mut menu, _, cx| {
-                            let locale = glint_ui::locale(cx);
-                            let this_project = this.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(tr!(
-                                    locale,
-                                    "Project's choice ({agent})",
-                                    agent = project_name.clone()
-                                ))
-                                .checked(named.is_none())
-                                .on_click(move |_, _, cx| {
-                                    this_project
-                                        .update(cx, |this, cx| this.pick_role(role, None, cx))
-                                        .ok();
-                                }),
-                            );
-                            menu = menu.separator();
-                            for (agent, name) in &agents {
-                                let this = this.clone();
-                                let agent = agent.clone();
-                                menu = menu.item(
-                                    PopupMenuItem::new(name.clone())
-                                        .checked(named.as_deref() == Some(agent.as_str()))
-                                        .on_click(move |_, _, cx| {
-                                            this.update(cx, |this, cx| {
-                                                this.pick_role(role, Some(agent.clone()), cx)
-                                            })
-                                            .ok();
-                                        }),
-                                );
-                            }
-                            menu
-                        },
-                    );
+                let why = why.or_else(|| cut_name(&label));
+                let picker = agent_select(
+                    id,
+                    &project_name,
+                    agents,
+                    named.as_deref(),
+                    locale,
+                    move |agent, _, cx| {
+                        this.update(cx, |this, cx| this.pick_role(role, agent, cx))
+                            .ok();
+                    },
+                )
+                .w_full()
+                .accessibility_label(format!("{}: {label}", role_name(role, locale)))
+                .value(div().min_w_0().truncate().child(label))
+                .disabled(read_only.is_some());
                 let label = row.label(now, locale);
                 let state_color = match row.state {
                     RoleState::NeedsYou | RoleState::SentBack(_) | RoleState::Stopped { .. } => {
@@ -1517,6 +1482,7 @@ impl TaskPanel {
                         .xsmall()
                         .debug_selector(move || state_id.into())
                         .text_color(state_color)
+                        .says(label.clone())
                         .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| this.open_role_chat(role, cx)))
                         .into_any_element()
@@ -1531,32 +1497,41 @@ impl TaskPanel {
                         .tip(move |_, _| glint_ui::tooltip(label.clone()))
                         .into_any_element()
                 };
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .h(px(24.))
-                    .child(icon(role_icon(role), px(13.), t.text.faint))
-                    .child(
-                        div()
-                            .w(px(56.))
-                            .text_color(t.text.secondary)
-                            .child(role_name(role, locale).to_string()),
-                    )
-                    // The name of who runs gives way last: the state beside it is cut first,
-                    // unless the name alone would take the row.
-                    .child(
-                        div()
-                            .debug_selector(move || format!("{id}-agent"))
-                            .min_w_0()
-                            .max_w(relative(0.6))
-                            .child(picker),
-                    )
-                    .child(div().flex_1().min_w_0())
-                    .child(div().min_w_0().flex_shrink(1000.).child(state))
-                    .into_any_element()
+                (
+                    pick_name(role_icon(role), role_name(role, locale).to_string(), &t),
+                    div()
+                        .id(SharedString::from(format!("{id}-why")))
+                        .debug_selector(move || format!("{id}-agent"))
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .h(PICK_ROW)
+                        .child(picker)
+                        .when_some(why, |cell, why| {
+                            cell.tip(move |_, _| glint_ui::tooltip(why.clone()))
+                        })
+                        .into_any_element(),
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .min_w_0()
+                        .h(PICK_ROW)
+                        .child(div().min_w_0().child(state))
+                        .into_any_element(),
+                )
             })
             .collect();
+        rows.extend(self.render_where(entry, read_only.is_some(), cx));
+        let mut names = Vec::new();
+        let mut pickers = Vec::new();
+        let mut states = Vec::new();
+        for (name, picker, state) in rows {
+            names.push(name);
+            pickers.push(picker);
+            states.push(state);
+        }
+        let column = || div().flex().flex_col().gap(px(4.));
         div()
             .debug_selector(|| "task-roles".into())
             .flex()
@@ -1584,8 +1559,14 @@ impl TaskPanel {
                     )
                 },
             )
-            .children(rows)
-            .children(self.render_where(entry, read_only.is_some(), cx))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(column().flex_none().children(names))
+                    .child(column().max_w(relative(0.47)).children(pickers))
+                    .child(column().flex_1().min_w_0().children(states)),
+            )
             .into_any_element()
     }
 
@@ -1596,61 +1577,49 @@ impl TaskPanel {
         entry: &TaskEntry,
         read_only: bool,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        use glint_kit::dropdown_menu::DropdownMenu as _;
-        use glint_kit::menu::PopupMenuItem;
+    ) -> Option<(AnyElement, AnyElement, AnyElement)> {
         let locale = glint_ui::locale(cx);
         let row = self.where_row(locale)?;
         let t = glint_theme::theme(cx).clone();
         let number = entry.number();
         let started = row.started;
         let this = cx.entity().downgrade();
-        let choices = row.choices.clone();
-        let cannot = row.cannot;
-        let picker = Button::new("task-where")
-            .ghost()
-            .xsmall()
-            .label(row.label)
-            .dropdown_caret(true)
-            .disabled(read_only || choices.is_empty() || row.stay.is_some())
-            .when_some(row.stay, |button, why| button.says(why))
-            .dropdown_menu_with_anchor(gpui_kit::Anchor::TopLeft, move |mut menu, _, _| {
-                for (value, text, checked) in &choices {
-                    let this = this.clone();
-                    let value = value.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(text.clone())
-                            .checked(*checked)
-                            .disabled(cannot.contains(&value))
-                            .on_click(move |_, _, cx| {
-                                let event = if started {
-                                    WorkEvent::MoveTask(number, value.clone())
-                                } else {
-                                    WorkEvent::SetMachine(number, value.clone())
-                                };
-                                this.update(cx, |_, cx| cx.emit(event)).ok();
-                            }),
-                    );
-                }
-                menu
-            });
-        Some(
+        let name = tr!(locale, "Where");
+        let why = row.stay.clone().or_else(|| cut_name(&row.label));
+        let picker = machine_select(
+            "task-where",
+            row.picks.clone(),
+            started.then(|| tr!(locale, "Move to", in "machine").to_string()),
+            move |value, _, cx| {
+                let event = if started {
+                    WorkEvent::MoveTask(number, value)
+                } else {
+                    WorkEvent::SetMachine(number, value)
+                };
+                this.update(cx, |_, cx| cx.emit(event)).ok();
+            },
+            cx,
+        )
+        .w_full()
+        .accessibility_label(format!("{name}: {}", row.label))
+        .value(div().min_w_0().truncate().child(row.label))
+        .disabled(read_only || row.picks.is_empty() || row.stay.is_some());
+        Some((
+            pick_name(IconName::Server, name.to_string(), &t),
             div()
-                .debug_selector(|| "task-where-row".into())
+                .id("task-where-why")
+                .debug_selector(|| "task-where".into())
                 .flex()
                 .items_center()
-                .gap(px(6.))
-                .h(px(24.))
-                .child(icon(IconName::Server, px(13.), t.text.faint))
-                .child(
-                    div()
-                        .w(px(56.))
-                        .text_color(t.text.secondary)
-                        .child(tr!(locale, "Where").to_string()),
-                )
-                .child(div().flex_1().min_w_0().child(picker))
+                .min_w_0()
+                .h(PICK_ROW)
+                .child(picker)
+                .when_some(why, |cell, why| {
+                    cell.tip(move |_, _| glint_ui::tooltip(why.clone()))
+                })
                 .into_any_element(),
-        )
+            div().h(PICK_ROW).into_any_element(),
+        ))
     }
 
     fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1748,6 +1717,7 @@ impl TaskPanel {
                 _ => (None, t.text.faint),
             };
             let (a, r) = b.totals();
+            let dot = state.is_some() && b.has_changes();
             div()
                 .flex()
                 .flex_wrap()
@@ -1763,8 +1733,16 @@ impl TaskPanel {
                             .child(tr!(locale, "Branch merged")),
                     )
                 })
-                .children(state.map(|s| div().text_color(color).child(s)))
-                .when(b.has_changes(), |d| d.child(format!("+{a} −{r}")))
+                .child(
+                    // "Up to date" is as green as the lines added: a dot keeps them apart, also
+                    // when the line wraps.
+                    div()
+                        .flex()
+                        .gap(px(6.))
+                        .children(state.map(|s| div().text_color(color).child(s)))
+                        .children(dot.then_some("·"))
+                        .children(b.has_changes().then(|| super::line_counts(a, r, &t))),
+                )
         });
         div()
             .debug_selector(|| "task-header".into())
@@ -2683,14 +2661,10 @@ fn changed_row(
                 .text_color(t.text.faint)
                 .children(dir),
         )
-        .children(file.lines.map(|(a, r)| {
-            div()
-                .flex()
-                .gap(px(4.))
-                .text_size(t.font.ui_size_sm)
-                .child(div().text_color(t.git.added).child(format!("+{a}")))
-                .child(div().text_color(t.git.deleted).child(format!("−{r}")))
-        }))
+        .children(
+            file.lines
+                .map(|(a, r)| super::line_counts(a, r, t).text_size(t.font.ui_size_sm)),
+        )
         .on_click(cx.listener(move |_, _, _, cx| {
             cx.emit(WorkEvent::OpenDiff {
                 task,
@@ -2718,21 +2692,28 @@ impl Render for TaskPanel {
         let bar = (tabs.len() > 1).then(|| {
             let picks = tabs.clone();
             let this = cx.entity().downgrade();
+            let control = SegmentedControl::new("task-tabs", tabs.iter().map(|t| t.label(locale)))
+                .selected(selected)
+                .on_select(move |ix, _, cx| {
+                    if let (Some(this), Some(tab)) = (this.upgrade(), picks.get(ix).copied()) {
+                        this.update(cx, |this, cx| this.show_tab(tab, cx));
+                    }
+                });
+            // The control centers its tabs, so in a panel narrower than they are the first would stick
+            // out on the left. It is never narrower than its tabs here; the bar scrolls instead.
             div().flex_none().px(px(8.)).pt(px(8.)).child(
-                SegmentedControl::new("task-tabs", tabs.iter().map(|t| t.label(locale)))
-                    .selected(selected)
-                    .on_select(move |ix, _, cx| {
-                        if let (Some(this), Some(tab)) = (this.upgrade(), picks.get(ix).copied()) {
-                            this.update(cx, |this, cx| this.show_tab(tab, cx));
-                        }
-                    }),
+                div()
+                    .id("task-tab-bar")
+                    .flex()
+                    .overflow_x_scroll()
+                    .child(div().flex_none().min_w_full().child(control)),
             )
         });
         let body = match self.tab {
             PanelTab::Overview => self.render_overview(&entry, cx),
             PanelTab::Research => self.render_document(entry.research(), cx),
             PanelTab::Spec => self.render_document(entry.spec(), cx),
-            PanelTab::Changes(..) => self.render_changes(&entry, cx),
+            PanelTab::Changes => self.render_changes(&entry, cx),
         };
         let header = self.render_header(&entry, cx);
         root.child(header)
@@ -2759,7 +2740,10 @@ pub struct WhereRow {
     pub label: String,
     /// The task's first chat started: it is on a machine, and the choices move it.
     pub started: bool,
-    /// The choices: (what the event gets, the item's text, checked).
+    /// The rows of the picker.
+    pub picks: Vec<MachinePick>,
+    /// The same choices as a menu's items say them: (what the event gets, the item's text,
+    /// checked).
     pub choices: Vec<(String, String, bool)>,
     /// The values of the choices that cannot take the task: they are dimmed, and their text says
     /// why.
@@ -2780,36 +2764,21 @@ pub fn where_row(
     let local = machines.first()?;
     let fields = &entry.task.file.fields;
     let started = fields.branch.is_some() || entry.task.live != glint_tasks::Place::Main;
-    let state = |count: &super::MachineCount| {
-        let mut text = format!("{} · {}/{}", count.name, count.running, count.limit);
-        if count.in_use {
-            text.push_str(" · ");
-            text.push_str(tr!(locale, "in use"));
-        }
-        text
-    };
-    let value_of = |count: &super::MachineCount| {
+    let pick_of = |count: &super::MachineCount| {
         if count.id == local.id {
-            "local".to_string()
-        } else {
-            count.id.clone()
+            return MachinePick::new("local", count.name.clone(), &count.state(locale));
+        }
+        let pick = MachinePick::new(count.id.clone(), count.name.clone(), &count.state(locale));
+        // Why a machine can never take the task, beside its name in place of its state.
+        match super::places::cannot_take(entry, count.has_glint, config) {
+            Some(why) => pick.refused(&why, locale),
+            None => pick,
         }
     };
-    // Why a machine can never take the task, beside its name in place of its state.
-    let reason = |count: &super::MachineCount| {
-        (count.id != local.id)
-            .then(|| super::places::cannot_take(entry, count.has_glint, config))
-            .flatten()
+    let cannot = |picks: &[MachinePick]| {
+        let refused = picks.iter().filter(|pick| pick.cannot);
+        refused.map(|pick| pick.value.clone()).collect()
     };
-    let words = |count: &super::MachineCount| match reason(count) {
-        Some(why) => format!("{} · {}", count.name, why.text(locale)),
-        None => state(count),
-    };
-    let cannot = machines
-        .iter()
-        .filter(|count| reason(count).is_some())
-        .map(value_of)
-        .collect();
     if started {
         let on = entry.machine().unwrap_or(local.id.as_str());
         let label = if on == local.id {
@@ -2817,22 +2786,21 @@ pub fn where_row(
         } else {
             config.machine_name(on)
         };
-        let choices = machines
+        let there = machines.iter().filter(|count| count.id != on);
+        let picks: Vec<MachinePick> = there.map(pick_of).collect();
+        let choices = picks
             .iter()
-            .filter(|count| count.id != on)
-            .map(|count| {
-                (
-                    value_of(count),
-                    tr!(locale, "Move to {machine}", machine = words(count)),
-                    false,
-                )
+            .map(|pick| {
+                let text = tr!(locale, "Move to {machine}", machine = &pick.whole);
+                (pick.value.clone(), text, false)
             })
             .collect();
         return Some(WhereRow {
             label,
             started,
             choices,
-            cannot,
+            cannot: cannot(&picks),
+            picks,
             stay: stay.map(str::to_string),
         });
     }
@@ -2853,21 +2821,45 @@ pub fn where_row(
             tr!(locale, "Machine '{id}' is not set up here", id = id.clone())
         }
     };
-    let mut choices = vec![(
-        "auto".to_string(),
-        tr!(locale, "Auto").to_string(),
-        picked == "auto",
-    )];
-    for count in machines {
-        let value = value_of(count);
-        let checked = value == picked;
-        choices.push((value, words(count), checked));
+    let mut picks = vec![MachinePick::new("auto", tr!(locale, "Auto"), "")];
+    picks.extend(machines.iter().map(pick_of));
+    for pick in &mut picks {
+        pick.picked = pick.value == picked;
     }
+    let choices = picks
+        .iter()
+        .map(|pick| (pick.value.clone(), pick.whole.clone(), pick.picked))
+        .collect();
     Some(WhereRow {
         label,
         started,
         choices,
-        cannot,
+        cannot: cannot(&picks),
+        picks,
         stay: None,
     })
+}
+
+/// How high a row of Roles is.
+const PICK_ROW: gpui_kit::Pixels = px(28.);
+
+/// What a row of Roles picks: its glyph and its name.
+fn pick_name(glyph: IconName, name: String, t: &glint_theme::Theme) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(PICK_ROW)
+        .text_color(t.text.secondary)
+        .child(icon(glyph, px(13.), t.text.faint))
+        .child(name)
+        .into_any_element()
+}
+
+/// The most letters of a name that a picker of Roles always shows whole.
+const NEVER_CUT: usize = 12;
+
+/// The tooltip of a picker whose name may be cut: the whole name.
+fn cut_name(name: &str) -> Option<String> {
+    (name.chars().count() > NEVER_CUT).then(|| name.to_owned())
 }

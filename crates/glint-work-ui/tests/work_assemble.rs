@@ -19,6 +19,8 @@ use glint_tasks::roles::{Role, RoleDefaults};
 use glint_tasks::{Config, Stage};
 use glint_work_ui::assemble::{Form, PROMPT};
 use glint_work_ui::new_task::{NewTaskDialog, NewTaskEvent, NewTaskOptions, Step};
+use glint_work_ui::picks::MachinePick;
+use glint_work_ui::places::{Load, Says};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use serde_json::{Value, json};
 
@@ -37,7 +39,7 @@ fn options() -> NewTaskOptions {
         config: Config::legacy(),
         assembler: "Claude Code".into(),
         machines: Vec::new(),
-        cannot: Vec::new(),
+        auto: Vec::new(),
         roles_config: Default::default(),
     }
 }
@@ -297,7 +299,9 @@ fn text_names_the_machine(cx: &mut TestAppContext) {
         ("null", None),
     ] {
         let options = NewTaskOptions {
-            machines: machines.map(|(id, name)| (id.into(), name.into())).to_vec(),
+            machines: machines
+                .map(|(id, name)| MachinePick::new(id, name, ""))
+                .to_vec(),
             ..options()
         };
         let (window, dialog, events) = sent(cx, options, "Fix the import on the home PC");
@@ -312,12 +316,19 @@ fn text_names_the_machine(cx: &mut TestAppContext) {
 }
 
 /// Where says at once that an agent which starts only here cannot go to another machine, as the
-/// agents are chosen.
+/// agents are chosen, and Auto names the machine it would take now.
 #[gpui_kit::test]
 fn where_follows_the_chosen_agents(cx: &mut TestAppContext) {
     let machines = [("auto", "Auto"), ("local", "This Mac"), ("pc", "Home PC")];
     let options = NewTaskOptions {
-        machines: machines.map(|(id, name)| (id.into(), name.into())).to_vec(),
+        machines: machines
+            .map(|(id, name)| MachinePick::new(id, name, ""))
+            .to_vec(),
+        // The PC is freer, so it is the one that Auto would take now.
+        auto: vec![
+            ("local".into(), Says::Room(Load { busy: 1, limit: 2 })),
+            ("pc".into(), Says::Room(Load { busy: 0, limit: 4 })),
+        ],
         roles_config: glint_work_ui::RolesConfig {
             agents: [("claude", "Claude"), ("cursor", "Cursor")]
                 .map(|(id, name)| (id.into(), name.into()))
@@ -331,7 +342,9 @@ fn where_follows_the_chosen_agents(cx: &mut TestAppContext) {
     let choices = |cx: &mut TestAppContext| {
         cx.update(|cx| dialog.read(cx).where_choices(glint_l10n::Locale::En))
     };
+    let auto = |cx: &mut TestAppContext| choices(cx)[0].1.clone();
     assert!(choices(cx).iter().all(|(.., can)| *can));
+    assert_eq!(auto(cx), "Auto · now: Home PC");
     cx.update(|cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.set_role(Role::Build, Some("cursor".into()), cx);
@@ -344,4 +357,5 @@ fn where_follows_the_chosen_agents(cx: &mut TestAppContext) {
             .1
             .starts_with("Home PC · Cursor runs only on this")
     );
+    assert_eq!(auto(cx), "Auto · now: This Mac");
 }

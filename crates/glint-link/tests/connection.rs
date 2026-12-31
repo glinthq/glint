@@ -111,6 +111,50 @@ fn a_program_runs_there() {
     assert_eq!(ran.code, Some(127));
 }
 
+/// A program installed while the host runs is found by name without a restart, and the programs
+/// started later have its folder on their `PATH`.
+#[test]
+#[cfg(unix)]
+fn a_program_installed_since_the_start_is_found() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let new = dir("installed-later");
+    let base = std::env::var_os("PATH").expect("a PATH");
+    let wider =
+        std::env::join_paths(std::env::split_paths(&base).chain([new.clone()])).expect("joins");
+    let clock = Clock::new();
+    let host = common::host_with(
+        dir("host-installs"),
+        "installs",
+        glint_link::VERSION,
+        &clock,
+        |config| {
+            config.path = Some(base);
+            config.path_again = Some(std::sync::Arc::new(move || wider.clone()));
+        },
+    );
+    let mac = paired(&host, "Mac");
+    let run = |program: &str, args: &[&str]| {
+        connect(&mac, address(&host), host.key())
+            .expect("connects")
+            .run(Run {
+                program: program.into(),
+                args: args.iter().map(ToString::to_string).collect(),
+                ..Run::default()
+            })
+            .expect("asked")
+            .output(b"")
+            .expect("answered")
+    };
+    assert_eq!(run("glint-new-agent", &[]).code, Some(127), "not there yet");
+    let program = new.join("glint-new-agent");
+    std::fs::write(&program, "#!/bin/sh\necho 2.1.0\n").expect("installed");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let ran = run("glint-new-agent", &[]);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "2.1.0\n");
+    let ran = run("sh", &["-c", "glint-new-agent"]);
+    assert_eq!(ran.code, Some(0), "on the PATH of the others too");
+}
+
 /// A task's agent there gets that machine's own Glint, whatever the asking one says, and the asking
 /// one can run it without knowing where it is.
 #[test]
