@@ -829,7 +829,7 @@ pub(crate) fn prompt(
     images: bool,
 ) -> Vec<Value> {
     let (text, pictures) = if images {
-        attachment::compose(said, attachments, cwd)
+        attachment::compose(said, attachments, cwd, true)
     } else {
         let mentions: Vec<String> = attachments.iter().map(|a| a.mention(cwd)).collect();
         let mut text = said.trim_end().to_string();

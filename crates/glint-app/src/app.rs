@@ -212,6 +212,8 @@ pub fn init(cx: &mut App) {
     sync_follow_up(cx);
     // Chats start other chats, and hear what came of them.
     crate::child_chats::init(cx);
+    // Chats on machines paired by code.
+    crate::machine_chats::init(cx);
     // Every project's main chat, beside the record of those it started.
     glint_tabs::main_chat::init(cx);
     // JetBrains Mono for a Mac without it, before the theme picks its fonts.
@@ -726,6 +728,7 @@ pub fn run(target: LaunchTarget) {
             crate::awake::use_system(cx);
             // This computer as a host for another Glint, as glint.host.* say.
             crate::hosting::use_system(cx);
+            crate::machine_chats::use_system(cx);
             // Before any folder opens: its git asks for passwords here.
             glint_base::askpass::init(ask_in_front, cx);
             // Glint's own MCP sign-ins, kept fresh.

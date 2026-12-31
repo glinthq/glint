@@ -82,6 +82,7 @@ pub mod http;
 pub mod keymap_bridge;
 pub mod layout;
 pub mod locale;
+pub mod machine_chats;
 pub mod menus;
 mod notices;
 pub mod open_panel;

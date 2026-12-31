@@ -431,6 +431,9 @@ pub(super) struct KeptSession {
     /// The profile it ran with; `None`: its agent's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<String>,
+    /// The name of the other machine it works on; `path` is Glint's own record of it then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    machine: Option<String>,
 }
 
 impl KeptSession {
@@ -447,6 +450,7 @@ impl KeptSession {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs()),
             profile: summary.profile.clone(),
+            machine: summary.machine.clone(),
         }
     }
 
@@ -485,6 +489,7 @@ impl KeptSession {
             folder: self.folder.clone(),
             branch: self.branch.clone(),
             profile: self.profile.clone(),
+            machine: self.machine.clone(),
         })
     }
 }
@@ -659,6 +664,9 @@ fn why_text(why: WhyNot, action: MessageAction, agent: Agent, locale: Locale) ->
             agent = agent.product()
         ),
         WhyNot::NotAMessage => glint_l10n::tr!(locale, "Not a message of yours").to_owned(),
+        WhyNot::OtherMachine => {
+            glint_l10n::tr!(locale, "Not in a chat that works on another machine").to_owned()
+        }
     }
 }
 
@@ -2522,6 +2530,7 @@ mod tests {
             folder: dir.clone(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let fork = KeptFork {
             agent: Agent::Claude.as_str().to_string(),

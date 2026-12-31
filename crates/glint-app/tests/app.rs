@@ -80,7 +80,12 @@ pub fn agent(project: &Project, name: &str) -> PathBuf {
 
 /// What the stand-in Claude Code `name` was told so far, message by message.
 pub fn told(project: &Project, name: &str) -> Vec<String> {
-    let lines = fake::received(&agent(project, name));
+    told_in(&agent(project, name))
+}
+
+/// The same for the stand-in whose folder is `agent`.
+pub fn told_in(agent: &Path) -> Vec<String> {
+    let lines = fake::received(agent);
     let lines = lines
         .iter()
         .filter_map(|line| serde_json::from_str(line).ok());
@@ -96,7 +101,17 @@ pub fn told(project: &Project, name: &str) -> Vec<String> {
 /// The program of the stand-in Claude Code `name`: it answers each message with the next of
 /// `turns`, which ends well unless it says itself how.
 pub fn claude(project: &Project, name: &str, turns: &[Vec<Step>]) -> String {
-    let mut steps = vec![Step::Read, fake::initialized(), fake::session_started(name)];
+    let program = fake::write(&agent(project, name), &script(name, turns));
+    program.expect("the stand-in").display().to_string()
+}
+
+/// What that stand-in does, whose conversation is the session `session`.
+pub fn script(session: &str, turns: &[Vec<Step>]) -> Vec<Step> {
+    let mut steps = vec![
+        Step::Read,
+        fake::initialized(),
+        fake::session_started(session),
+    ];
     for turn in turns {
         steps.push(Step::Read);
         steps.extend_from_slice(turn);
@@ -106,8 +121,7 @@ pub fn claude(project: &Project, name: &str, turns: &[Vec<Step>]) -> String {
             steps.push(Step::Say(RESULT.into()));
         }
     }
-    let program = fake::write(&agent(project, name), &steps);
-    program.expect("the stand-in").display().to_string()
+    steps
 }
 
 /// A turn that writes a file where the agent works.

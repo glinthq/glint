@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use glint_platform::Platform;
+use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
@@ -24,15 +25,16 @@ pub struct Image {
     pub base64: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AttachmentKind {
     Image,
     File,
     Folder,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Attachment {
+    #[serde(with = "crate::saved::path")]
     pub path: PathBuf,
     pub kind: AttachmentKind,
 }
@@ -127,6 +129,18 @@ impl Attachment {
     }
 }
 
+impl Attachment {
+    /// [`Attachment::mention`] for the agent that gets the message: one on another machine (not
+    /// `here`), which may write paths another way, takes `/`, as every system does.
+    pub(crate) fn mention_for(&self, cwd: &Path, here: bool) -> String {
+        let mention = self.mention(cwd);
+        match here {
+            true => mention,
+            false => mention.replace(Platform::native().path_separator(), "/"),
+        }
+    }
+}
+
 /// `path` as this system writes it: its own separator throughout, and on
 /// Windows without the `\\?\` prefix a canonical path has, which is nothing a
 /// CLI should be handed.
@@ -158,14 +172,19 @@ fn without_folder_mark(path: &str, platform: Platform) -> &str {
 }
 
 /// What a message with attachments is sent as: its text with the references
-/// added, and the pictures that go inline.
-pub fn compose(text: &str, attachments: &[Attachment], cwd: &Path) -> (String, Vec<Image>) {
+/// added, and the pictures that go inline. `here`: the agent runs on this computer.
+pub fn compose(
+    text: &str,
+    attachments: &[Attachment],
+    cwd: &Path,
+    here: bool,
+) -> (String, Vec<Image>) {
     let mut images = Vec::new();
     let mut mentions = Vec::new();
     for attachment in attachments {
         match attachment.inline_image() {
             Some(image) => images.push(image),
-            None => mentions.push(attachment.mention(cwd)),
+            None => mentions.push(attachment.mention_for(cwd, here)),
         }
     }
     let mut prompt = text.trim_end().to_string();
@@ -329,12 +348,12 @@ mod tests {
 
         // What `compose` appended comes back as it went.
         let sent = [notes.clone(), heic, folder.clone()];
-        let (prompt, _) = compose("Look at these", &sent, &dir);
+        let (prompt, _) = compose("Look at these", &sent, &dir, true);
         let (text, found) = take_mentions(&prompt, &dir);
         assert_eq!(text, "Look at these");
         assert_eq!(found, sent);
         // A message that was references alone.
-        let (prompt, _) = compose("", std::slice::from_ref(&folder), &dir);
+        let (prompt, _) = compose("", std::slice::from_ref(&folder), &dir, true);
         assert_eq!(take_mentions(&prompt, &dir), (String::new(), vec![folder]));
         // Earlier paragraphs stay; only the last one is looked at.
         let (text, found) = take_mentions("One\n\nTwo\n\n@notes.md", &dir);
@@ -418,13 +437,13 @@ mod tests {
             .contains(&written(&sibling)),
         );
 
-        let (prompt, images) = compose("Look at these ", &[shot, notes, heic], &dir);
+        let (prompt, images) = compose("Look at these ", &[shot, notes, heic], &dir, true);
         assert_eq!(
             prompt,
             format!("Look at these\n\n@\"my docs{sep}notes.md\" @photo.heic")
         );
         assert_eq!(images.len(), 1);
-        let (prompt, images) = compose("", &[folder], &dir);
+        let (prompt, images) = compose("", &[folder], &dir, true);
         assert_eq!(prompt, format!("@\"my docs{sep}\""));
         assert!(images.is_empty());
         std::fs::remove_dir_all(&dir).ok();

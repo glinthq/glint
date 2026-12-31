@@ -2683,6 +2683,7 @@ dependencies = [
  "markdown",
  "memchr",
  "ring",
+ "serde",
  "serde_json",
  "tar",
  "thiserror 2.0.21",
@@ -3080,6 +3081,7 @@ dependencies = [
  "parking_lot",
  "proptest",
  "regex",
+ "thiserror 2.0.21",
  "trash",
 ]
 
@@ -3153,6 +3155,7 @@ dependencies = [
  "glint-git-ui",
  "glint-github",
  "glint-l10n",
+ "glint-link",
  "glint-lsp",
  "glint-media",
  "glint-pickers",

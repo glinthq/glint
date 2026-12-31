@@ -30,6 +30,13 @@ pub(crate) const WORKTREE_COMMANDS: &[&str] = &[
     "glint.agent.cancelAutoMerge",
 ];
 
+/// Those of [`WORKTREE_COMMANDS`] that open the worktree's folder: none is here for a chat on another
+/// machine.
+pub(crate) const WORKTREE_FOLDER_COMMANDS: &[&str] = &[
+    "glint.agent.openWorktreeInNewWindow",
+    "glint.agent.revealWorktree",
+];
+
 /// Whether a chat itself does the command `id`.
 pub(super) fn is_a_chats(id: &str, cx: &App) -> bool {
     let hub = cx.global::<glint_base::command_hub::CommandHub>();
@@ -45,6 +52,7 @@ pub(super) fn needs_a_chat(id: &str, cx: &App) -> bool {
     let without = [
         "glint.agent.newChat",
         "glint.agent.newWorktreeChat",
+        "glint.agent.newMachineChat",
         "glint.agent.newRuns",
         "glint.agent.continueIn",
         "glint.agent.showUsage",
@@ -97,8 +105,17 @@ impl Workspace {
         })
     }
 
-    /// Whether a chat in sight works in a worktree (its commands are listed then).
+    /// Whether a chat in sight works in a worktree, here or on another machine (its commands are
+    /// listed then).
     pub fn worktree_chat_in_front(&self, cx: &App) -> bool {
+        self.items_of::<AgentItem>(cx).iter().any(|chat| {
+            self.is_shown(chat.entity_id(), cx)
+                && chat.read(cx).tool().read(cx).branch_key().is_some()
+        })
+    }
+
+    /// Whether the worktree of a chat in sight is a folder of this computer.
+    pub(super) fn worktree_folder_in_front(&self, cx: &App) -> bool {
         self.items_of::<AgentItem>(cx).iter().any(|chat| {
             self.is_shown(chat.entity_id(), cx)
                 && chat.read(cx).tool().read(cx).chat_worktree().is_some()
@@ -118,7 +135,7 @@ impl Workspace {
             .items_of::<AgentItem>(cx)
             .into_iter()
             .filter(|chat| self.is_shown(chat.entity_id(), cx))
-            .filter(|chat| !worktree || chat.read(cx).tool().read(cx).chat_worktree().is_some())
+            .filter(|chat| !worktree || chat.read(cx).tool().read(cx).branch_key().is_some())
             .collect();
         shown
             .iter()
@@ -191,7 +208,13 @@ impl Workspace {
     /// "Agent: New Terminal Chat": a new chat in the folder in front, its Terminal list open.
     pub(super) fn new_terminal_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chat = self.new_chat_in_front(window, cx);
-        chat.update(cx, |chat, cx| chat.set_terminal_list_open(true, cx));
+        chat.update(cx, |chat, cx| {
+            // A terminal runs only here, wherever the next chat of an agent goes.
+            if chat.place() == Place::Machine {
+                chat.start_in(Place::Local, cx);
+            }
+            chat.set_terminal_list_open(true, cx);
+        });
     }
 
     /// Runs a worktree command of the palette on the chat in front, wherever the
@@ -222,6 +245,26 @@ impl Workspace {
                 .chat_in_front(false, window, cx)
                 .map(|chat| chat.entity_id());
             self.open_agent_chat_beside(from, None, None, Some(Place::Worktree), window, cx);
+            return true;
+        }
+        if id == "glint.agent.newMachineChat" {
+            if glint_base::config::settings(cx).glint.machines.is_empty() {
+                self.run_command("glint.machines.show", window, cx);
+                return true;
+            }
+            if self.root(cx).is_none() {
+                let locale = glint_ui::locale(cx);
+                let why = glint_l10n::tr!(
+                    locale,
+                    "A chat on another machine works on a project from GitHub."
+                );
+                self.say_open_a_folder(why, cx);
+                return true;
+            }
+            let from = self
+                .chat_in_front(false, window, cx)
+                .map(|chat| chat.entity_id());
+            self.open_agent_chat_beside(from, None, None, Some(Place::Machine), window, cx);
             return true;
         }
         // Several agents.

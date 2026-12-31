@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use glint_agent::Agent;
-use glint_agent_ui::agent::AgentView;
+use glint_agent_ui::agent::{AgentView, Place};
 use glint_settings::settings::{LOCAL_MACHINE, WorkFixer};
 use glint_tasks::fix::{self, Failure, Mode, Step};
 use glint_tasks::{Change, Role};
@@ -626,6 +626,7 @@ pub(super) trait WorkFixesParts: WorkWindow {
                             codex: settings.codex_path.clone(),
                             session: None,
                             max: 0,
+                            chat: false,
                         };
                         let place = FixerPlace::There(local_folder, Box::new(remote), copy);
                         this.start_fixer(number, place, pick, &prompt, dir, window, cx);
@@ -702,7 +703,11 @@ pub(super) trait WorkFixesParts: WorkWindow {
         self.dock_chat(item, window, cx);
         let started = match place {
             FixerPlace::Here(_) => {
-                view.update(cx, |view, cx| view.send(prompt, cx));
+                view.update(cx, |view, cx| {
+                    // The step failed here, wherever the person's own next chat goes.
+                    view.start_in(Place::Local, cx);
+                    view.send(prompt, cx);
+                });
                 true
             }
             FixerPlace::There(folder, remote, _) => {

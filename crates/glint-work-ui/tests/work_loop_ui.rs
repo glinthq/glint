@@ -170,6 +170,7 @@ fn the_loop_part(cx: &mut TestAppContext) {
                 folder: root.clone(),
                 branch: None,
                 profile: None,
+                machine: None,
             };
             Row::past(&summary, &root)
         })

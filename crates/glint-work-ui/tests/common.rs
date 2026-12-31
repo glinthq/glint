@@ -222,6 +222,7 @@ impl Project {
             folder: self.root().to_path_buf(),
             branch: None,
             profile: None,
+            machine: None,
         };
         let mut row = Row::past(&summary, self.root());
         row.state = state;

@@ -350,6 +350,7 @@ fn quitting_asks_about_working_agents(cx: &mut TestAppContext) {
             codex: String::new(),
             session: session.map(str::to_owned),
             max: 1,
+            chat: false,
         };
         cx.update(|_, cx| chat.view.update(cx, |chat, cx| chat.set_machine(there, cx)));
         assert_eq!(leave(ask_before_quit, "Cancel", cx), want, "{session:?}");

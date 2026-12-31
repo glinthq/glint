@@ -781,22 +781,6 @@ impl Asking {
     }
 }
 
-/// How an agent's own commands (its account, its sign-in) run on `machine`: in no project's
-/// folder.
-pub fn remote_for(settings: &MachineSettings, machine: Machine) -> Remote {
-    Remote {
-        machine,
-        id: settings.id.clone(),
-        name: settings.shown_name().to_owned(),
-        cwd: String::new(),
-        folder: settings.folder.clone(),
-        claude: settings.claude_path.clone(),
-        codex: settings.codex_path.clone(),
-        session: None,
-        max: 0,
-    }
-}
-
 /// Asks the machine everything, saying each answer as it comes. Blocking, and over the network.
 pub fn ask(asking: &Asking, say: &(dyn Fn(Answer) + Sync)) {
     let reached = asking.reach().and_then(|machine| {
@@ -851,7 +835,7 @@ pub fn ask_about(
         Program::Claude => Agent::Claude,
         Program::Codex => Agent::Codex,
     };
-    let remote = remote_for(&asking.settings, machine.clone());
+    let remote = machines::remote_for(&asking.settings, machine.clone());
     let default = std::iter::once((agent.as_str().to_owned(), None));
     let added = asking.profiles.iter().filter(|p| p.agent == agent);
     for (key, profile) in default.chain(added.map(|p| (p.id.clone(), Some(p)))) {

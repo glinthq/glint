@@ -56,6 +56,8 @@ pub fn chats_in(path: &Path, cx: &App) -> Vec<Entity<AgentView>> {
                 // An ended chat works nowhere, though it still names its folder.
                 Some(_) if chat.worktree_ended().is_some() => false,
                 Some(worktree) => is_in(&worktree.path, path),
+                // One on another machine works in none of these.
+                None if chat.session().there().is_some() => false,
                 None => is_in(chat.session().cwd(), path),
             }
         })

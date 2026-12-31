@@ -21,11 +21,7 @@ use glint_kit::dropdown_menu::DropdownMenu as _;
 use glint_kit::menu::PopupMenuItem;
 use glint_kit::tooltip::TooltipTrigger as _;
 use glint_l10n::Locale;
-use glint_project::git::Head;
-use glint_project::git::merge;
-use glint_project::git::publish;
 use glint_project::git::worktree::short_id;
-use glint_tools::errors::in_git_words;
 use glint_ui::Says as _;
 use glint_ui::{IconName, icon};
 use gpui_kit::{
@@ -33,7 +29,7 @@ use gpui_kit::{
     SharedString, Styled as _, div, px,
 };
 
-use super::pull_request::{PULL_EVERY, open_repo, push};
+use super::pull_request::PULL_EVERY;
 use super::worktree::{Card, Note, WorktreeCardText};
 use super::{AgentEvent, AgentView};
 
@@ -617,7 +613,7 @@ impl AgentView {
 
     /// The branch's pull request while it is open, for a worktree chat that is not over.
     fn open_pull(&self) -> Option<&PullRequest> {
-        if self.worktree.worktree.is_none() || self.worktree.ended.is_some() {
+        if !self.has_branch() || self.worktree.ended.is_some() {
             return None;
         }
         self.worktree
@@ -658,12 +654,7 @@ impl AgentView {
             .as_ref()
             .filter(|pull| pull.number == wait.number)
             .map(|pull| pull.base.clone())
-            .or_else(|| {
-                self.worktree
-                    .worktree
-                    .as_ref()
-                    .map(|worktree| worktree.base_label())
-            })
+            .or_else(|| self.chat_branch().map(|branch| branch.base_label()))
             .unwrap_or_default();
         Some(format!(
             "Glint merges #{} into {base} ({}) when its checks pass, while Glint is open.",
@@ -682,7 +673,7 @@ impl AgentView {
     /// restart or a sign-in nothing is: the read finds it).
     pub(super) fn checks_watching(&self) -> bool {
         let checks = &self.worktree.pull.checks;
-        if self.worktree.worktree.is_none() || self.worktree.ended.is_some() {
+        if !self.has_branch() || self.worktree.ended.is_some() {
             return false;
         }
         checks.waiting.is_some()
@@ -1158,7 +1149,7 @@ impl AgentView {
     /// Commits what Auto-fix's turn changed with "Fix CI: <names>" and pushes it, as Push to
     /// #N does.
     fn auto_fix_push(&mut self, request: AutoRequest, cx: &mut Context<Self>) {
-        let Some(worktree) = self.worktree.worktree.clone() else {
+        let Some(branch) = self.chat_branch() else {
             return;
         };
         let Some(remote) = self
@@ -1172,24 +1163,15 @@ impl AgentView {
         };
         let subject = fix_subject(&request.names);
         let git = self.worktree.options.git.clone();
-        let since = worktree.base.commit.clone();
-        let base = worktree.base.branch.clone();
         self.worktree.pull.set_running(true);
         let done = cx.background_spawn(async move {
-            let repo = open_repo(&worktree.path, git)?;
-            merge::commit_work(&repo, &subject).map_err(in_git_words)?;
-            let count = publish::publish_state(&repo, &worktree.branch, base.as_deref(), &since)
-                .map(|state| state.unpushed)
-                .map_err(in_git_words)?;
-            if count == 0 {
+            branch.commit(&git, &subject)?;
+            let unpushed = branch.unpushed(&git)?;
+            if unpushed.commits == 0 {
                 return Ok(None);
             }
-            push(&repo, &remote, &worktree.branch)?;
-            let head = match repo.head() {
-                Ok(Head::Branch { oid, .. }) | Ok(Head::Detached { oid }) => Some(oid),
-                _ => None,
-            };
-            Ok(Some((count, head)))
+            branch.push(&git, &remote)?;
+            Ok(Some((unpushed.commits, unpushed.head)))
         });
         self.worktree.pull.set_job(cx.spawn(async move |this, cx| {
             let done = done.await;
@@ -1420,12 +1402,7 @@ impl AgentView {
             .filter(|pull| pull.number == card.number);
         let base = pull
             .map(|pull| pull.base.clone())
-            .or_else(|| {
-                self.worktree
-                    .worktree
-                    .as_ref()
-                    .map(|worktree| worktree.base_label())
-            })
+            .or_else(|| self.chat_branch().map(|branch| branch.base_label()))
             .unwrap_or_default();
         let now = self.can_merge_now();
         let title = if now {
@@ -2049,7 +2026,7 @@ mod tests {
                 path: "/worktree".into(),
                 cwd: "/worktree".into(),
                 branch: "glint/fix".into(),
-                base: merge::MergeBase {
+                base: glint_project::git::merge::MergeBase {
                     branch: Some("main".into()),
                     commit: "c0ffee".into(),
                 },

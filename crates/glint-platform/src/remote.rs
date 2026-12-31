@@ -97,6 +97,78 @@ pub const LINK_VERSIONS_DIFFER: i32 = 254;
 /// The exit code of the link helper for a file or folder that is not there.
 const LINK_MISSING: i32 = 3;
 
+/// Set in the link helper's own environment, it makes a session's helper say on its stdout, in lines
+/// between the program's, where the session is: [`LinkNote`]. The helper then also waits for a
+/// machine that is away from the start, and when its own stdin ends (the Glint that started it is
+/// gone) it lets go of the session instead of ending the program's input.
+pub const LINK_NOTES: &str = "GLINT_LINK_NOTES";
+
+/// Set in the link helper's own environment, it makes the helper only take a session up, never start
+/// one, from this many bytes of its output on ([`LinkNote::At`]).
+pub const LINK_RESUME_AT: &str = "GLINT_LINK_RESUME_AT";
+
+/// Set in the link helper's own environment beside [`LINK_NOTES`], it makes the helper end the session
+/// there once Glint is gone, closed or crashed: the agent in it is one no later Glint can take up.
+pub const LINK_ENDS: &str = "GLINT_LINK_ENDS";
+
+/// What a session's link helper says about the link, asked to by [`LINK_NOTES`]: a line of its own on
+/// stdout, which starts with a byte no agent's line of JSON has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkNote {
+    /// The session was started there, or taken up again: what follows is its output.
+    On,
+    /// The machine does not answer. The helper goes on asking, and says [`LinkNote::On`] once it
+    /// does.
+    Away,
+    /// All lines so far together with what the program wrote to stderr are this many bytes of its
+    /// output: from here a helper can take the session up again ([`LINK_RESUME_AT`]).
+    At(u64),
+    /// The machine has this many bytes of what was written to the session, from its start on. It is
+    /// said after every [`LinkNote::On`], and as more is taken.
+    Took(u64),
+    /// The machine answers and has no such session: it was restarted, or the session was ended. The
+    /// helper ends after this.
+    Gone,
+}
+
+impl LinkNote {
+    /// What every note starts with.
+    const MARK: &str = "\u{1e}glint-link ";
+
+    /// The note a line of the helper's stdout is, if it is one.
+    pub fn parse(line: &str) -> Option<LinkNote> {
+        let note = line.strip_prefix(LinkNote::MARK)?.trim_end();
+        match note {
+            "on" => Some(LinkNote::On),
+            "away" => Some(LinkNote::Away),
+            "gone" => Some(LinkNote::Gone),
+            _ => {
+                let (what, bytes) = note.split_once(' ')?;
+                let bytes = bytes.parse().ok()?;
+                match what {
+                    "at" => Some(LinkNote::At(bytes)),
+                    "took" => Some(LinkNote::Took(bytes)),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for LinkNote {
+    /// The line that says it, without its end.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mark = LinkNote::MARK;
+        match self {
+            LinkNote::On => write!(f, "{mark}on"),
+            LinkNote::Away => write!(f, "{mark}away"),
+            LinkNote::At(at) => write!(f, "{mark}at {at}"),
+            LinkNote::Took(bytes) => write!(f, "{mark}took {bytes}"),
+            LinkNote::Gone => write!(f, "{mark}gone"),
+        }
+    }
+}
+
 /// Another machine: how commands reach it and what runs there.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Machine {
@@ -1249,6 +1321,31 @@ mod tests {
             matches!(machine.run(&Command::new("true")), Err(Error::Unreachable(why)) if why.contains("Connection refused"))
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A note is read back as it was said, and nothing an agent writes is taken for one.
+    #[test]
+    fn a_link_note_goes_both_ways() {
+        let notes = [
+            LinkNote::On,
+            LinkNote::Away,
+            LinkNote::At(0),
+            LinkNote::At(u64::MAX),
+            LinkNote::Took(7),
+            LinkNote::Gone,
+        ];
+        for note in notes {
+            assert_eq!(LinkNote::parse(&note.to_string()), Some(note), "{note}");
+        }
+        for line in [
+            "",
+            "glint-link on",
+            "{\"type\":\"system\"}",
+            "\u{1e}glint-link at many",
+            "\u{1e}glint-link stood 7",
+        ] {
+            assert_eq!(LinkNote::parse(line), None, "{line}");
+        }
     }
 
     #[test]

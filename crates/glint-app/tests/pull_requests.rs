@@ -32,19 +32,19 @@ use crate::app::{
 use crate::common::{self, Project};
 
 /// The address of the project's `origin`.
-const ORIGIN: &str = "https://github.com/glinthq/glint.git";
+pub(super) const ORIGIN: &str = "https://github.com/glinthq/glint.git";
 
 /// The page of its pull request #42, which is called [`TITLE`].
 const PAGE: &str = "https://github.com/glinthq/glint/pull/42";
-const TITLE: &str = "Keep the caret solid";
+pub(super) const TITLE: &str = "Keep the caret solid";
 
 /// The commit at the head of the pull request, and the one after it.
-const SHA: &str = answers::HEAD_SHA;
+pub(super) const SHA: &str = answers::HEAD_SHA;
 const NEXT: &str = "b2c3d4e5f60718293a4b5c6d7e8f9012345678a1";
 
 /// What the place beside Merge offers, when nothing dims it.
-const OPEN: PullPlace = PullPlace::Open { dimmed: None };
-const VIEW: PullPlace = PullPlace::View { number: 42 };
+pub(super) const OPEN: PullPlace = PullPlace::Open { dimmed: None };
+pub(super) const VIEW: PullPlace = PullPlace::View { number: 42 };
 const PUSH: PullPlace = PullPlace::Push {
     number: 42,
     dimmed: None,
@@ -72,14 +72,14 @@ fn read_only() -> String {
 }
 
 /// GitHub, and the repository that the project's pushes go to.
-struct Hub {
+pub(super) struct Hub {
     server: Server,
     home: Project,
 }
 
 impl Hub {
     /// The project's `origin` is on GitHub, which has its `main`.
-    fn new(project: &Project) -> Self {
+    pub(super) fn new(project: &Project) -> Self {
         let home = Project::new(&[("bin/README", "`gh` is looked for here alone")]);
         git(
             home.root(),
@@ -94,7 +94,7 @@ impl Hub {
     }
 
     /// A window on the project, whose person is signed in to GitHub.
-    fn open<'a>(
+    pub(super) fn open<'a>(
         &self,
         project: &'a Project,
         settings: Value,
@@ -117,12 +117,16 @@ impl Hub {
         self.server.route(request, Reply::json(status, body));
     }
 
+    /// The repository there, as git names it.
+    pub(super) fn repository(&self) -> PathBuf {
+        self.home.path("remote")
+    }
+
     /// The commit that `branch` is on there, empty when it has no such branch.
-    fn tip(&self, branch: &str) -> String {
+    pub(super) fn tip(&self, branch: &str) -> String {
         let branch = format!("refs/heads/{branch}");
-        let remote = self.home.path("remote");
         git(
-            &remote,
+            &self.repository(),
             &["for-each-ref", "--format=%(objectname)", &branch],
         )
     }
@@ -139,12 +143,12 @@ impl Hub {
     }
 
     /// How GitHub answers when a pull request is opened, and how it was asked to.
-    fn opens_with(&self, status: u16, body: &str) {
+    pub(super) fn opens_with(&self, status: u16, body: &str) {
         let request = format!("POST {}", answers::create_pull_path());
         self.answers(&request, status, body);
     }
 
-    fn opened(&self) -> Vec<Value> {
+    pub(super) fn opened(&self) -> Vec<Value> {
         let asked = self
             .server
             .requests_to("POST", &answers::create_pull_path());
@@ -249,12 +253,12 @@ impl App<'_> {
     }
 
     /// What the place beside Merge offers in `chat`.
-    fn pull_place(&mut self, chat: &Chat) -> Option<PullPlace> {
+    pub(super) fn pull_place(&mut self, chat: &Chat) -> Option<PullPlace> {
         chat.read_with(self.cx, |chat, _| chat.pull_place())
     }
 
     /// What the open card of a pull request has in its fields.
-    fn pull_fields(&mut self, chat: &Chat) -> PullRequestFields {
+    pub(super) fn pull_fields(&mut self, chat: &Chat) -> PullRequestFields {
         let fields = chat.read_with(self.cx, |chat, cx| chat.pull_request_fields(cx));
         fields.expect("the card of the pull request")
     }

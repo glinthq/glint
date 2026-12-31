@@ -118,7 +118,8 @@ impl AgentView {
     /// Looks for new steps about a file, after the thread changed. The newest waits for
     /// [`QUIET`] before its file opens; a newer one takes its place.
     pub(super) fn follow_steps(&mut self, cx: &mut Context<Self>) {
-        if !self.follow.on {
+        // A file another machine's agent works on is not the one that opens here.
+        if !self.follow.on || self.runs_elsewhere() {
             return;
         }
         let root = self.trace_root().map(std::path::Path::to_path_buf);

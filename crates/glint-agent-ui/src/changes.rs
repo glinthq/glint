@@ -53,6 +53,8 @@ use glint_tools::common::parent_dir;
 use glint_tools::list::{self, PAGE};
 use glint_tools::ui::{selected_row, tool_root};
 
+use crate::agent::WorkThere;
+
 /// Key context of the changed-file list.
 pub const KEY_CONTEXT: &str = "Changes";
 const ROW: Pixels = px(28.);
@@ -93,6 +95,17 @@ pub enum ChangesEvent {
     OpenFile {
         /// The file.
         path: PathBuf,
+    },
+    /// Open a changed file of a chat on another machine, as it is there: to read only.
+    OpenFileThere {
+        /// The machine.
+        machine: glint_platform::remote::Machine,
+        /// Its name.
+        name: String,
+        /// The file there.
+        path: String,
+        /// The same file in the project here (its tab's path).
+        shown: PathBuf,
     },
     /// Add a file to the agent chat's message.
     AddToChat {
@@ -164,6 +177,9 @@ pub struct BoundWorktree {
     pub name: String,
     /// The branch its merge goes into, as shown ("main").
     pub base_label: String,
+    /// The worktree is on another machine: what the chat did there, brought into the project's
+    /// repository here, and `path` only names it.
+    pub there: Option<WorkThere>,
 }
 
 /// A branch's pull request, as the GitHub CLI tells it.
@@ -320,6 +336,26 @@ impl ChangesTool {
         self.refresh(cx);
     }
 
+    /// Binds the tab to the work of an agent chat on another machine: `repo` is the project's here,
+    /// where that work was brought. A later read of the chat's shows in its place.
+    pub fn bind_there(&mut self, repo: Arc<Repository>, work: WorkThere, cx: &mut Context<Self>) {
+        self.repo = Some(repo);
+        self.base_pick = Some(work.since.clone());
+        self.target_pick = Some(work.commit.clone());
+        self.worktree = Some(BoundWorktree {
+            path: work.key.clone(),
+            name: work.name(),
+            base_label: work.base_label.clone(),
+            there: Some(work),
+        });
+        self.refresh(cx);
+    }
+
+    /// The work on another machine the tab is bound to.
+    fn work_there(&self) -> Option<&WorkThere> {
+        self.worktree.as_ref()?.there.as_ref()
+    }
+
     /// The worktree the tab is bound to.
     pub fn bound_worktree(&self) -> Option<&BoundWorktree> {
         self.worktree.as_ref()
@@ -331,6 +367,7 @@ impl ChangesTool {
         // The chat notifies as every word of a reply streams in: the header redraws only
         // when what it shows changes.
         let observed = cx.observe(chat, |this, chat, cx| {
+            this.take_work_there(&chat, cx);
             let place = chat.read(cx).pull_place();
             if let Some(followed) = &mut this.chat
                 && followed.place != place
@@ -345,7 +382,21 @@ impl ChangesTool {
             place: chat.read(cx).pull_place(),
             _observed: observed,
         });
+        self.take_work_there(chat, cx);
         cx.notify();
+    }
+
+    /// Shows what `chat` did on its machine as it was read last, if that is newer than what the tab
+    /// shows. The tab keeps what it has once the work there is gone.
+    fn take_work_there(&mut self, chat: &Entity<crate::agent::AgentView>, cx: &mut Context<Self>) {
+        let Some(shown) = self.work_there() else {
+            return;
+        };
+        if let (Some(repo), Some(work)) = (self.repo.clone(), chat.read(cx).work_there())
+            && *shown != work
+        {
+            self.bind_there(repo, work, cx);
+        }
     }
 
     /// The chat the header follows, while it is there.
@@ -459,11 +510,13 @@ impl ChangesTool {
     }
 
     /// Takes the comments of the repository's work tree while the newer side is the work
-    /// tree; a branch as committed takes none.
+    /// tree, or of a chat's work on another machine; a branch as committed takes none.
     fn sync_review(&mut self, cx: &mut Context<Self>) {
+        let there = self.work_there().map(|work| work.key.clone());
         let folder = match (&self.repo, self.target()) {
             (Some(repo), CompareTarget::WorkTree) => Some(repo.work_dir().to_path_buf()),
-            _ => None,
+            (Some(_), CompareTarget::Rev(_)) => there.clone(),
+            (None, _) => None,
         };
         let now = self
             .review
@@ -473,7 +526,8 @@ impl ChangesTool {
         if now == wanted {
             return;
         }
-        self.findings = folder.as_ref().map(|folder| {
+        // An agent on another machine cannot tell Glint its findings.
+        self.findings = folder.as_ref().filter(|_| there.is_none()).map(|folder| {
             let store = findings::findings_of(folder, cx);
             let observe = cx.observe(&store, |_, _, cx| cx.notify());
             (store, observe)
@@ -738,6 +792,9 @@ impl ChangesTool {
 
     /// The newer side's branch name.
     fn target_branch(&self) -> Option<String> {
+        if let Some(work) = self.work_there() {
+            return Some(work.branch.clone());
+        }
         self.target_pick.clone().or_else(|| self.head.clone())
     }
 
@@ -822,16 +879,20 @@ impl ChangesTool {
             self._file_load = None;
             return;
         }
-        let (old_label, new_label) = (
-            comparison.base.clone(),
-            match &comparison.target {
-                CompareTarget::WorkTree => "Working Tree".to_string(),
-                CompareTarget::Rev(rev) => rev.clone(),
-            },
-        );
+        let (old_label, new_label) = match self.work_there() {
+            // Its two sides are commits: the branches they are of say more.
+            Some(work) => (work.base_label.clone(), work.branch.clone()),
+            None => (
+                comparison.base.clone(),
+                match &comparison.target {
+                    CompareTarget::WorkTree => "Working Tree".to_string(),
+                    CompareTarget::Rev(rev) => rev.clone(),
+                },
+            ),
+        };
         // The old side is where the work tree's branch left the base: comments on its
         // removed lines are this base's, not the index's (the Git tool's diff).
-        let base = comments::Base::Rev(comparison.base.clone());
+        let base = comments::Base::Rev(old_label.clone());
         self.generation += 1;
         let generation = self.generation;
         let load = cx.background_spawn(async move {
@@ -905,7 +966,10 @@ impl ChangesTool {
             return;
         };
         let text = match how {
-            CopyPath::Absolute => repo.work_dir().join(&file.path).display().to_string(),
+            CopyPath::Absolute => match self.file_there(cx) {
+                Some((_, _, path)) => path,
+                None => repo.work_dir().join(&file.path).display().to_string(),
+            },
             CopyPath::Relative => file.path.display().to_string(),
             CopyPath::Name => file
                 .path
@@ -936,14 +1000,38 @@ impl ChangesTool {
         }
     }
 
-    /// Opens the selected file from the work tree.
+    /// Opens the selected file from the work tree, here or on the chat's machine.
     pub fn open_selected(&mut self, cx: &mut Context<Self>) {
-        if let (Some(repo), Some(file)) = (&self.repo, self.selected_file())
-            && file.kind != CommitFileKind::Deleted
-        {
+        let (Some(repo), Some(file)) = (&self.repo, self.selected_file()) else {
+            return;
+        };
+        if file.kind == CommitFileKind::Deleted {
+            return;
+        }
+        if let Some((machine, name, path)) = self.file_there(cx) {
+            let shown = repo.work_dir().join(&file.path);
+            cx.emit(ChangesEvent::OpenFileThere {
+                machine,
+                name,
+                path,
+                shown,
+            });
+        } else if self.work_there().is_none() {
             let path = repo.work_dir().join(&file.path);
             cx.emit(ChangesEvent::OpenFile { path });
         }
+    }
+
+    /// The selected file on the machine of the chat the tab is bound to: the machine, its name and
+    /// the file's path there.
+    fn file_there(&self, cx: &App) -> Option<(glint_platform::remote::Machine, String, String)> {
+        self.work_there()?;
+        let chat = self.chat.as_ref()?.chat.upgrade()?;
+        let session = chat.read(cx).session();
+        let (there, machine) = (session.there()?, session.remote()?.machine.clone());
+        let file = self.selected_file()?.path.to_string_lossy();
+        let path = machine.join(&there.worktree, &[&file]);
+        Some((machine, there.name.clone(), path))
     }
 
     // ----- rendering -----

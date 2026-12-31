@@ -13,6 +13,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::commit::check_rev;
+use super::remote_work::Work;
 use super::worktree::{commits_between, short_id};
 use super::{CommitFile, CompareTarget, GitError, Head, Repository, StatusOptions};
 
@@ -252,10 +253,53 @@ pub fn preview(
     let uncommitted = !status.entries.is_empty();
 
     let mut obstacles = worktree_obstacles(worktree, &status);
+    obstacles.extend(project_obstacles(
+        project,
+        &comparison.files,
+        base,
+        &branch,
+    )?);
+    Ok(Preview {
+        branch,
+        files: comparison.files,
+        commits,
+        uncommitted,
+        obstacles,
+    })
+}
+
+/// [`preview`] for the work of a chat on another machine, on its branch `branch`.
+pub fn preview_work(
+    project: &Repository,
+    work: &Work,
+    base: &MergeBase,
+    branch: &str,
+) -> Result<Preview, GitError> {
+    let target = CompareTarget::Rev(work.commit.clone());
+    let files = project.compare(&work.base, &target)?.files;
+    let mut obstacles = work.obstacles.clone();
+    obstacles.extend(project_obstacles(project, &files, base, branch)?);
+    Ok(Preview {
+        branch: branch.to_owned(),
+        files,
+        commits: commits_between(project, &work.base, &work.head)?,
+        uncommitted: work.uncommitted(),
+        obstacles,
+    })
+}
+
+/// What in the project itself stands in the way of a merge of `branch`, which changes `files`.
+fn project_obstacles(
+    project: &Repository,
+    files: &[CommitFile],
+    base: &MergeBase,
+    branch: &str,
+) -> Result<Vec<Obstacle>, GitError> {
+    let mut obstacles = Vec::new();
     match &base.branch {
         None => obstacles.push(Obstacle::DetachedStart {
             commit: base.commit.clone(),
-            branch: branch.clone(),
+            branch: branch.to_owned(),
         }),
         Some(base_branch) => {
             let version = git_version(project)?;
@@ -277,8 +321,7 @@ pub fn preview(
             }
             let local = project.status(StatusOptions::default())?;
             let touched = |path: &Path| {
-                comparison
-                    .files
+                files
                     .iter()
                     .any(|file| file.path == path || file.old_path.as_deref() == Some(path))
             };
@@ -301,13 +344,7 @@ pub fn preview(
             }
         }
     }
-    Ok(Preview {
-        branch,
-        files: comparison.files,
-        commits,
-        uncommitted,
-        obstacles,
-    })
+    Ok(obstacles)
 }
 
 /// The revision a worktree is compared with: the base branch, or the commit the chat
@@ -435,11 +472,21 @@ fn merge_tree(
     }
 }
 
-/// Step 3: merges `rev` into the project's checked-out branch with a merge commit and
-/// git's own message (`Merge branch '<rev>'`). Returns the merge commit.
-pub fn merge_no_ff(project: &Repository, rev: &str) -> Result<String, GitError> {
+/// Step 3: merges `rev`, the branch `branch`, into the project's checked-out branch with a merge
+/// commit and the message git gives one (`Merge branch '<branch>'`). Returns the merge commit.
+pub fn merge_no_ff(project: &Repository, rev: &str, branch: &str) -> Result<String, GitError> {
     check_rev(rev)?;
-    project.run(["merge", "--no-ff", "--no-edit", rev, "--"])?;
+    if rev == branch {
+        project.run(["merge", "--no-ff", "--no-edit", rev, "--"])?;
+    } else {
+        // The branch is not here: git would name the commit.
+        let into = match project.head()?.branch_name() {
+            None | Some("main" | "master") => String::new(),
+            Some(into) => format!(" into {into}"),
+        };
+        let message = format!("Merge branch '{branch}'{into}");
+        project.run(["merge", "--no-ff", "-m", &message, rev, "--"])?;
+    }
     project.run_text(["rev-parse", "HEAD"])
 }
 
@@ -494,15 +541,42 @@ pub fn merge(
     }
     commit_work(worktree, message)?;
     let rev = worktree_rev(worktree)?;
-    if commits_between(project, base, &rev)? == 0 {
+    merge_clean(project, base, &rev, &rev)
+}
+
+/// [`merge`] for the work of a chat on another machine, read here after all of it was committed on
+/// `branch` there.
+pub fn merge_brought(
+    project: &Repository,
+    work: &Work,
+    base: &str,
+    branch: &str,
+) -> Result<MergeOutcome, GitError> {
+    check_target(project, base)?;
+    if !work.obstacles.is_empty() || work.uncommitted() {
+        return Err(GitError::InvalidArgument(
+            "the chat's worktree is in the middle of a merge, or has changes that are not committed",
+        ));
+    }
+    merge_clean(project, base, &work.head, branch)
+}
+
+/// Merges `rev`, the branch `branch`, when nothing of it conflicts with `base`.
+fn merge_clean(
+    project: &Repository,
+    base: &str,
+    rev: &str,
+    branch: &str,
+) -> Result<MergeOutcome, GitError> {
+    if commits_between(project, base, rev)? == 0 {
         return Ok(MergeOutcome::NothingToMerge);
     }
-    let files = conflicts(project, base, &rev)?;
+    let files = conflicts(project, base, rev)?;
     if !files.is_empty() {
         return Ok(MergeOutcome::Conflicts { files });
     }
     Ok(MergeOutcome::Merged {
-        commit: merge_no_ff(project, &rev)?,
+        commit: merge_no_ff(project, rev, branch)?,
     })
 }
 
@@ -531,15 +605,25 @@ pub fn merge_anyway(
     worktree: &Repository,
     base: Option<&str>,
 ) -> Result<AnywayOutcome, GitError> {
+    let rev = worktree_rev(worktree)?;
+    merge_anyway_at(project, &rev, &rev, base)
+}
+
+/// [`merge_anyway`] for the branch `branch` whose last commit is `rev`, which has no worktree here.
+pub fn merge_anyway_at(
+    project: &Repository,
+    rev: &str,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<AnywayOutcome, GitError> {
     let base = base.ok_or(GitError::InvalidArgument(
         "the chat started from a commit, not a branch",
     ))?;
     check_target(project, base)?;
-    let rev = worktree_rev(worktree)?;
-    if commits_between(project, base, &rev)? == 0 {
+    if commits_between(project, base, rev)? == 0 {
         return Ok(AnywayOutcome::NothingToMerge);
     }
-    match merge_no_ff(project, &rev) {
+    match merge_no_ff(project, rev, branch) {
         Ok(commit) => Ok(AnywayOutcome::Merged { commit }),
         Err(err) => {
             if operation_in_progress(project) != Some(Operation::Merge) {

@@ -42,6 +42,10 @@ pub struct SessionSummary {
     /// The profile whose account recorded it, by id; `None`: the agent's default profile. Opened
     /// again, it resumes with that profile.
     pub profile: Option<String>,
+    /// The name of the other machine the chat works on ("Home PC"). Its agent's transcript is
+    /// there: `path` is then Glint's own record of the chat, and `id` that record's
+    /// ([`crate::remote_chat`]).
+    pub machine: Option<String>,
 }
 
 /// A folder whose chats Past Chats lists: the project's, or one of the linked worktrees of its
@@ -298,6 +302,7 @@ pub(crate) fn transcripts_under(projects: &Path, folders: &[ChatFolder]) -> Ever
                 folder: PathBuf::new(),
                 branch: None,
                 profile: None,
+                machine: None,
             });
         }
         all.extend(in_folder(found, folder));
@@ -340,6 +345,7 @@ pub fn list_in(dir: &Path, limit: usize) -> Vec<SessionSummary> {
                 folder: PathBuf::new(),
                 branch: None,
                 profile: None,
+                machine: None,
             })
         })
         .take(limit)

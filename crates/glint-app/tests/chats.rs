@@ -170,6 +170,7 @@ fn cmd_l_opens_one_chat_and_chats_sit_side_by_side_in_tabs(cx: &mut TestAppConte
         folder: project.root().to_path_buf(),
         branch: None,
         profile: None,
+        machine: None,
     };
     for asked_from in [&second, &first] {
         app.bring_to_front(asked_from);

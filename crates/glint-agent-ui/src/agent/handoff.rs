@@ -125,6 +125,11 @@ impl AgentView {
         if let Some(ended) = self.worktree_ended() {
             return Some(ended.text());
         }
+        // The new chat would have to work in this one's worktree, which is not here.
+        if self.works_there() {
+            let why = "Not in a chat that works on another machine";
+            return Some(glint_l10n::translate(locale, why).to_string());
+        }
         if !handoff::has_items(self.session.thread().entries()) {
             return Some(glint_l10n::tr!(locale, "Nothing to carry over yet").to_owned());
         }

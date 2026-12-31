@@ -303,6 +303,12 @@ impl Channel {
         self.flush()
     }
 
+    /// Gives up on the connection when the other side takes nothing for `wait`: a machine that fell
+    /// asleep in the middle of a long message.
+    pub(crate) fn give_up_after(&self, wait: Duration) -> io::Result<()> {
+        self.socket.set_write_timeout(Some(wait))
+    }
+
     /// The other side's key, as its handshake proved it.
     pub(crate) fn peer(&self) -> Option<PublicKey> {
         let certs = match &self.tls {

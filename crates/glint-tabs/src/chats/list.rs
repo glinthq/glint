@@ -554,8 +554,8 @@ fn age_text(modified: SystemTime, now: SystemTime, locale: glint_l10n::Locale) -
     }
 }
 
-/// Where a row's chat works, as the row says it: its project's name and its worktree's
-/// branch. A folder's name is the folder's in any language; "No Folder" is the interface's.
+/// Where a row's chat works, as the row says it: its project's name, and its worktree's branch or the
+/// other machine. A folder's name is the folder's in any language; "No Folder" is the interface's.
 pub(super) fn place_text(row: &Row, locale: glint_l10n::Locale) -> String {
     // What the window's own main chat is for, until something was sent to it.
     if row.pinned && row.main.as_ref().is_some_and(|main| main.is_new) {
@@ -565,8 +565,8 @@ pub(super) fn place_text(row: &Row, locale: glint_l10n::Locale) -> String {
         Some(_) => row.project_name(),
         None => translate(locale, &row.project_name()).to_string(),
     };
-    match &row.branch {
-        Some(branch) => format!("{project} · {branch}"),
+    match row.machine.as_ref().or(row.branch.as_ref()) {
+        Some(place) => format!("{project} · {place}"),
         None => project,
     }
 }
@@ -603,6 +603,7 @@ mod tests {
             folder: PathBuf::from("/tmp"),
             branch: None,
             profile: None,
+            machine: None,
         };
         let mut row = Row::past(&summary, &PathBuf::from("/tmp"));
         row.project = project.map(PathBuf::from);

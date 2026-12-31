@@ -50,6 +50,8 @@ pub enum WhyNot {
     NotReopened,
     /// Not a message of the person's (Edit, Rewind), or not in the chat.
     NotAMessage,
+    /// The chat works on another machine, whose files Glint keeps no snapshots of.
+    OtherMachine,
 }
 
 /// What a chat keeps when it goes back or is forked, and how to find where the new

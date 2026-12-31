@@ -7,14 +7,18 @@
 //! that could not list them, or was not asked because the folder is not trusted, is named, so
 //! no one takes it for having no chats. A chat made in a folder has Codex and Cursor asked for
 //! their chats of it ahead, so that the folder's first list opens with them.
+//!
+//! The chats of the project that work on another machine are here too: Glint keeps those itself
+//! ([`remote_chat`]), so that machine need not be there.
 
 use std::path::{Path, PathBuf};
 
 use glint_agent::history::{self, SessionSummary};
-use glint_agent::{Agent, acp, codex};
+use glint_agent::{Agent, acp, codex, remote_chat};
 use glint_tools::agents;
 use gpui_kit::{App, AppContext as _, Context, SharedString, Task};
 
+use super::paired::machines_of;
 use super::{AgentView, chat_search};
 
 /// How many chats of a folder are listed.
@@ -236,6 +240,8 @@ pub struct FolderChats {
     /// The reading of each built-in agent's list (the last one asked), and the added agents'.
     _reads: std::collections::HashMap<Agent, Task<()>>,
     _added: Option<Task<()>>,
+    /// The reading of the chats on other machines.
+    _elsewhere: Option<Task<()>>,
 }
 
 impl FolderChats {
@@ -259,18 +265,44 @@ impl FolderChats {
             unlisted: Vec::new(),
             _reads: std::collections::HashMap::new(),
             _added: None,
+            _elsewhere: None,
         };
         this.seed(Agent::Claude, "");
         this.seed(Agent::Codex, codex.as_deref().unwrap_or_default());
         this.seed(Agent::Cursor, cursor.as_deref().unwrap_or_default());
         super::chats_list::listed(&this.sessions, cx);
         this.read(Agent::Claude, String::new(), cx);
+        this.read_elsewhere(cx);
         this
     }
 
-    /// Reads Claude Code's chats of the folder again from the disk (a chat ended, the
-    /// window came back to the front).
+    /// Reads the folder's chats on other machines, as Glint keeps them, in the background.
+    fn read_elsewhere(&mut self, cx: &mut Context<Self>) {
+        let Some(records) = machines_of(cx).and_then(|machines| machines.records()) else {
+            return;
+        };
+        let folder = self.folder.clone();
+        let read = cx.background_spawn(async move {
+            let folders = super::worktree::chat_folders(&folder, &Default::default());
+            let folders: Vec<PathBuf> = folders.into_iter().map(|folder| folder.path).collect();
+            remote_chat::past(&records, &folders)
+        });
+        self._elsewhere = Some(cx.spawn(async move |this, cx| {
+            let chats = read.await;
+            this.update(cx, |this, cx| {
+                this.sessions.retain(|summary| summary.machine.is_none());
+                this.add(chats);
+                super::chats_list::listed(&this.sessions, cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// Reads Claude Code's chats of the folder again from the disk, and those on other machines (a
+    /// chat ended, the window came back to the front).
     pub fn read_again(&mut self, cx: &mut Context<Self>) {
+        self.read_elsewhere(cx);
         if !self.reading.contains(&Agent::Claude) {
             self.read(Agent::Claude, String::new(), cx);
         }
@@ -378,7 +410,7 @@ impl FolderChats {
     /// tests: no CLI is asked there).
     pub fn show_sessions(&mut self, sessions: Vec<SessionSummary>, cx: &mut Context<Self>) {
         self.answers = Answers::default();
-        for summary in &sessions {
+        for summary in sessions.iter().filter(|summary| summary.machine.is_none()) {
             self.answers
                 .0
                 .entry(summary.agent)
@@ -411,8 +443,15 @@ impl FolderChats {
     fn take(&mut self, agent: Agent, answer: Answer) {
         note(&mut self.unlisted, agent, answer.keeps_to_itself);
         self.answers.0.insert(agent, answer.clone());
-        self.sessions.retain(|summary| summary.agent != agent);
-        self.sessions.extend(answer.chats);
+        // Its chats on other machines are not in its answer.
+        self.sessions
+            .retain(|summary| summary.agent != agent || summary.machine.is_some());
+        self.add(answer.chats);
+    }
+
+    /// Puts `chats` among those listed; newest first.
+    fn add(&mut self, chats: Vec<SessionSummary>) {
+        self.sessions.extend(chats);
         self.sessions
             .sort_by_key(|summary| std::cmp::Reverse(summary.modified));
         self.sessions.truncate(LIMIT);
@@ -524,6 +563,7 @@ mod tests {
                 folder: folder.to_path_buf(),
                 branch: None,
                 profile: None,
+                machine: None,
             })
             .collect()
     }

@@ -8,6 +8,7 @@
 
 use glint_platform::error::Shared;
 use glint_platform::num::saturate;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::attachment::{Attachment, Image};
@@ -100,7 +101,7 @@ pub enum Incoming {
 }
 
 /// What a `compact_boundary` says of a compaction (`compact_metadata`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Compaction {
     /// `"auto"` (the context was full) or `"manual"` (`/compact`); `None` when not said.
     pub trigger: Option<String>,
@@ -254,7 +255,7 @@ pub enum ControlRequest {
     Other(Value),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PermissionRequest {
     pub tool_name: String,
     pub input: Value,

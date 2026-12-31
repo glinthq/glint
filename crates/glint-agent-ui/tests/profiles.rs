@@ -257,6 +257,7 @@ fn the_limits_are_those_of_who_is_signed_in(cx: &mut TestAppContext) {
         codex: "codex".into(),
         session: None,
         max: 0,
+        chat: false,
     };
     common::with_window(cx, window, &there, |view, window, cx| {
         view.set_pick(pick, window, cx);

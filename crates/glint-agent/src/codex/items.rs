@@ -844,7 +844,7 @@ pub(crate) fn recorded(thread: &Value, cwd: &Path) -> Vec<Effect> {
 
 /// What a message is sent as (`turn/start`'s `input`): its text with the
 /// references to files and folders added, and the pictures Codex reads.
-pub(crate) fn input(said: &str, attachments: &[Attachment], cwd: &Path) -> Value {
+pub(crate) fn input(said: &str, attachments: &[Attachment], cwd: &Path, here: bool) -> Value {
     let (pictures, others): (Vec<&Attachment>, Vec<&Attachment>) = attachments
         .iter()
         .partition(|attachment| attachment.inline_media_type().is_some());
@@ -853,7 +853,10 @@ pub(crate) fn input(said: &str, attachments: &[Attachment], cwd: &Path) -> Value
         if !prompt.is_empty() {
             prompt.push_str("\n\n");
         }
-        let mentions: Vec<String> = others.iter().map(|other| other.mention(cwd)).collect();
+        let mentions: Vec<String> = others
+            .iter()
+            .map(|other| other.mention_for(cwd, here))
+            .collect();
         prompt.push_str(&mentions.join(" "));
     }
     let mut items = Vec::new();
@@ -861,6 +864,14 @@ pub(crate) fn input(said: &str, attachments: &[Attachment], cwd: &Path) -> Value
         items.push(json!({ "type": "text", "text": prompt, "text_elements": [] }));
     }
     for picture in pictures {
+        if !here {
+            // The server on another machine has no such file: the picture itself goes.
+            if let Some(image) = picture.inline_image() {
+                let url = format!("data:{};base64,{}", image.media_type, image.base64);
+                items.push(json!({ "type": "image", "url": url }));
+            }
+            continue;
+        }
         // As other programs name it: a canonical Windows path's `\\?\` is
         // nothing Codex should be handed.
         let path = paths::plain(&picture.path);
@@ -1080,7 +1091,13 @@ mod tests {
             Attachment::from_path(&dir.join("src/main.rs")),
             Attachment::from_path(&dir.join("src")),
         ];
-        let input = input("Look at these", &attachments, &dir);
+        // To a server on another machine the picture goes itself: it has no such file.
+        let there = input("", &attachments[..1], &dir, false);
+        assert_eq!(
+            there,
+            json!([{"type": "image", "url": "data:image/png;base64,iVBORy4uLi4="}])
+        );
+        let input = input("Look at these", &attachments, &dir, true);
         // References are written with this system's separator.
         let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(

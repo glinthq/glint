@@ -264,6 +264,20 @@ impl Repository {
         Ok(files)
     }
 
+    /// Whether the repository-relative `path`, a file or a folder, exists at revision `rev`.
+    pub fn is_at(&self, rev: &str, path: &Path) -> Result<bool, GitError> {
+        check_rev(rev)?;
+        let text = path
+            .to_str()
+            .ok_or_else(|| GitError::InvalidPath(path.to_path_buf()))?;
+        if text.is_empty() {
+            return Ok(true);
+        }
+        let text = super::git_path_text(glint_platform::Platform::native(), text);
+        let found = self.run(["ls-tree", "--name-only", "-z", rev, "--", &text])?;
+        Ok(!found.is_empty())
+    }
+
     /// Raw bytes of the repository-relative `path` at revision `rev` (`None` when the
     /// file does not exist there).
     pub fn blob_at(&self, rev: &str, path: &Path) -> Result<Option<Vec<u8>>, GitError> {
