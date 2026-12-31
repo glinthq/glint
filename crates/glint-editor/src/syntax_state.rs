@@ -32,6 +32,7 @@ pub(crate) fn to_syntax_edit(e: &glint_text::TextEdit) -> glint_syntax::TextEdit
 #[derive(Default)]
 pub(crate) struct SyntaxState {
     tree: Option<SyntaxTree>,
+    textmate: Option<glint_syntax::textmate::Snapshot>,
     /// Bumped whenever highlights may have changed (edit applied, tree replaced).
     generation: u64,
     /// A background reparse is running.
@@ -61,13 +62,29 @@ impl SyntaxState {
     /// Replaces the tree (new language, reload, highlighting toggled).
     pub fn set_tree(&mut self, tree: Option<SyntaxTree>) {
         self.tree = tree;
+        self.textmate = None;
         self.parsing = false;
         self.edits_since_snapshot.clear();
         self.generation += 1;
     }
 
+    /// The last completed TextMate parse, adjusted for any later edits.
+    pub fn textmate(&self) -> Option<&glint_syntax::textmate::Snapshot> {
+        self.textmate.as_ref()
+    }
+
+    pub fn set_textmate(&mut self, parsed: glint_syntax::textmate::Snapshot) {
+        self.set_tree(None);
+        self.textmate = Some(parsed);
+    }
+
     /// Applies edit records (positions stay correct until the next reparse).
     pub fn edit(&mut self, edits: &[glint_syntax::TextEdit]) {
+        if let Some(snapshot) = &mut self.textmate {
+            snapshot.edit(edits);
+            self.generation += 1;
+            return;
+        }
         let Some(tree) = self.tree.as_mut() else {
             return;
         };
@@ -162,7 +179,7 @@ impl SyntaxState {
         folds
     }
 
-    /// Highlight spans for `range` (empty without a tree).
+    /// Highlight spans for `range` from the active parser.
     pub fn highlights_into(
         &self,
         text: &Rope,
@@ -172,6 +189,8 @@ impl SyntaxState {
         out.clear();
         if let Some(tree) = &self.tree {
             tree.highlights_into(text, range, out);
+        } else if let Some(snapshot) = &self.textmate {
+            snapshot.highlights_into(text, range, out);
         }
     }
 }

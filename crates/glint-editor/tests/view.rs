@@ -30,6 +30,105 @@ fn folds(editor: &Entity<Editor>, cx: &mut VisualTestContext) -> Vec<(usize, usi
 }
 
 #[gpui::test]
+fn grammar_id_selects_its_own_snippets(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "let", None);
+    let grammar = glint_syntax::textmate::Language::new(
+        "gleam".into(),
+        "Gleam".into(),
+        Default::default(),
+        "source.gleam".into(),
+        std::sync::Arc::from([std::sync::Arc::from(
+            r#"{"scopeName":"source.gleam","patterns":[{"match":"let","name":"keyword"}]}"#,
+        )]),
+    );
+    let doc = editor.read_with(cx, |editor, _| editor.document().clone());
+    doc.update(cx, |d, cx| d.set_language_mode(None, Some(grammar), cx));
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(editor.snippet_language(cx), "gleam")
+    });
+}
+
+#[gpui::test]
+fn grammar_id_reaches_the_editors_key_context(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, "if", None);
+    let grammar = glint_syntax::textmate::Language::new(
+        "demo".into(),
+        "Demo".into(),
+        Default::default(),
+        "source.demo".into(),
+        std::sync::Arc::from([std::sync::Arc::from(
+            r#"{"scopeName":"source.demo","patterns":[{"match":"if","name":"keyword"}]}"#,
+        )]),
+    );
+    let doc = editor.read_with(cx, |editor, _| editor.document().clone());
+    doc.update(cx, |d, cx| d.set_language_mode(None, Some(grammar), cx));
+    editor.read_with(cx, |editor, cx| {
+        assert_eq!(
+            editor
+                .key_context(cx)
+                .get("editorLangId")
+                .map(|s| s.as_ref()),
+            Some("demo")
+        )
+    });
+}
+
+#[gpui::test]
+fn a_packs_comment_tokens_serve_the_commands(cx: &mut TestAppContext) {
+    use glint_syntax::textmate::{Comments, Language};
+    let (editor, cx) = open(cx, "", None);
+    let doc = editor.read_with(cx, |editor, _| editor.document().clone());
+    let set =
+        |known, line: Option<&str>, block: Option<(&str, &str)>, cx: &mut VisualTestContext| {
+            let comments = Comments {
+                line: line.map(Into::into),
+                block: block.map(|(open, close)| (open.into(), close.into())),
+            };
+            let sources = std::sync::Arc::from([std::sync::Arc::from(
+                r#"{"scopeName":"source.demo","patterns":[{"match":"if","name":"keyword"}]}"#,
+            )]);
+            let grammar = Language::new(
+                "demo".into(),
+                "Demo".into(),
+                comments,
+                "source.demo".into(),
+                sources,
+            );
+            doc.update(cx, |d, cx| d.set_language_mode(known, Some(grammar), cx));
+        };
+    let toggled = |cx: &mut VisualTestContext| {
+        put(&editor, "aˇ", cx);
+        run(ToggleLineComment, cx);
+        shown(&editor, cx)
+    };
+
+    set(None, Some(";"), Some(("(*", "*)")), cx);
+    assert_eq!(toggled(cx), "; aˇ");
+    run(ToggleLineComment, cx);
+    assert_eq!(shown(&editor, cx), "aˇ");
+    run(AddLineComment, cx);
+    assert_eq!(shown(&editor, cx), "; aˇ");
+    run(RemoveLineComment, cx);
+    assert_eq!(shown(&editor, cx), "aˇ");
+    run(ToggleBlockComment, cx);
+    assert_eq!(shown(&editor, cx), "(* a *)ˇ");
+    put(&editor, "ˇ", cx);
+    let variables = "$LINE_COMMENT $BLOCK_COMMENT_START $BLOCK_COMMENT_END";
+    editor.update(cx, |editor, cx| editor.insert_snippet(variables, cx));
+    assert_eq!(shown(&editor, cx), "; (* *)ˇ");
+    set(None, None, Some(("(*", "*)")), cx);
+    assert_eq!(
+        toggled(cx),
+        "(* a *)ˇ",
+        "a block where there is no line token"
+    );
+    set(Some(LanguageId::Rust), None, None, cx);
+    assert_eq!(toggled(cx), "// aˇ", "the tokens Glint knows for the id");
+    set(None, None, None, cx);
+    assert_eq!(toggled(cx), "aˇ");
+}
+
+#[gpui::test]
 fn typing_goes_through_the_input_handler(cx: &mut TestAppContext) {
     let (editor, cx) = open(cx, "", Some(LanguageId::Rust));
     typed("fn f(", cx);

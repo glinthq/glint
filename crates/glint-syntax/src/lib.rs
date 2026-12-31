@@ -147,10 +147,15 @@ mod kind;
 mod language;
 mod links;
 mod outline;
+#[cfg(test)]
+#[path = "../../glint-platform/src/seeds.rs"]
+#[allow(dead_code)]
+mod seeds;
 mod structure;
 mod syntax;
 mod tags;
 mod text;
+pub mod textmate;
 
 pub use edit::{Point, TextEdit};
 pub use fold::FoldRange;

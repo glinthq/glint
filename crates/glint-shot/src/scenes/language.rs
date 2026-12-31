@@ -11,6 +11,10 @@ use crate::scene::{Scene, Step, focus_editor, scene, step};
 
 /// The scenes of this file drawn in the light theme too.
 pub(crate) const LIGHT: &[&str] = &[
+    "language-pack",
+    "language-pack-picker",
+    "language-pack-installed",
+    "language-pack-installed-ru",
     "lsp-completion",
     "lsp-hover",
     "lsp-references",
@@ -23,9 +27,118 @@ pub(crate) const LIGHT: &[&str] = &[
     "ts-errors-hover",
 ];
 
+/// A small pack local to the scene. Exercises the same installation and language
+/// selection paths as a pack from the store, without bundling a grammar in Glint.
+fn open_routes() -> Step {
+    step(|ws, window, cx| {
+        let Some(root) = ws.root(cx) else { return };
+        let Some(parent) = root.parent() else { return };
+        let source = parent.join("routes-pack");
+        let store = parent.join("routes-store");
+        let file = root.join("catalog.routes");
+        let manifest = r#"{
+            "id":"routes-syntax","name":"Routes","description":"Highlights route definitions.",
+            "version":"1.0.0","publisher":"sample","license":"MIT",
+            "repository":"https://example.com/routes","glint":">=0.13.0",
+            "contributes":{"grammars":[{"language":"routes","label":"Routes","scopeName":"source.routes",
+            "path":"routes.json","extensions":[".routes"]}]}
+        }"#.replace(">=0.13.0",concat!(">=",env!("CARGO_PKG_VERSION")));
+        let grammar = r##"{"scopeName":"source.routes","patterns":[
+            {"name":"comment.line","match":"#.*"},
+            {"name":"keyword.control","match":"\\b(GET|POST|PATCH|DELETE)\\b"},
+            {"name":"keyword","match":"\\b(group|timeout|cache|handler)\\b"},
+            {"name":"string.quoted.double","begin":"\"","end":"\""},
+            {"name":"entity.name.function","match":"[A-Za-z]+\\.[A-Za-z]+"},
+            {"name":"constant.numeric","match":"\\b\\d+\\b"}
+        ]}"##;
+        let text = r#"# Public catalog
+group "/catalog" {
+    GET "/items" {
+        handler items.list
+        cache 300
+    }
+
+    GET "/items/{id}" {
+        handler items.fetch
+        cache 60
+    }
+}
+
+# Inventory
+group "/stock" {
+    PATCH "/items/{id}" {
+        handler stock.adjust
+        timeout 15
+    }
+}
+"#;
+        let setup = std::fs::create_dir_all(&source)
+            .and_then(|()| std::fs::write(source.join("glint-extension.json"), manifest))
+            .and_then(|()| std::fs::write(source.join("routes.json"), grammar))
+            .and_then(|()| std::fs::write(&file, text))
+            .and_then(|()| {
+                glint_extensions::glint::link_folder(
+                    &source,
+                    &store,
+                    &glint_base::extensions::host(),
+                )
+                .map_err(std::io::Error::other)
+            });
+        if let Err(error) = setup {
+            eprintln!("language pack: {error}");
+            return;
+        }
+        glint_base::extensions::set_glint_extensions_dir(store, cx);
+        ws.open_path(&file, OpenMode::Permanent, None, window, cx);
+    })
+}
+
 /// The scenes of this file.
 pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
-    let mut scenes = Vec::new();
+    let mut scenes = vec![
+        scene("language-pack", vec![open_routes(), step(focus_editor)]),
+        scene(
+            "language-pack-picker",
+            vec![
+                open_routes(),
+                step(|ws, window, cx| {
+                    ws.open_language_picker(window, cx);
+                    if let Some(picker) = ws.language_picker().cloned() {
+                        picker.update(cx, |picker, cx| picker.set_query("routes", window, cx));
+                    }
+                }),
+            ],
+        ),
+    ];
+    for (name, locale) in [
+        ("language-pack-installed", glint_l10n::Locale::En),
+        ("language-pack-installed-ru", glint_l10n::Locale::Ru),
+    ] {
+        let mut installed = scene(
+            name,
+            vec![
+                step(|ws, window, cx| {
+                    let Some(root) = ws.root(cx) else { return };
+                    let file = root.join("catalog.ts");
+                    if std::fs::write(&file,"export type Item = { id: number; title: string };\n\nexport function find(items: Item[], id: number) {\n  return items.find(item => item.id === id);\n}\n").is_ok() {
+                ws.open_path(&file,OpenMode::Permanent,None,window,cx);
+            }
+                }),
+                step(move |ws, _, cx| {
+                    ws.notify(
+                        glint_extensions_ui::store_install::language_notice(
+                            ".ts",
+                            "TypeScript and JavaScript",
+                            locale,
+                        ),
+                        cx,
+                    );
+                }),
+            ],
+        );
+        installed.locale = locale;
+        scenes.push(installed);
+    }
     // Linters: a JavaScript file of a project that configures ESLint (a
     // stand-in that answers what ESLint would), linted as it opens. The
     // squiggles, the problems chip, Problems, and in the status bar the

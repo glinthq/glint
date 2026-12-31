@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use glint_extensions::glint::System;
 use glint_extensions::glint::download::Cancel;
 use glint_extensions::store::install::{self as store_install, Place};
+use glint_extensions::store::languages::LanguageNeed;
 use glint_extensions::store::{self, Lookup, State, Time};
+use glint_l10n::{Locale, tr};
 use gpui_kit::{App, AppContext as _};
 use serde_json::Value;
 
@@ -27,6 +29,13 @@ pub const RETRY_STORE_COMMAND: &str = "glint.extensions.retryStore";
 pub enum Why {
     /// The person asked: the window says how it ended.
     Asked,
+    /// An open file in a trusted folder. Only a matching, verified extension may be installed.
+    Language {
+        /// Checked against the signed index used for the actual download.
+        need: LanguageNeed,
+        /// The file suffix or a registered file name, for the success notice.
+        kind: String,
+    },
     /// An update Glint makes by itself: it says nothing.
     AutoUpdate,
     /// A move away from a withdrawn version: said once it is done. When it
@@ -131,6 +140,10 @@ pub fn install_from_store(
     let sources = extensions::download_sources(cx);
     let writer = progress;
     let wanted = id.to_string();
+    let language = match &why {
+        Why::Language { need, .. } => Some(need.clone()),
+        _ => None,
+    };
     // The install runs on a thread of its own, as a server's download does
     // (it may wait on the network for long), and wakes the windows when it
     // gets further and when it ends.
@@ -177,7 +190,19 @@ pub fn install_from_store(
                     }
                     woken.notify();
                 };
-                match store_install::install(&index, &wanted, &place, &mut report, &cancel) {
+                let result = if let Some(need) = &language {
+                    store_install::install_language(
+                        &index,
+                        &wanted,
+                        &place,
+                        &mut report,
+                        &cancel,
+                        need,
+                    )
+                } else {
+                    store_install::install(&index, &wanted, &place, &mut report, &cancel)
+                };
+                match result {
                     Ok(installed) => {
                         let listed = extensions::read_installed(&root, &host);
                         Ended::Done(Box::new(installed), listed, looked)
@@ -326,19 +351,24 @@ fn finish(id: &str, serial: u64, why: &Why, ended: Ended, asker: Option<&Asker>,
                 )),
             )
         }
-        (Ended::Done(installed, listed, _), _) => {
+        (Ended::Done(installed, listed, _), reason) => {
             extensions::glint_extensions_read(listed, cx);
             glint_base::followers::tell(|follow| follow.extensions_read, cx);
             // A connector says what comes next: who signs in, and how.
             let connector = crate::connectors::installed(&installed, cx);
-            asked.then(|| {
-                connector.unwrap_or_else(|| {
-                    Notification::success(format!(
-                        "{} {} is installed.",
-                        installed.manifest.name, installed.manifest.version
-                    ))
+            if let Why::Language { kind, .. } = reason {
+                current
+                    .then(|| language_notice(kind, &installed.manifest.name, glint_ui::locale(cx)))
+            } else {
+                asked.then(|| {
+                    connector.unwrap_or_else(|| {
+                        Notification::success(format!(
+                            "{} {} is installed.",
+                            installed.manifest.name, installed.manifest.version
+                        ))
+                    })
                 })
-            })
+            }
         }
         _ if !current => None,
         (Ended::Store(lookup), _) => asked.then(|| store_notice(id, &lookup)),
@@ -432,6 +462,9 @@ fn failure_notice(id: &str, error: &store_install::Error, cx: &App) -> Notificat
             Notification::info(format!("{name} has no build for this system ({system})."))
         }
         E::Unavailable(_) => Notification::info(format!("{name} is not in the extension store.")),
+        E::Archive(error) => {
+            retry(Notification::error(format!("Cannot install {name}")).message(error.to_string()))
+        }
         E::Install(why) => {
             retry(Notification::error(format!("Cannot install {name}")).message(why.clone()))
         }
@@ -469,6 +502,38 @@ pub fn remove_withdrawn(id: &str, cx: &mut App) {
         });
     })
     .detach();
+}
+
+/// The file type is all the notification needs. A project path never appears in it.
+pub fn language_notice(kind: &str, name: &str, locale: Locale) -> Notification {
+    Notification::success(tr!(
+        locale,
+        "You opened a {kind} file. Glint automatically installed the {name} extension.",
+        kind = kind,
+        name = name
+    ))
+}
+
+#[cfg(test)]
+mod language_notices {
+    use super::*;
+    use glint_l10n::Locale;
+
+    #[test]
+    fn automatic_language_explains_why_in_both_languages() {
+        assert_eq!(
+            language_notice(".ts", "TypeScript", Locale::En)
+                .title
+                .as_ref(),
+            "You opened a .ts file. Glint automatically installed the TypeScript extension."
+        );
+        assert_eq!(
+            language_notice(".ts", "TypeScript", Locale::Ru)
+                .title
+                .as_ref(),
+            "Вы открыли файл .ts. Glint автоматически установил расширение «TypeScript»."
+        );
+    }
 }
 
 #[cfg(test)]

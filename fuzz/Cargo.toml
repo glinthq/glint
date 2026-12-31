@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "textmate"
+path = "fuzz_targets/textmate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "extension_panel"
 path = "fuzz_targets/extension_panel.rs"
 test = false

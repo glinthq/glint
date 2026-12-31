@@ -4,7 +4,7 @@
 //! - While at least one extension from the store is installed and
 //!   `extensions.autoCheckUpdates` is on, the store is asked once a day; the
 //!   first time a minute after start when the last look is more than a day
-//!   old. With none installed, Glint never asks the store by itself.
+//!   old. Language discovery on file open is independent of this check.
 //! - A newer version with no new permission identity installs without a word
 //!   (`extensions.autoUpdate`); off, it waits for Update.
 //! - One that asks for more waits, with one notification per version and a

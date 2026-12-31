@@ -194,7 +194,7 @@ impl Editor {
                     .unwrap_or_default(),
             )
         };
-        let language = doc.language();
+        let (line, block) = doc.comment_tokens(doc.language());
         match name {
             "TM_FILENAME" => text(path.and_then(|p| p.file_name())),
             "TM_FILENAME_BASE" => text(path.and_then(|p| p.file_stem())),
@@ -206,26 +206,9 @@ impl Editor {
                     .unwrap_or_default(),
             ),
             "WORKSPACE_NAME" | "WORKSPACE_FOLDER" => Some(String::new()),
-            "LINE_COMMENT" => Some(
-                language
-                    .and_then(|l| l.line_comment())
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
-            "BLOCK_COMMENT_START" => Some(
-                language
-                    .and_then(|l| l.block_comment())
-                    .map(|(start, _)| start)
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
-            "BLOCK_COMMENT_END" => Some(
-                language
-                    .and_then(|l| l.block_comment())
-                    .map(|(_, end)| end)
-                    .unwrap_or_default()
-                    .to_string(),
-            ),
+            "LINE_COMMENT" => Some(line.unwrap_or_default().to_string()),
+            "BLOCK_COMMENT_START" => Some(block.map_or("", |(start, _)| start).to_string()),
+            "BLOCK_COMMENT_END" => Some(block.map_or("", |(_, end)| end).to_string()),
             other => clock_variable(other),
         }
     }
@@ -254,11 +237,8 @@ impl Editor {
     }
 
     /// The language id snippets are looked up by (`plaintext` for none).
-    pub fn snippet_language(&self, cx: &App) -> &'static str {
-        self.document
-            .read(cx)
-            .language()
-            .map_or("plaintext", |language| language.as_str())
+    pub fn snippet_language<'a>(&self, cx: &'a App) -> &'a str {
+        self.document.read(cx).language_id().unwrap_or("plaintext")
     }
 
     /// Tab after a snippet's prefix: inserts the snippet in place of the

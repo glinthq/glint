@@ -498,6 +498,7 @@ pub fn defaults_map() -> &'static Map<String, Value> {
 /// cloned repository must not pick the shell Glint runs), only the user file can.
 pub const MACHINE_SCOPED_KEYS: &[&str] = &[
     "glint.terminal.shell",
+    "glint.extensions.autoInstallLanguages",
     "glint.lsp.servers",
     // The programs the agent chat runs, and the registry that names some of them: what runs when a
     // message is sent is the person's choice.
@@ -1366,5 +1367,16 @@ mod tests {
         assert_eq!(e.line_height_px(), 21.0);
         e.line_height = 24.0;
         assert_eq!(e.line_height_px(), 24.0);
+    }
+}
+
+#[cfg(test)]
+mod automatic_language {
+    use super::*;
+    #[test]
+    fn automatic_language_installation_is_the_users_choice() {
+        let key = "glint.extensions.autoInstallLanguages";
+        assert_eq!(defaults_map().get(key), Some(&Value::Bool(true)));
+        assert!(MACHINE_SCOPED_KEYS.contains(&key));
     }
 }

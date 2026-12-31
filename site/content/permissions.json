@@ -4,6 +4,7 @@
   "Runs {what} as {role}, in trusted folders, with your user's rights": "Запускает {what} как {role} в доверенных папках с правами вашего пользователя",
   "Color themes: {names}": "Цветовые темы: {names}",
   "File icon themes: {names}": "Темы значков файлов: {names}",
+  "Syntax highlighting for {languages}": "Подсветка синтаксиса для {languages}",
   "Snippets for {languages}": "Фрагменты кода для {languages}",
   "Snippets": "Фрагменты кода",
   "Connects your agents to {host}": "Подключает ваших агентов к {host}",

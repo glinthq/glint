@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glint_platform::num::signed_diff;
+use glint_syntax::textmate;
 use glint_syntax::{FoldRange, LanguageId, PairScope, Symbol, SyntaxTree};
 use glint_text::{
     Applied, AutoPair, Bias, Buffer, ChangeSet, Edit, EditConfig, IndentStyle, LineEnding, Rope,
@@ -170,6 +171,9 @@ pub enum LoadState {
 pub struct Document {
     text: glint_text::Editor,
     language: Option<LanguageId>,
+    grammar: Option<Arc<textmate::Language>>,
+    /// Dropping the last strong reference cancels the worker at the next line.
+    tokenizing: Option<Arc<()>>,
     syntax: SyntaxState,
     syntax_limit: usize,
     path: Option<PathBuf>,
@@ -290,6 +294,8 @@ impl Document {
         let mut doc = Self {
             text: glint_text::Editor::new(buffer, EditConfig::default()),
             language,
+            grammar: None,
+            tokenizing: None,
             syntax: SyntaxState::new(None),
             syntax_limit: DEFAULT_SYNTAX_SIZE_LIMIT,
             path,
@@ -326,6 +332,9 @@ impl Document {
         match result {
             Ok(file) => {
                 self.text = glint_text::Editor::new(file.buffer, EditConfig::default());
+                self.grammar = None;
+                self.tokenizing = None;
+                self.reparse_task = None;
                 self.language = file.language;
                 self.syntax.cancel_background();
                 let parsed = file.syntax.is_some();
@@ -636,7 +645,75 @@ impl Document {
 
     /// Changes the language (re-parses).
     pub fn set_language(&mut self, language: Option<LanguageId>, cx: &mut Context<Self>) {
+        self.set_language_mode(language, None, cx);
+    }
+
+    /// The pack supplying syntax colors. Built-in metadata such as LaTeX's comment token
+    /// may still be present in [`Self::language`].
+    pub fn grammar(&self) -> Option<&Arc<textmate::Language>> {
+        self.grammar.as_ref()
+    }
+
+    /// The language at `offset`: an embedded one inside its own part of the file.
+    pub(crate) fn language_at(&self, offset: usize) -> Option<LanguageId> {
+        self.syntax_tree()
+            .map(|tree| tree.language_at(offset))
+            .or(self.language)
+    }
+
+    /// The line and block comment tokens of `language`. A pack's own come first; it may
+    /// leave them to a language Glint knows by the same id.
+    pub(crate) fn comment_tokens(
+        &self,
+        language: Option<LanguageId>,
+    ) -> (Option<&str>, Option<(&str, &str)>) {
+        let pack = self.grammar.as_ref().map(|grammar| &grammar.comments);
+        let line = pack
+            .and_then(|comments| comments.line.as_deref())
+            .or_else(|| language?.line_comment());
+        let block = pack
+            .and_then(|comments| comments.block.as_ref())
+            .map(|(open, close)| (open.as_str(), close.as_str()))
+            .or_else(|| language?.block_comment());
+        (line, block)
+    }
+
+    /// The language as presented to the person working with this document.
+    pub fn language_name(&self) -> &str {
+        self.grammar.as_ref().map_or_else(
+            || self.language.map_or("Plain Text", LanguageId::name),
+            |g| &g.label,
+        )
+    }
+
+    /// The selected id for per-language editor settings, including an extension's language.
+    pub fn language_id(&self) -> Option<&str> {
+        self.grammar
+            .as_ref()
+            .map(|g| g.id.as_str())
+            .or_else(|| self.language.map(LanguageId::as_str))
+    }
+
+    /// Change the editor's language and its optional grammar together. A built-in parser
+    /// always takes priority, even while its first parse is pending.
+    pub fn set_language_mode(
+        &mut self,
+        language: Option<LanguageId>,
+        grammar: Option<Arc<textmate::Language>>,
+        cx: &mut Context<Self>,
+    ) {
+        let grammar = grammar.filter(|_| !language.is_some_and(LanguageId::has_grammar));
+        if self.language == language
+            && match (&self.grammar, &grammar) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
+        {
+            return;
+        }
         self.language = language;
+        self.grammar = grammar;
         self.apply_edit_config();
         self.reset_syntax(cx);
         cx.emit(DocumentEvent::PathChanged);
@@ -687,12 +764,12 @@ impl Document {
 
     /// Whether syntax highlighting is active.
     pub fn is_highlighted(&self) -> bool {
-        self.syntax.tree().is_some()
+        self.syntax.tree().is_some() || self.syntax.textmate().is_some()
     }
 
     /// Whether highlighting was skipped because the document exceeds the size limit.
     pub fn exceeds_syntax_limit(&self) -> bool {
-        self.language.is_some() && self.len() > self.syntax_limit
+        self.language_id().is_some() && self.len() > self.syntax_limit
     }
 
     /// The syntax size limit in bytes.
@@ -704,8 +781,8 @@ impl Document {
     pub fn set_syntax_limit(&mut self, limit: usize, cx: &mut Context<Self>) {
         if self.syntax_limit != limit {
             self.syntax_limit = limit;
-            let wants = self.language.is_some() && self.len() <= limit;
-            if wants != self.syntax.tree().is_some() {
+            let wants = self.language_id().is_some() && self.len() <= limit;
+            if wants != (self.is_highlighted() || self.tokenizing.is_some()) {
                 self.reset_syntax(cx);
             }
         }
@@ -839,6 +916,12 @@ impl Document {
     fn reset_syntax(&mut self, cx: &mut Context<Self>) {
         self.syntax.cancel_background();
         self.reparse_task = None;
+        self.tokenizing = None;
+        if self.grammar.is_some() {
+            self.syntax.set_tree(None);
+            self.tokenize(cx);
+            return;
+        }
         let language = self.language.filter(|_| self.len() <= self.syntax_limit);
         let Some(language) = language else {
             self.syntax.set_tree(None);
@@ -1074,7 +1157,58 @@ impl Document {
         self.hunks = hunks.into();
     }
 
+    /// Edits share the last completed snapshot. A replacement task invalidates both the
+    /// foreground continuation and the worker that can still be inside a pattern.
+    fn tokenize(&mut self, cx: &mut Context<Self>) {
+        let Some(language) = self.grammar.as_ref() else {
+            return;
+        };
+        self.tokenizing = None;
+        self.reparse_task = None;
+        if self.exceeds_syntax_limit() {
+            self.syntax.set_tree(None);
+            return;
+        }
+        let mut snapshot = self
+            .syntax
+            .textmate()
+            .cloned()
+            .unwrap_or_else(|| textmate::Snapshot::new(language.clone()));
+        let active = Arc::downgrade(self.tokenizing.insert(Arc::new(())));
+        let text = self.text.rope().clone();
+        let version = self.version();
+        self.reparse_task = Some(cx.spawn(async move |this, cx| {
+            let worker = active.clone();
+            let parsed = cx
+                .background_executor()
+                .spawn(async move {
+                    snapshot
+                        .reparse(&text, || worker.strong_count() == 0)
+                        .map(|complete| complete.then_some(snapshot))
+                })
+                .await;
+            this.update(cx, |doc, cx| {
+                if active.strong_count() == 0 || doc.version() != version {
+                    return;
+                }
+                doc.tokenizing = None;
+                match parsed {
+                    Ok(Some(snapshot)) => doc.syntax.set_textmate(snapshot),
+                    Err(error) => log::warn!("{error}"),
+                    Ok(None) => return,
+                }
+                cx.emit(DocumentEvent::SyntaxChanged);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn schedule_reparse(&mut self, cx: &mut Context<Self>) {
+        if self.grammar.is_some() {
+            self.tokenize(cx);
+            return;
+        }
         if !self.syntax.is_stale() {
             return;
         }
@@ -1385,7 +1519,7 @@ impl Document {
         }
         // The file may have crossed the syntax size limit on disk.
         let wants_syntax = self.language.is_some() && self.len() <= self.syntax_limit;
-        if wants_syntax != self.syntax.tree().is_some() {
+        if self.grammar.is_none() && wants_syntax != self.syntax.tree().is_some() {
             self.reset_syntax(cx);
         }
         self.text
@@ -1521,4 +1655,173 @@ pub fn document_from_text(
     cx: &mut App,
 ) -> Entity<Document> {
     cx.new(|cx| Document::new(text, language, cx))
+}
+
+#[cfg(test)]
+mod textmate_tests {
+    use super::*;
+    use glint_syntax::{HighlightKind, textmate::Language};
+    use gpui_kit::TestAppContext;
+
+    fn sample() -> Arc<Language> {
+        Language::new(
+            "sample".into(),
+            "Sample".into(),
+            Default::default(),
+            "source.demo".into(),
+            Arc::from([Arc::from(
+                r#"{"scopeName":"source.demo","patterns":[{"name":"keyword","match":"let"},{"name":"constant.numeric","match":"[0-9]+"}]}"#,
+            )]),
+        )
+    }
+
+    fn colors(doc: &Entity<Document>, cx: &mut TestAppContext) -> Vec<HighlightKind> {
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let doc = doc.read(cx);
+            let mut spans = Vec::new();
+            doc.highlights_into(0..doc.len(), &mut spans);
+            spans.into_iter().map(|s| s.kind).collect()
+        })
+    }
+
+    #[gpui_kit::test(iterations = 20)]
+    fn random_textmate_changes_follow_only_the_last_selection(cx: &mut TestAppContext) {
+        let mut rng = glint_platform::seeds::Rng::new(cx.executor().rng().random::<u64>());
+        let mut actions = Vec::new();
+        let grammar = sample();
+        let doc = cx.new(|cx| Document::new("let", None, cx));
+        let (mut enabled, mut number, mut limited) = (false, false, false);
+        for _ in 0..12 {
+            for _ in 0..rng.in_range(1..6) {
+                let action = rng.below(3);
+                actions.push(action);
+                doc.update(cx, |doc, cx| match action {
+                    0 => {
+                        enabled = !enabled;
+                        doc.set_language_mode(None, enabled.then(|| grammar.clone()), cx);
+                    }
+                    1 => {
+                        number = !number;
+                        doc.set_text(if number { "7" } else { "let" }, cx);
+                    }
+                    _ => {
+                        limited = !limited;
+                        doc.set_syntax_limit(if limited { 1 } else { 20 }, cx);
+                    }
+                });
+            }
+            let expected = if !enabled || (limited && !number) {
+                vec![]
+            } else if number {
+                vec![HighlightKind::Number]
+            } else {
+                vec![HighlightKind::Keyword]
+            };
+            assert_eq!(colors(&doc, cx), expected, "{actions:?}");
+        }
+    }
+
+    #[gpui_kit::test]
+    fn textmate_reloads_the_file_without_changing_its_mode(cx: &mut TestAppContext) {
+        let root = glint_platform::temp::run_dir("textmate-reload");
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("demo.sample");
+        std::fs::write(&path, "let").unwrap();
+        let doc = cx.new(|cx| Document::open(path.clone(), cx));
+        cx.run_until_parked();
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx)
+        });
+        assert_eq!(colors(&doc, cx), [HighlightKind::Keyword]);
+        std::fs::write(&path, "42").unwrap();
+        doc.update(cx, |doc, cx| doc.reload(cx));
+        assert_eq!(colors(&doc, cx), [HighlightKind::Number]);
+        assert_eq!(
+            doc.read_with(cx, |d, _| d.language_name().to_string()),
+            "Sample"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn textmate_follows_edits_limits_and_language_changes(cx: &mut TestAppContext) {
+        let doc = cx.new(|cx| Document::new("let 7", None, cx));
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx)
+        });
+        assert_eq!(
+            colors(&doc, cx),
+            [HighlightKind::Keyword, HighlightKind::Number]
+        );
+        doc.update(cx, |doc, cx| {
+            assert!(doc.is_highlighted());
+            assert!(doc.syntax_tree().is_none());
+            doc.set_syntax_limit(7, cx);
+            doc.set_text("let 12345", cx);
+            assert!(doc.exceeds_syntax_limit());
+        });
+        assert!(colors(&doc, cx).is_empty());
+        doc.update(cx, |doc, cx| {
+            doc.set_text("7", cx);
+            doc.set_text("let", cx);
+        });
+        assert_eq!(colors(&doc, cx), [HighlightKind::Keyword]);
+        doc.update(cx, |doc, cx| {
+            doc.set_text("let 3", cx);
+            doc.set_language(None, cx);
+        });
+        assert!(colors(&doc, cx).is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn textmate_stale_results_cannot_replace_a_parser_or_a_new_pack(cx: &mut TestAppContext) {
+        let doc = cx.new(|cx| Document::new("let 4", None, cx));
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx);
+            let other = Language::new(
+                "sample".into(),
+                "Sample".into(),
+                Default::default(),
+                "source.demo".into(),
+                Arc::from([Arc::from(
+                    r#"{"scopeName":"source.demo","patterns":[{"name":"comment","match":"let"}]}"#,
+                )]),
+            );
+            doc.set_language_mode(None, Some(other), cx);
+        });
+        assert_eq!(colors(&doc, cx), [HighlightKind::Comment]);
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx);
+            doc.set_language_mode(Some(LanguageId::Rust), Some(sample()), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| assert!(doc.read(cx).syntax_tree().is_some()));
+    }
+
+    #[gpui_kit::test]
+    fn textmate_keeps_the_colors_of_a_line_while_it_is_typed(cx: &mut TestAppContext) {
+        let doc = cx.new(|cx| Document::new("let 7;", None, cx));
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx)
+        });
+        cx.run_until_parked();
+        // No worker has run yet: this is what the next frame draws.
+        let spans = doc.update(cx, |doc, cx| {
+            doc.edit(ChangeSet::insert(5, "1"), cx);
+            let mut spans = Vec::new();
+            doc.highlights_into(0..doc.len(), &mut spans);
+            spans
+                .into_iter()
+                .map(|s| (s.range, s.kind))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            spans,
+            [
+                (0..3, HighlightKind::Keyword),
+                (4..6, HighlightKind::Number)
+            ]
+        );
+    }
 }

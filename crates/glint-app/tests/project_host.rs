@@ -232,6 +232,34 @@ fn changed() -> Project {
 }
 
 #[gpui_kit::test]
+fn grammar_selection_belongs_to_the_serving_folder(cx: &mut TestAppContext) {
+    let project = Project::new(&[
+        (
+            ".glint/settings.json",
+            r#"{"files.associations":{"*.demo":"json"}}"#,
+        ),
+        ("file.demo", "{}"),
+    ]);
+    let mut owner = AppWindow::of(&project, cx);
+    let mut guest = AppWindow::elsewhere(&project, cx);
+    let path = project.path("file.demo");
+    let first = owner.open(&path);
+    // Check the owner before introducing another view. A wrong resolution here would
+    // otherwise leave two listeners each undoing the other's mode.
+    assert_eq!(
+        first.read_with(cx, |d, _| d.language()),
+        Some(glint_syntax::LanguageId::Json)
+    );
+    let other = guest.open(&path);
+    assert_eq!(first, other);
+    settle(&mut owner.cx);
+    assert_eq!(
+        other.read_with(cx, |d, _| d.language()),
+        Some(glint_syntax::LanguageId::Json)
+    );
+}
+
+#[gpui_kit::test]
 fn windows_of_one_folder_share_its_host_until_the_last_goes(cx: &mut TestAppContext) {
     let project = Project::rust();
     let main = project.path("src/main.rs");
