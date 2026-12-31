@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use glint_agent::remote::Remote;
 use glint_platform::Platform;
 use glint_platform::remote::{self, Command, Machine, Shell};
 use glint_project::git::remote_machine::{self, Git};
@@ -239,6 +240,23 @@ fn reach_link(settings: &MachineSettings, data: &Path) -> Result<Machine, Refusa
         glint_base::link::shell_of(platform),
     );
     Ok(glint_base::link::machine(settings, data, platform))
+}
+
+/// How an agent's own commands (its account, its sign-in) run on `machine`: in no project's
+/// folder.
+pub fn remote_for(settings: &MachineSettings, machine: Machine) -> Remote {
+    Remote {
+        machine,
+        id: settings.id.clone(),
+        name: settings.shown_name().to_owned(),
+        cwd: String::new(),
+        folder: settings.folder.clone(),
+        claude: settings.claude_path.clone(),
+        codex: settings.codex_path.clone(),
+        session: None,
+        max: 0,
+        chat: false,
+    }
 }
 
 /// The machine `settings` with its system and shell: remembered from an earlier answer to

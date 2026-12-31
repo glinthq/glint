@@ -60,7 +60,8 @@ impl Machines for Pc {
     fn take(&self, take: &TakeThere, say: &dyn Fn(Making)) -> Result<MadeThere, Refused> {
         held(&self.taken).push(take.clone());
         say(Making::Project);
-        if let Some(refused) = held(&self.refusals).pop() {
+        let refused = held(&self.refusals).pop();
+        if let Some(refused) = refused {
             return Err(refused);
         }
         Ok(MadeThere {

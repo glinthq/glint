@@ -21,10 +21,9 @@ use glint_settings::settings::{MachineKind, MachineSettings};
 use glint_tasks::fix::Step;
 
 use super::{
-    Refusal, SetUp, clone_refused, git_on, machine_lock, origin_url, ping, reach, sessions_there,
-    setup_there, task_worktree_there, worktree_path,
+    Refusal, SetUp, clone_refused, git_on, machine_lock, origin_url, ping, reach, remote_for,
+    sessions_there, setup_there, task_worktree_there, worktree_path,
 };
-use crate::machine_setup::remote_for;
 
 /// The folder in Glint's data folder with the records of chats on other machines.
 const RECORDS: &str = "machine-chats";
