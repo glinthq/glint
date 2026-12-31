@@ -32,13 +32,14 @@ const THERE: &str = "refs/worktree/glint/work";
 /// line, then an empty line and the bundle, unless there is nothing to send.
 ///
 /// Its index is a copy with the time of the agent's, by which git knows which files it must read
-/// again. A lock on it is of a run that was cut off: only one runs at a time.
+/// again. Each run has its own: one that was cut off here may go on there, or have left a lock.
 const SCRIPT: &str = r#"!f() { set -e;
 base=$1; had=$2; shift 2;
 dir=$(git rev-parse --absolute-git-dir);
-rm -f "$dir/glint-index.lock" 2>/dev/null || :;
-cp -p "$dir/index" "$dir/glint-index" 2>/dev/null || rm -f "$dir/glint-index";
-export GIT_INDEX_FILE="$dir/glint-index";
+own="$dir/glint-index.$$"; rm -f "$own" "$own.lock";
+trap 'rm -f "$own" "$own.lock"' EXIT; trap 'exit 1' HUP INT TERM;
+cp -p "$dir/index" "$own" 2>/dev/null || :;
+export GIT_INDEX_FILE="$own";
 git add -A --ignore-errors >/dev/null 2>&1 || :;
 tree=$(git write-tree);
 unset GIT_INDEX_FILE;
@@ -201,7 +202,8 @@ fn ref_of(chat: &str) -> String {
 }
 
 /// Reads what is in the worktree `worktree` there into `project`, the repository here, as the work
-/// of the chat `chat`. `base` is where the chat started.
+/// of the chat `chat`. `base` is where the chat started. One at a time for a chat: both sides keep
+/// what was read last under its name.
 pub fn bring(
     git: &Git,
     worktree: &str,
