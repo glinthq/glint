@@ -992,9 +992,10 @@ the tools is built from shared pieces that carry no sizes of their own:
   of 46px, never three; a mark in a square of 18px, 8px before the words, so the words of every row
   stand on one vertical; a state, an age or a button at the end of the first line. Trees and code
   (Files, Search, Structure, Problems) keep their rows of 24px.
-- **A row that opens in place** (an extension's panel) keeps its two lines. What it holds follows on the
+- **A row that opens in place** (an extension's panel) keeps its title and its line. What it holds follows on the
   same surface, half as strong as a selected row and in line with the title: no card in a card, and
-  the title is not said twice. Icons of a row stand in its corner, in place of the age, on an open row, under
+  nothing is said twice: a question that waits stands in the second line of a closed row, before the
+  extension's words, and over its choices once the row is open. Icons of a row stand in its corner, in place of the age, on an open row, under
   the pointer and under the cursor. An answer that waits to go stands in the second line with **Undo** at its end,
   where the button that sent it was.
 - **A group's heading** in a tool is `glint_tools::ui::SectionHeader`: a chevron, the name, and at the

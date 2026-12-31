@@ -66,6 +66,19 @@ fn line(words: SharedString) -> Div {
     div().min_w_0().truncate().child(words)
 }
 
+/// What the second line of a row says: the question that waits, in Glint's own words from the agent,
+/// and after it what the extension says of the row, which a narrow panel cuts first. An open row has
+/// the question over its choices, so the line does not say it again.
+fn second_words(asks: Option<&str>, detail: &str, open: bool) -> Option<String> {
+    let asks = asks.filter(|_| !open).map(|asks| {
+        let words: Vec<_> = asks.split_whitespace().collect();
+        words.join(" ")
+    });
+    let parts: Vec<_> = asks.as_deref().into_iter().chain([detail]).collect();
+    let said: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    (!said.is_empty()).then(|| said.join(" · "))
+}
+
 fn icon_of(icon: Icon) -> IconName {
     match icon {
         Icon::Clock => IconName::Clock,
@@ -392,14 +405,10 @@ impl PanelItem {
             .filter(|_| sending.is_some())
             .and_then(|target| self.undo_button(target, cx));
         let offered = quick.filter(|_| here || over);
-        // Beside an answer stand the words Glint had from the agent, not the extension's: the
-        // person sees what they answer. A row without words of its own has them all the time, so
-        // that it does not grow under the pointer.
-        let asks = content
-            .question(row)
-            .filter(|_| offered.is_some() || row.detail.is_empty())
-            .map(|(_, question, _)| SharedString::from(question.items[0].text.clone()));
-        let second = match (sending, asks) {
+        let question = content.question(row).map(|(_, question, _)| question);
+        let asks = question.map(|question| question.items[0].text.as_str());
+        let asked = asks.is_some() && !open;
+        let second = match (sending, second_words(asks, &row.detail, open)) {
             (Some(sending), _) => {
                 let id = SharedString::from(format!("extension-sending-{}", row.id));
                 Some(
@@ -409,17 +418,19 @@ impl PanelItem {
                         .into_any_element(),
                 )
             }
-            (None, Some(asks)) => {
-                let selector = format!("extension-asks-{}", row.id);
+            (None, Some(words)) => {
+                let selector = format!(
+                    "extension-{}-{}",
+                    if asked { "asks" } else { "says" },
+                    row.id
+                );
                 Some(
-                    line(asks)
+                    line(words.into())
                         .debug_selector(move || selector)
                         .into_any_element(),
                 )
             }
-            (None, None) => {
-                (!row.detail.is_empty()).then(|| line(row.detail.clone().into()).into_any_element())
-            }
+            (None, None) => None,
         };
         let end = match (undo, offered) {
             (Some(undo), _) => Some(undo),
@@ -439,7 +450,8 @@ impl PanelItem {
             && (row.target.is_some() || row.actions.iter().any(|action| action.icon.is_some()));
         let (id, over_id) = (row.id.clone(), row.id.clone());
         let selector = format!("extension-row-{id}");
-        let two = second.is_some();
+        // The first line ends with the age or the icons, so what ends the row needs the second one.
+        let second = second.or_else(|| end.as_ref().map(|_| div().into_any_element()));
         ToolRow::new(SharedString::from(selector.clone()))
             .debug_selector(move || selector)
             .mark(mark)
@@ -454,11 +466,7 @@ impl PanelItem {
                     .child(SharedString::from(row.title.clone())),
             )
             .when_some(second, |it, words| it.second(words))
-            .map(|it| match end {
-                Some(end) if two => it.second_end(end),
-                Some(end) => it.end(end),
-                None => it,
-            })
+            .when_some(end, |it, end| it.second_end(end))
             .map(|it| {
                 if shows_corner {
                     it.end(self.corner(row, cx))
@@ -744,5 +752,24 @@ impl PanelItem {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_says_its_question_once() {
+        let asks = Some("Where should\n  it stop?");
+        let closed = second_words(asks, "Sample", false);
+        assert_eq!(closed.as_deref(), Some("Where should it stop? · Sample"));
+        let closed = second_words(asks, "", false);
+        assert_eq!(closed.as_deref(), Some("Where should it stop?"));
+        let open = second_words(asks, "Sample", true);
+        assert_eq!(open.as_deref(), Some("Sample"));
+        assert_eq!(second_words(asks, "", true), None);
+        let quiet = second_words(None, "Sample", false);
+        assert_eq!(quiet.as_deref(), Some("Sample"));
     }
 }

@@ -779,25 +779,22 @@ fn enter_marks_the_recommended_one_of_several_and_then_sends(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn beside_an_offered_answer_stands_the_question_it_answers(cx: &mut TestAppContext) {
+fn a_question_stands_on_the_closed_row_and_not_twice_on_the_open_one(cx: &mut TestAppContext) {
     let project = Project::new(&[]);
     let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
     common::trust(&app.workspace, app.cx);
     let (_store, tab) = inbox(&mut app, "asks");
-    let (_a, first) = asked(&mut app, &tab, "first", column());
-    let (_b, second) = asked(&mut app, &tab, "second", column());
-    let order: Vec<_> = rows(&tab, app.cx).into_iter().map(|r| r.0).collect();
-    let words = |id: &str| leak(format!("extension-asks-{id}"));
-    list_has_keyboard(&mut app, &tab);
-    common::keys("home", app.cx);
-    assert!(app.draws(words(&order[0])), "the row with the cursor");
-    assert!(
-        !app.draws(words(&order[1])),
-        "the other has the extension's"
-    );
-    point_at(&mut app, leak(format!("extension-row-{}", order[1])));
-    assert!(app.draws(words(&order[1])), "the row under the pointer");
-    assert!(order.contains(&first) && order.contains(&second));
+    let (_chat, id) = asked(&mut app, &tab, "asks", column());
+    let asks = leak(format!("extension-asks-{id}"));
+    let says = leak(format!("extension-says-{id}"));
+    let row = leak(format!("extension-row-{id}"));
+    assert!(app.draws(asks), "with no pointer or cursor on the row");
+    app.click_drawn(row);
+    assert!(app.draws("panel-choice-0-0"), "it stands over the choices");
+    assert!(!app.draws(asks), "so not in the second line");
+    assert!(app.draws(says), "which has the extension's words");
+    app.click_drawn(row);
+    assert!(app.draws(asks));
 }
 
 #[gpui_kit::test]

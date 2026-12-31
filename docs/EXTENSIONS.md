@@ -677,8 +677,10 @@ draws the chat's actual question, choices and text input.
 
 - With time to undo, one press on a choice answers. The row then says what is being sent
   and has Undo. Several rows can wait at once, each with its own Undo. A closed row with a
-  single question offers its recommended answer under the pointer and the cursor, and shows
-  the question in place of `detail` meanwhile.
+  single question offers its recommended answer under the pointer and the cursor.
+- The second line of a closed row is the question and then `detail`, "Where should it stop? ·
+  glint". An open row has the question over its choices, so its second line is `detail` alone.
+  Leave the question out of `detail`, or it stands there twice.
 - With `undoMs` at zero nothing could be taken back, so a press only marks a choice, a
   button sends it, and a closed row offers nothing.
 - Several questions are asked one after the other, and the reply goes after the last one.

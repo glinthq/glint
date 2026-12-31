@@ -12,10 +12,13 @@ use glint_platform::num::saturate;
 use glint_ui::{IconButton, IconMenuButton, IconName, Kbd, Says as _, ToolHeader};
 use gpui_kit::{
     Anchor, AnyElement, App, Context, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, div,
+    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, div,
     prelude::FluentBuilder as _, px,
 };
 use serde_json::json;
+
+/// How far past an agent's mark its number goes.
+const OUT: Pixels = px(3.);
 
 /// One line of the shortcuts: the keys, any of which does it, and what they do.
 struct Shortcut {
@@ -269,10 +272,14 @@ impl PanelItem {
                 let t = glint_theme::theme(cx);
                 match agent {
                     Some(agent) => {
-                        let mark = glint_tools::agents::mark(agent, px(16.), cx);
+                        // The number goes to the corner of a box around the mark: on the mark's own
+                        // corner it covers half of a mark this small. The button does not grow.
+                        let mark = glint_tools::agents::mark(agent, px(20.), cx);
+                        let mark = div().p(OUT).child(mark);
                         let count = count.map_or(0, saturate);
                         item.child(
                             glint_ui::count_badge(count, t.status.warning, mark)
+                                .m(-OUT)
                                 .id(SharedString::from(format!("panel-filter-{}", filter.id)))
                                 .says(filter.label.clone()),
                         )
