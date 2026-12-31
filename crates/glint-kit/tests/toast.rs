@@ -5,11 +5,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use glint_kit::toast::{ToastClosed, ToastOptions, Toaster, toast_action};
+use glint_kit::toast::{ToastClosed, ToastOptions, ToastType, Toaster, toast_action};
 use glint_theme::Theme;
 use gpui_kit::{
-    AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, ParentElement as _, Pixels,
-    Styled as _, TestAppContext, VisualTestContext, div, point, px, size,
+    App, AppContext as _, Bounds, Entity, IntoElement as _, Modifiers, ParentElement as _, Pixels,
+    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
 };
 
 use crate::shadcn::{nova, place_of};
@@ -154,6 +154,104 @@ fn the_stack_is_shadcns(cx: &mut TestAppContext) {
     is_as_measured(&mut stack, "toast/stack-open");
     stack.leave();
     is_as_measured(&mut stack, "toast/stack");
+}
+
+#[gpui_kit::test]
+fn what_stands_beside_the_words_is_level_with_their_first_line(cx: &mut TestAppContext) {
+    const LINE: f32 = 17.5;
+    let mut stack = Stack::new(cx, false);
+    let long = "A title that takes several lines, because it says all there is to say by itself";
+    let undo = |_: &mut Window, _: &mut App| toast_action("undo").child("Undo");
+    // Whether a button stands beside the words, and whether they are one line.
+    for (options, button, one_line) in [
+        (ToastOptions::new("Saved"), false, true),
+        (ToastOptions::new("Saved").action(undo), true, true),
+        (said(), true, false),
+        (ToastOptions::new(long), false, false),
+        (ToastOptions::new(long).action(undo), false, false),
+        (
+            ToastOptions::new(long).action(undo).action(undo),
+            false,
+            false,
+        ),
+    ] {
+        stack.say(1, options.kind(ToastType::Info));
+        let card = stack.card(1);
+        let mut part = |name: &'static str| {
+            let part = stack.window.debug_bounds(name);
+            part.unwrap_or_else(|| panic!("{name} is drawn"))
+        };
+        let first_line = part("toast-title").top() + px(LINE / 2.);
+        let mut beside = vec!["toast-icon", "toast-close"];
+        if button {
+            beside.push("toast-buttons");
+        }
+        for name in beside {
+            let off = part(name).center().y - first_line;
+            assert!(off.abs() <= px(0.51), "{name} is {off} off the first line");
+        }
+        // A toast of one line is as high as shadcn's, with the line in its middle.
+        let middle = (first_line - card.center().y).abs() <= px(0.51);
+        assert_eq!(middle, one_line, "{card:?}");
+        if one_line {
+            assert_eq!(card.size.height, px(55.));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_that_leaves_a_line_no_room_stands_under_the_words(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    let long =
+        "Words that would take many short lines beside a button, and a few long ones over it";
+    let undo = |_: &mut Window, _: &mut App| toast_action("undo").child("Undo");
+    let mut lay = |options: ToastOptions| {
+        stack.say(1, options.kind(ToastType::Info));
+        let card = stack.card(1);
+        let mut part = |name: &'static str| stack.window.debug_bounds(name);
+        let words = part("toast-words").expect("words");
+        (card, words, part("toast-buttons"))
+    };
+    for options in [ToastOptions::new("Saved").action(undo), said()] {
+        let (_, words, button) = lay(options);
+        assert!(button.expect("a button").left() > words.right());
+    }
+    for options in [
+        ToastOptions::new("Saved").description(long),
+        ToastOptions::new(long),
+        ToastOptions::new(long).description(long),
+    ] {
+        let (card, alone, _) = lay(options.clone());
+        let over_alone = (alone.top() - card.top()).as_f32();
+        let (card, words, button) = lay(options.action(undo));
+        let button = button.expect("a button");
+        assert_eq!(words.size, alone.size, "the words have all of the width");
+        assert_eq!(button.left(), words.left());
+        let near = |a: Pixels, b: f32| (a - px(b)).abs() <= px(0.51);
+        assert!(near(words.top() - card.top(), over_alone), "{words:?}");
+        // As far as several buttons are from the words, and then the toast's own padding.
+        assert!(near(button.top() - words.bottom(), 7.), "{button:?}");
+        assert!(near(card.bottom() - button.bottom(), 15.), "{button:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_button_under_words_that_change_keeps_its_place(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    let too_long = "~/a/folder/that/lies/deep/in/another/one/and/has/a/long/name";
+    let places = ["Counting: 5%", "Compressing the objects: 100%", too_long].map(|step| {
+        let cancel = |_: &mut Window, _: &mut App| toast_action("cancel").child("Cancel");
+        let clone = ToastOptions::new("Cloning").description(step);
+        stack.say(1, clone.clone().action(cancel));
+        let by_room = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
+        stack.say(1, clone.action(cancel).changing());
+        let under = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
+        (by_room, under)
+    });
+    let [(short, first), (line, second), (lines, third)] = places;
+    assert_ne!(short, line, "only the longer one leaves it no room");
+    assert_ne!(line, lines, "the longest takes several lines");
+    assert_eq!([first, second, third], [line; 3], "under a single line");
 }
 
 #[gpui_kit::test]

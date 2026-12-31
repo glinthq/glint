@@ -12,6 +12,10 @@
 //! The newest lies in front. Behind it the edges of two more show, each a tenth narrower, and
 //! under the pointer the stack opens. shadcn's stands at the bottom and grows upwards; this one
 //! hangs from the top and is its mirror image. `sonner` is this stack with another look.
+//!
+//! In shadcn's the icon, the button and the × stand in the middle of a toast's height. Here they are
+//! level with the first line, as in shadcn's `Alert`, and a button that would make the words narrow
+//! goes under them: Glint's toasts say more than a line or two.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -44,6 +48,14 @@ pub const TOAST_GAP: Pixels = rem(0.75);
 pub const TOAST_PEEK: Pixels = rem(0.75);
 /// How much narrower each is than the one before it (`--scale`).
 const SHRINK: f32 = 0.1;
+/// The height of the × (`size-7`). The icon's place is as high, so that the two are level.
+const BESIDE: Pixels = rem(1.75);
+/// The margin with which that is level with a line of the words (`text-sm`), over it and under it.
+const OVER_LINE: Pixels = rem(-0.25);
+/// From the words to the buttons under them.
+const UNDER_WORDS: Pixels = rem(0.5);
+/// A toast of one line, without the border: `p-4` around the ×.
+const LOWEST: Pixels = rem(3.75);
 /// `transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms`.
 const MOVES: Duration = Duration::from_millis(500);
 /// `height_150ms`.
@@ -134,6 +146,7 @@ pub struct ToastOptions {
     pub(crate) title: SharedString,
     pub(crate) description: Option<SharedString>,
     actions: SmallVec<[Action; 1]>,
+    changes: bool,
     timeout: Option<Duration>,
 }
 
@@ -145,6 +158,7 @@ impl ToastOptions {
             title: title.into(),
             description: None,
             actions: SmallVec::new(),
+            changes: false,
             timeout: Some(TIMEOUT),
         }
     }
@@ -161,8 +175,9 @@ impl ToastOptions {
         self
     }
 
-    /// A button, [`toast_action`]. One stands beside the words; several, for which the original
-    /// has no place, stand in a row under them.
+    /// A button, [`toast_action`]. One stands beside the words, if each of their lines has room
+    /// there; else it stands under them, as several do, for which the original has no place, and
+    /// as one does under words that change ([`Self::changing`]).
     pub fn action<E: IntoElement>(
         mut self,
         action: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -170,6 +185,14 @@ impl ToastOptions {
         self.actions.push(Rc::new(move |window, cx| {
             action(window, cx).into_any_element()
         }));
+        self
+    }
+
+    /// Its description changes while it stands. The button keeps its place all the while, under the
+    /// pointer that is about to press it: it is under the words, however short they are, and the
+    /// description is one line, cut where the toast ends.
+    pub fn changing(mut self) -> Self {
+        self.changes = true;
         self
     }
 
@@ -258,6 +281,8 @@ struct Shown {
     leaving: Option<(Leaves, Instant)>,
     /// How high its own words make it, known after it was laid out once.
     own_height: Rc<Cell<Option<Pixels>>>,
+    /// Whether the button of a title by itself had no room beside it when it was laid out last.
+    button_went_under: Rc<Cell<bool>>,
     /// None until its height is known.
     pose: Option<Pose>,
     swipe: Option<Swipe>,
@@ -351,6 +376,7 @@ impl Toaster {
                 left,
                 leaving: None,
                 own_height: Rc::default(),
+                button_went_under: Rc::default(),
                 pose: None,
                 swipe: None,
             }),
@@ -686,12 +712,17 @@ impl Toaster {
         let height = of(|pose| &pose.height, 0.);
         let measure = {
             let own = toast.own_height.clone();
+            let went_under = toast.button_went_under.clone();
+            let laid_for = went_under.get();
             let toaster = cx.weak_entity();
             move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
                 // The words without the border. The original measures with `offsetHeight`, a whole
                 // number.
                 let height = (bounds.size.height + px(2.)).round();
-                if own.replace(Some(height)) != Some(height) {
+                // A button that turned out to stand elsewhere has other space around the words, and
+                // the toast its height in the next frame.
+                let settled = went_under.get() == laid_for;
+                if !settled || own.replace(Some(height)) != Some(height) {
                     let toaster = toaster.clone();
                     // Drawn already: where it goes is for the next frame.
                     cx.defer(move |cx| {
@@ -777,46 +808,99 @@ impl Toaster {
     fn content(&self, toast: &Shown, window: &mut Window, cx: &mut Context<Self>) -> ToastContent {
         let id = toast.id;
         let options = &toast.options;
-        let mut actions: SmallVec<[AnyElement; 1]> = options
+        let actions: SmallVec<[AnyElement; 1]> = options
             .actions
             .iter()
             .map(|action| action(window, cx))
             .collect();
-        // The buttons are found by one name wherever they stand.
-        let buttons = || div().debug_selector(|| "toast-buttons".into());
-        let beside = (actions.len() == 1).then(|| buttons().flex_none().child(actions.remove(0)));
+        let under = options.changes || actions.len() > 1;
+        // The row is as high as the words, and what is beside them stands out over it. Only a title
+        // by itself may be lower than the button beside it, and there the row is as high as the
+        // button.
+        let may_be_lower = actions.len() == 1 && !under && options.description.is_none();
+        let over = if may_be_lower && !toast.button_went_under.get() {
+            px(0.)
+        } else {
+            OVER_LINE
+        };
+        let around = over - OVER_LINE;
         let words = toast_words()
             .id(("toast", id))
+            .debug_selector(|| "toast-words".into())
             .role(gpui_kit::Role::Label)
             .aria_label(said(options))
-            .child(ToastTitle::new().child(options.title.clone()))
-            .children(
-                options
-                    .description
-                    .clone()
-                    .map(|description| ToastDescription::new().child(description)),
-            )
-            .when(!actions.is_empty(), |words| {
-                words.child(
-                    buttons()
-                        .flex()
-                        .flex_wrap()
-                        .gap(rem(0.375))
-                        .pt(rem(0.25))
-                        .children(actions),
-                )
-            })
-            .test_support();
-        ToastContent::new()
-            .children(options.kind.map(ToastIcon::new))
-            .child(words)
-            .children(beside)
+            // As wide as their longest line, if there is room for it.
+            .flex_auto()
+            .my(around)
             .child(
-                toast_close("close", cx)
-                    .accessibility_label(self.close_label.clone())
-                    .debug_selector(|| "toast-close".into())
-                    .on_click(cx.listener(move |toaster, _, _, cx| toaster.dismiss(id, cx))),
+                ToastTitle::new()
+                    .debug_selector(|| "toast-title".into())
+                    .child(options.title.clone()),
             )
+            .children(options.description.clone().map(|description| {
+                ToastDescription::new()
+                    .when(options.changes, |line| line.truncate())
+                    .child(description)
+            }))
+            .test_support();
+        let buttons = (!actions.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "toast-buttons".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .gap(rem(0.375))
+                .mt(over)
+                // A line of their own.
+                .when(under, |buttons| buttons.w_full())
+                .children(actions)
+        });
+        let icon = options.kind.map(|kind| {
+            ToastIcon::new(kind)
+                .debug_selector(|| "toast-icon".into())
+                .flex()
+                .items_center()
+                .h(BESIDE)
+                .my(over)
+        });
+        let close = toast_close("close", cx)
+            .my(over)
+            .accessibility_label(self.close_label.clone())
+            .debug_selector(|| "toast-close".into())
+            .on_click(cx.listener(move |toaster, _, _, cx| toaster.dismiss(id, cx)));
+        // A single line, lower than the ×, stands in the middle of a toast that is as high as the
+        // original's.
+        ToastContent::new().min_h(LOWEST).child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_start()
+                .gap(rem(0.75))
+                .children(icon)
+                .child(
+                    // A button that leaves a line of the words no room goes under them.
+                    div()
+                        .flex()
+                        .flex_1()
+                        .flex_wrap()
+                        .min_w_0()
+                        .items_start()
+                        .gap_x(rem(0.75))
+                        .gap_y(UNDER_WORDS - around - over)
+                        .when(may_be_lower, |row| {
+                            let went_under = toast.button_went_under.clone();
+                            row.on_children_prepainted(move |parts, _, _| {
+                                if let [words, button] = parts[..] {
+                                    went_under.set(button.top() >= words.bottom());
+                                }
+                            })
+                        })
+                        .child(words)
+                        .children(buttons),
+                )
+                .child(close),
+        )
     }
 
     /// Follows the pointer over the whole stack, the gaps in it too.

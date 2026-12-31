@@ -155,8 +155,13 @@ DESIGN.md asks (a size table, a platform as a value, Fleet's layout).
   most three, in shadcn's stack: those behind take the height of the one in front, show 10.5 px of
   themselves, each a tenth narrower, and under the pointer the stack opens. A toast comes from under
   the title bar in 500 ms, and goes after 5 seconds, but not under the pointer and not when it has a
-  button; its × is always there. One button stands beside the words, several under them. The record
-  behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
+  button; its × is always there. The icon and the × are level with the first line of the words, as
+  in shadcn's `Alert`, and not in the middle of the height, as in its toast: ours say more than a
+  line or two (the owner, 2026-12-31). One button stands beside the first line while every line has
+  room there; else it goes under the words, which take the whole width, and so do several (the
+  owner, 2026-12-31). Words that change while the toast stands (a clone's progress) are one line,
+  cut where the toast ends, and have the button under them from the start: Cancel does not jump. The
+  record behind the bell (`glint-base/src/notifications.rs`) decides which toasts there are, and
   `notices::Toasts` keeps the screen the same as the record: code changes the record and never
   pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open above it,
   and Esc and the other keys work with the keyboard in a toast. New words (a clone's progress)
