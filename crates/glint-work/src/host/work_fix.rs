@@ -626,6 +626,7 @@ pub(super) trait WorkFixesParts: WorkWindow {
                             codex: settings.codex_path.clone(),
                             session: None,
                             max: 0,
+                            chat: false,
                         };
                         let place = FixerPlace::There(local_folder, Box::new(remote), copy);
                         this.start_fixer(number, place, pick, &prompt, dir, window, cx);

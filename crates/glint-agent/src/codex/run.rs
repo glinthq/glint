@@ -350,7 +350,7 @@ impl Client {
                 self.start(job, id, thread, now);
             }
             Some(job) => {
-                let why = CommandNote::NotRunOldCodex(job.command.name());
+                let why = CommandNote::NotRunOldCodex(job.command.name().into());
                 self.not_run(job, why, thread, now);
             }
             None if !taken && !holds => self.pause_goal(thread),

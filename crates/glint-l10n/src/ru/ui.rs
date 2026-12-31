@@ -1733,6 +1733,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Not a message of yours", "Это не ваше сообщение"),
     (
         "",
+        "Not in a chat that works on another machine",
+        "Недоступно в чате, который работает на другом компьютере",
+    ),
+    (
+        "",
         "Wait for the chat to go back",
         "Дождитесь, пока чат вернётся",
     ),

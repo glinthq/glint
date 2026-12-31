@@ -794,6 +794,7 @@ pub fn remote_for(settings: &MachineSettings, machine: Machine) -> Remote {
         codex: settings.codex_path.clone(),
         session: None,
         max: 0,
+        chat: false,
     }
 }
 

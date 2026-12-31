@@ -91,10 +91,8 @@ impl Session {
 
     /// The agent works no more on a question under way, and forgets those before it.
     fn stop_beside(&mut self) {
-        if let Some((request, _)) = self.side_request.take()
-            && let Some(process) = &self.process
-        {
-            process.send(protocol::withdraw_line(&request));
+        if let Some((request, _)) = self.side_request.take() {
+            self.tell(protocol::withdraw_line(&request), None);
         }
         if let Some(client) = &mut self.codex {
             client.drop_side();
@@ -124,12 +122,10 @@ impl Session {
             }
             return;
         }
-        if let Some(process) = &self.process {
+        if self.process.is_some() {
             let request = format!("{REQUEST}{}", protocol::message_uuid());
-            process.send(protocol::control_line(
-                &request,
-                &Control::SideQuestion(with_earlier),
-            ));
+            let line = protocol::control_line(&request, &Control::SideQuestion(with_earlier));
+            self.tell(line, None);
             self.side_request = Some((request, id));
         }
     }

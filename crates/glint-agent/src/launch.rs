@@ -1,6 +1,7 @@
 //! What starts an agent's program, here or on another machine, and why there is none to start.
 
 use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
 
 use crate::agent::Agent;
 
@@ -62,6 +63,25 @@ pub struct Launch {
     /// Changes the arguments for the folder on the thread that starts the CLI, which may
     /// read files there ([`crate::process`] for Claude Code). `None`: nothing.
     pub folder_args: Option<FolderArgs>,
+}
+
+impl Launch {
+    /// The same once `first` is over, waited for on the thread that starts the program.
+    pub(crate) fn after(self, first: Option<JoinHandle<()>>) -> Self {
+        let Some(first) = first else {
+            return self;
+        };
+        let program = self.program;
+        Self {
+            program: Box::new(move || {
+                if first.join().is_err() {
+                    log::warn!("a background thread panicked");
+                }
+                program()
+            }),
+            ..self
+        }
+    }
 }
 
 /// Why the agent called `name` did not start in a folder the person has not trusted

@@ -3,6 +3,8 @@
 //! take it. One queue per chat, the same for every agent; it lives as long as the chat's
 //! [`Session`](crate::Session) and is never kept on disk.
 
+use serde::{Deserialize, Serialize};
+
 use crate::attachment::Attachment;
 use crate::thread::EntryId;
 
@@ -28,7 +30,7 @@ impl FollowUp {
 }
 
 /// A message waiting in a chat's queue.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Queued {
     /// Its number in this chat, which no other message of the chat has had.
     pub id: u64,
@@ -51,7 +53,7 @@ pub enum Went {
 
 /// A chat's queue: the messages in the order they were sent, and the one the person asked
 /// to send now, which goes as soon as the turn it stopped has ended.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Queue {
     waiting: Vec<Queued>,
     now: Option<Queued>,
@@ -93,6 +95,11 @@ impl Queue {
         let id = self.push(text, attachments);
         self.unheld.get_or_insert(id);
         id
+    }
+
+    /// The message `id` goes as soon as nothing runs, whatever the last turn came to.
+    pub(crate) fn unhold(&mut self, id: u64) {
+        self.unheld = Some(id);
     }
 
     /// Every message waits for a turn that ends well again. Returns whether one did not.

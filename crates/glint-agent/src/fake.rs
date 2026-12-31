@@ -69,6 +69,8 @@ pub enum Step {
     /// Quit, as after a turn that was its last. Without it the script waits, once its steps
     /// are done, until the host closes its input.
     Quit,
+    /// Quit with this exit code: an agent that failed, a link's helper that could not go on.
+    Fail(i32),
 }
 
 /// The answer to the host's `initialize` request (its first line).
@@ -866,6 +868,7 @@ pub fn write(dir: &Path, steps: &[Step]) -> io::Result<PathBuf> {
                 script.push_str(&format!("printf '%s\\n' '{quoted}' >&2\n"));
             }
             Step::Quit => script.push_str("exit 0\n"),
+            Step::Fail(code) => script.push_str(&format!("exit {code}\n")),
         }
     }
     script.push_str("while IFS= read -r _line; do aside || :; done\n");

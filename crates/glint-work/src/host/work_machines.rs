@@ -1374,6 +1374,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                 codex: machine_settings.codex_path.clone(),
                 session: None,
                 max: 0,
+                chat: false,
             },
         ))
     }

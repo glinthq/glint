@@ -9,12 +9,15 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 use crate::links::FILE_LINKS;
 
 /// The worktree a chat works in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatWorktree {
     /// The chat's folder in the worktree (the worktree, or the project's subfolder in it).
+    #[serde(with = "crate::saved::path")]
     pub path: PathBuf,
     /// The worktree's branch (`glint/fix-the-caret-blink`).
     pub branch: String,

@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod goal;
@@ -22,10 +23,10 @@ use crate::protocol::{
 use crate::workflow::{TaskEnded, WORKFLOW_TOOL, WorkflowRun, WorkflowStarted};
 
 /// A stable handle for an entry (UI state such as "expanded" keys on it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct EntryId(pub u64);
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: EntryId,
     pub kind: EntryKind,
@@ -34,7 +35,7 @@ pub struct Entry {
 // Most entries of a session are tool calls: boxing them would cost an allocation
 // each to shrink the few that are not.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum EntryKind {
     /// What the person sent.
     User {
@@ -63,13 +64,13 @@ pub enum EntryKind {
     TurnEnd(TurnSummary),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Level {
     Info,
     Error,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ToolStatus {
     /// The model is still writing the call's input.
     Preparing,
@@ -82,7 +83,7 @@ pub enum ToolStatus {
     Stopped,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolResult {
     pub text: String,
     pub images: usize,
@@ -91,7 +92,7 @@ pub struct ToolResult {
     pub is_error: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ToolCall {
     pub tool_use_id: String,
     pub name: String,
@@ -105,6 +106,7 @@ pub struct ToolCall {
     pub children: Vec<Entry>,
     /// The workflow the call started: it goes on after the call's result, and after the turn.
     pub workflow: Option<Box<WorkflowRun>>,
+    #[serde(with = "crate::saved::moment")]
     started: Option<Instant>,
 }
 
@@ -127,7 +129,7 @@ impl ToolCall {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TurnSummary {
     pub duration: Duration,
     /// What this turn cost at API prices; `None` when it cannot be told (a
@@ -147,27 +149,34 @@ pub struct TurnSummary {
 }
 
 /// A permission request waiting for the person.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PendingPermission {
     pub request_id: String,
     pub request: PermissionRequest,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Streaming {
     message_id: String,
     /// Content block index → entry, and whether the complete block has arrived.
     blocks: Vec<(usize, EntryId, bool)>,
     /// When each thinking block started.
+    #[serde(with = "crate::saved::moments")]
     thinking: Vec<(EntryId, Instant)>,
 }
 
 /// One conversation. Feed it [`Incoming`] messages; read `entries()`.
-#[derive(Default)]
+///
+/// Written with serde it is everything but its entries, for a chat's record
+/// ([`crate::remote_chat`]), which keeps those as they change.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Thread {
+    #[serde(skip)]
     entries: Vec<Entry>,
     next_id: u64,
     running: bool,
+    #[serde(with = "crate::saved::moment")]
     turn_started: Option<Instant>,
     /// Claude Code began the running turn by itself, after a background task.
     own_turn: bool,
@@ -178,6 +187,7 @@ pub struct Thread {
     workflows: Vec<String>,
     /// Until when the turn Claude Code starts after a workflow is waited for: the chat still works
     /// in the moment between the two.
+    #[serde(with = "crate::saved::moment")]
     goes_on_until: Option<Instant>,
     /// A workflow ended while a turn ran: what it brought is told after that turn, if the turn
     /// did not take it in.
@@ -189,6 +199,7 @@ pub struct Thread {
     status: Option<String>,
     permissions: Vec<PendingPermission>,
     /// MCP servers' questions waiting for the person.
+    #[serde(skip)]
     mcp_questions: Vec<McpQuestion>,
     denied: Vec<String>,
     streaming: Streaming,
@@ -206,6 +217,7 @@ pub struct Thread {
     /// The last turn failed because the CLI is too old for the model.
     outdated: Option<Outdated>,
     /// Whose conversation this is (its notices name the agent).
+    #[serde(skip)]
     agent: Agent,
     /// The uuids the person's messages went with, by entry (Claude Code reports which
     /// of them a turn answered).
@@ -253,8 +265,10 @@ pub struct Thread {
     limit_notice: Option<EntryId>,
     /// Turns the plan's limit stopped.
     limit_stops: Vec<LimitStop>,
+    #[serde(skip)]
     revision: u64,
     /// Which top-level entries changed, so a view looks only at those.
+    #[serde(skip)]
     changes: ChangeLog,
 }
 
@@ -381,7 +395,7 @@ fn holds_tool(entry: &Entry, tool_use_id: &str) -> bool {
 }
 
 /// A turn that the plan's limit stopped: the chat shows a card in place of its error.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LimitStop {
     /// The turn's end.
     pub turn_end: EntryId,
@@ -393,7 +407,7 @@ pub struct LimitStop {
 
 /// A point in the agent's own record that a new session can start from: a Codex turn, or an ACP
 /// agent's fork cursor, kept where the chat stood at that point.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Mark {
     /// The last top-level entry the point comes after; `None`: before the first.
     after: Option<EntryId>,
@@ -432,7 +446,7 @@ fn compaction_notice(compaction: &crate::protocol::Compaction) -> String {
 
 /// The CLI is too old for the model a turn asked for: the versions the
 /// service named when it refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outdated {
     /// The installed version: `2.1.183`.
     pub have: String,
@@ -487,6 +501,24 @@ impl Thread {
             agent,
             ..Self::new()
         }
+    }
+
+    /// The conversation a chat's record has: `rest` is the thread but for its `entries`.
+    pub(crate) fn kept(
+        rest: Value,
+        entries: Vec<Entry>,
+        agent: Agent,
+    ) -> Result<Self, serde_json::Error> {
+        // Nothing was kept yet.
+        let thread = match rest {
+            Value::Null => Self::new(),
+            rest => serde_json::from_value(rest)?,
+        };
+        Ok(Self {
+            entries,
+            agent,
+            ..thread
+        })
     }
 
     /// Whose conversation this is.
@@ -1590,6 +1622,23 @@ impl Thread {
         self.compactions.retain(|notice| *notice != id);
         self.message_ids.retain(|(entry, _)| *entry != id);
         self.touch();
+    }
+
+    /// Takes back the message `entry`, which never went: it leaves the chat with the turn it began,
+    /// and nothing says that one ran. Returns what it said and carried.
+    pub(crate) fn take_back(
+        &mut self,
+        entry: EntryId,
+        now: Instant,
+    ) -> Option<(String, Vec<Attachment>)> {
+        let EntryKind::User { text, attachments } = &self.entries[self.index_of(entry)?].kind
+        else {
+            return None;
+        };
+        let message = (text.clone(), attachments.clone());
+        self.remove_entry(entry);
+        self.abandon_turn(now);
+        Some(message)
     }
 
     // ----- what the CLI says -----

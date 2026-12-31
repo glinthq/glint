@@ -259,6 +259,9 @@ pub struct Session {
     side_request: Option<(String, u64)>,
     /// What is done about the goal's end.
     goal: goal::GoalWork,
+    /// How the agent of an ordinary chat on another machine stands there; `None` for a chat here,
+    /// and for a task's, wherever it runs.
+    link: Option<Box<link::Link>>,
 }
 
 /// How a Codex chat runs now, with the thread it continues: a macro, so that it borrows only
@@ -281,6 +284,7 @@ macro_rules! codex_settings {
 }
 
 mod goal;
+mod link;
 // After the macro it uses.
 mod side;
 
@@ -382,6 +386,7 @@ impl Session {
             side: Side::default(),
             side_request: None,
             goal: goal::GoalWork::default(),
+            link: None,
         }
     }
 
@@ -714,8 +719,7 @@ impl Session {
         // Only a request that goes takes a number.
         self.process.as_ref()?;
         let id = self.request_id();
-        let process = self.process.as_ref()?;
-        process.send(protocol::control_line(&id, &control));
+        self.tell(protocol::control_line(&id, &control), None);
         // What is in effect may change with it: an answer still under way says how it was before,
         // and it is read again once this one is answered.
         if matches!(
@@ -730,8 +734,9 @@ impl Session {
 
     /// Lets go of Claude Code: what it ran and what it said end with it.
     fn drop_process(&mut self) {
-        if self.process.take().is_some() {
+        if let Some(process) = self.process.take() {
             self.side_lost();
+            self.ends_there(Box::new(process.ended()));
         }
         self.goal_process_ended();
         self.ultracode.process_ended();
@@ -743,8 +748,9 @@ impl Session {
 
     /// Lets go of Codex's server, and of the thread beside the chat's with it.
     fn drop_codex(&mut self) {
-        if self.codex.take().is_some() {
+        if let Some(client) = self.codex.take() {
             self.side_lost();
+            self.ends_there(Box::new(client.into_process().ended()));
         }
     }
 
@@ -757,13 +763,13 @@ impl Session {
         {
             return;
         }
-        let Some(process) = &self.process else {
+        if self.process.is_none() {
             return;
-        };
+        }
         // A number of its own: a session taken up on another machine answers what an earlier Glint
         // asked it, too.
         let id = format!("glint_settings_{}", protocol::message_uuid());
-        process.send(protocol::control_line(&id, &Control::GetSettings));
+        self.tell(protocol::control_line(&id, &Control::GetSettings), None);
         self.ultracode.reading = Some(id);
     }
 
@@ -909,6 +915,7 @@ impl Session {
     /// Sets what the chat asks for, without a pick of the person's: a chat that starts with
     /// the setting, or takes after another. A running Claude Code is told.
     pub fn set_ultracode_choice(&mut self, choice: Option<bool>) {
+        self.changed_now();
         if self.agent != Agent::Claude || self.ultracode.choice == choice {
             return;
         }
@@ -922,6 +929,7 @@ impl Session {
     /// where one runs; unlike [`set_fast`](Self::set_fast) it is always sent, since a
     /// settings file may have turned on what the chat never chose.
     pub fn pick_ultracode(&mut self, on: bool) {
+        self.changed_now();
         if self.agent != Agent::Claude {
             return;
         }
@@ -1041,6 +1049,7 @@ impl Session {
     /// Says `text` in the chat as an error note, which leaves a chat with no
     /// conversation blank (a chat that could not be opened again says why).
     pub fn note_error(&mut self, text: impl Into<String>) {
+        self.changed_now();
         self.thread.push_notice(Level::Error, text);
     }
 
@@ -1105,14 +1114,20 @@ impl Session {
             }
             return;
         }
+        // A chat whose machine Glint no longer knows starts nothing here in its place.
+        if self.link.is_some() && self.remote.is_none() {
+            return;
+        }
         if self.agent == Agent::Codex {
             if self.codex.is_none() {
+                let after = self.begins_there();
                 self.codex = Some(codex::Client::start_on(
                     &self.program,
                     &self.cwd,
                     self.profile.as_ref(),
                     self.remote.as_ref(),
                     self.started_env(),
+                    after,
                     self.signal.clone(),
                 ));
             }
@@ -1122,12 +1137,14 @@ impl Session {
         if self.process.is_some() {
             return;
         }
+        let after = self.begins_there();
         let options = self.spawn_options();
         self.restart_when_idle = false;
         self.process = Some(Process::start_with_env(
             options,
             self.signal.clone(),
             self.started_env(),
+            after,
         ));
         // The handshake's answer lists the slash commands and the models.
         self.initialize_request = self.control(Control::Initialize);
@@ -1184,7 +1201,7 @@ impl Session {
 
     /// Sends a message to Codex's server (see [`Session::send`]).
     fn send_to_codex(&mut self, text: &str, attachments: &[Attachment]) {
-        let input = codex::input(text, attachments, &self.cwd);
+        let input = codex::input(text, attachments, &self.cwd, self.remote.is_none());
         let resume = self.codex_thread();
         let settings = codex_settings!(self, resume.as_deref());
         if let Some(client) = &mut self.codex {
@@ -1236,7 +1253,13 @@ impl Session {
     /// Sends the person's message (starting the CLI if needed).
     /// Pictures the API reads go inline; other attachments as `@path`
     /// references Claude Code resolves.
+    ///
+    /// A machine that does not answer gets it once it does: it waits in the queue.
     pub fn send(&mut self, text: &str, attachments: &[Attachment], now: Instant) {
+        if self.waits_for_machine() {
+            self.send_when_back(text, attachments);
+            return;
+        }
         if let Some(command) = self.codex_command(text) {
             self.run_command(command, text, attachments, now, None);
             return;
@@ -1268,6 +1291,11 @@ impl Session {
         attachments: &[Attachment],
         now: Instant,
     ) {
+        if self.waits_for_machine() {
+            self.thread.remove_entry(shown);
+            self.send_when_back(text, attachments);
+            return;
+        }
         if let Some(command) = self.codex_command(text) {
             self.run_command(command, text, attachments, now, Some(shown));
             return;
@@ -1352,6 +1380,7 @@ impl Session {
             }
             None => self.thread.push_user(text, attachments.to_vec(), now),
         });
+        self.given_to_codex(entry);
         self.start_command(command, attachments, entry, now);
     }
 
@@ -1414,6 +1443,7 @@ impl Session {
     /// Puts another chat's history ([`crate::handoff::Handoff::history`]) in front of the
     /// person's next message, once: the thread shows their words only.
     pub fn carry_history(&mut self, history: String) {
+        self.changed_now();
         self.carried = Some(history);
     }
 
@@ -1441,6 +1471,9 @@ impl Session {
         how: FollowUp,
         now: Instant,
     ) -> Went {
+        if self.waits_for_machine() {
+            return self.send_when_back(text, attachments);
+        }
         if let Some(command) = self.codex_command(text)
             && !command.waits()
         {
@@ -1461,6 +1494,7 @@ impl Session {
         }
         let id = self.queue.push(text, attachments);
         self.hold_goal(now);
+        self.changed_now();
         Went::Queued(id)
     }
 
@@ -1479,6 +1513,7 @@ impl Session {
 
     /// Takes the queued message `id` out of the queue (to edit it, or to drop it).
     pub fn take_queued(&mut self, id: u64) -> Option<Queued> {
+        self.changed_now();
         self.queue.take(id)
     }
 
@@ -1489,6 +1524,7 @@ impl Session {
         if !self.queue.send_now(id) {
             return false;
         }
+        self.changed_now();
         self.interrupt();
         true
     }
@@ -1496,12 +1532,14 @@ impl Session {
     /// Queues `text` to go as soon as the turn that is being stopped has ended: that it was
     /// stopped does not hold it. Another stop does ([`hold_queue`](Self::hold_queue)).
     pub fn send_after_the_stop(&mut self, text: &str) {
+        self.changed_now();
         self.queue.push_unheld(text, &[]);
     }
 
     /// Whoever stops the turn stops what was to go right after it too: it stays queued.
     /// Returns whether something was to.
     pub fn hold_queue(&mut self) -> bool {
+        self.changed_now();
         self.queue.hold()
     }
 
@@ -1514,7 +1552,8 @@ impl Session {
             .codex
             .as_ref()
             .is_none_or(|client| !client.is_holding_goal());
-        if self.thread.is_running() || !held || self.goal_holds_queue() {
+        if self.thread.is_running() || !held || self.goal_holds_queue() || self.waits_for_machine()
+        {
             return None;
         }
         let go_on = self.thread.last_turn_went_well();
@@ -1570,16 +1609,19 @@ impl Session {
 
     /// A note from the host in the thread, returning its id to change it later.
     pub fn push_note(&mut self, level: Level, text: impl Into<String>) -> EntryId {
+        self.changed_now();
         self.thread.push_note(level, text)
     }
 
     /// Changes the host's note `id`.
     pub fn set_note(&mut self, id: EntryId, level: Level, text: impl Into<String>) {
+        self.changed_now();
         self.thread.set_note(id, level, text);
     }
 
     /// Takes back an entry the host added (a shown message that could not go).
     pub fn remove_entry(&mut self, id: EntryId) {
+        self.changed_now();
         self.thread.remove_entry(id);
     }
 
@@ -1753,6 +1795,9 @@ impl Session {
     /// What keeps the chat from going back to the message `entry`, the point aside.
     fn check_back(&self, entry: EntryId) -> Result<(), WhyNot> {
         let thread = &self.thread;
+        if self.link.is_some() {
+            return Err(WhyNot::OtherMachine);
+        }
         if !thread.is_message(entry) {
             return Err(WhyNot::NotAMessage);
         }
@@ -1775,6 +1820,9 @@ impl Session {
     /// keeps it from forking there, the point aside.
     fn check_fork(&self, entry: EntryId) -> Result<Option<EntryId>, WhyNot> {
         let thread = &self.thread;
+        if self.link.is_some() {
+            return Err(WhyNot::OtherMachine);
+        }
         // The fork keeps the turn of the entry whole: up to the next turn's message.
         thread.turn_start(entry).ok_or(WhyNot::NotAMessage)?;
         let keep_before = thread.next_turn_start(entry);
@@ -1927,6 +1975,7 @@ impl Session {
             if let Some(history) = carried {
                 self.carried_sent = Some((entry, history));
             }
+            self.given_to_codex(Some(entry));
             self.send_to_codex(text, attachments);
             return entry;
         }
@@ -1957,9 +2006,7 @@ impl Session {
             }
         };
         let (prompt, images) = attachment::compose(text, attachments, &self.cwd);
-        if let Some(process) = &self.process {
-            process.send(protocol::user_line(&prompt, &images, &uuid));
-        }
+        self.tell(protocol::user_line(&prompt, &images, &uuid), Some(entry));
         self.goes_again(beside);
         entry
     }
@@ -2024,13 +2071,12 @@ impl Session {
         self.ensure_started();
         // The message goes again, under a new name: the new process answers it.
         let uuid = protocol::message_uuid();
-        if let Some(entry) = self.thread.entries().last().map(|entry| entry.id) {
+        let entry = self.thread.entries().last().map(|entry| entry.id);
+        if let Some(entry) = entry {
             self.thread.name_message(entry, uuid.clone());
         }
         let (prompt, images) = attachment::compose(&text, &attachments, &self.cwd);
-        if let Some(process) = &self.process {
-            process.send(protocol::user_line(&prompt, &images, &uuid));
-        }
+        self.tell(protocol::user_line(&prompt, &images, &uuid), entry);
         self.goes_again(beside);
         true
     }
@@ -2052,6 +2098,9 @@ impl Session {
             }
             // Claude Code starts none: Glint only looks how the goal stands.
             self.let_go_of_goal();
+            return;
+        }
+        if self.stop_unsent(Instant::now()) {
             return;
         }
         let asked = match (&mut self.codex, &mut self.acp) {
@@ -2229,6 +2278,7 @@ impl Session {
         }
         self.reconfigure_acp();
         self.tell_codex();
+        self.changed_now();
     }
 
     /// Takes a model as whoever starts the chat for someone names it. One from the menu was listed
@@ -2249,6 +2299,7 @@ impl Session {
         self.control(Control::SetModel(model.to_string()));
         self.reconfigure_acp();
         self.tell_codex();
+        self.changed_now();
     }
 
     /// Fast mode: faster output where the model has it.
@@ -2284,6 +2335,7 @@ impl Session {
             client.fast_picked();
         }
         self.reconfigure_acp();
+        self.changed_now();
     }
 
     /// Gives the chat's agent these MCP servers: the servers that are on for this chat, resolved
@@ -2291,8 +2343,10 @@ impl Session {
     /// why. A running Claude Code is told at once with `mcp_set_servers` (never `mcp_toggle`, which
     /// writes the person's own settings for the whole folder), and its tool rules through its flag
     /// settings; Codex and an ACP agent take the new list before the next message.
+    ///
+    /// A chat on another machine has none of them: they name programs here.
     pub fn set_mcp(&mut self, given: Given) {
-        if self.mcp.given == given {
+        if self.mcp.given == given || self.link.is_some() {
             return;
         }
         let rules = |given: &Given| {
@@ -2528,8 +2582,8 @@ impl Session {
             if let Some(client) = &mut self.codex {
                 client.answer_mcp_question(request_id, answer);
             }
-        } else if let Some(process) = &self.process {
-            process.send(protocol::answer_line(request_id, &answer.to_value()));
+        } else if self.process.is_some() {
+            self.tell(protocol::answer_line(request_id, &answer.to_value()), None);
         }
         self.thread.mcp_question_resolved(request_id);
     }
@@ -2708,6 +2762,7 @@ impl Session {
         }
         self.reconfigure_acp();
         self.tell_codex();
+        self.changed_now();
     }
 
     /// Answers a permission request.
@@ -2724,10 +2779,11 @@ impl Session {
         if let Some(client) = &mut self.acp {
             client.decide(request_id, &decision);
         }
-        if let Some(process) = &self.process {
-            process.send(protocol::decision_line(request_id, &decision));
+        if self.process.is_some() {
+            self.tell(protocol::decision_line(request_id, &decision), None);
         }
         self.thread.permission_resolved(request_id, allowed);
+        self.changed_now();
     }
 
     /// Keeps what the person accepted of Claude Code's suggestions (Always Allow) for later
@@ -2786,12 +2842,22 @@ impl Session {
         {
             self.rollout = Some(path.to_path_buf());
         }
+        let said = client.take_link();
+        let end = client.take_end();
         if client.take_models_changed() {
             self.models = codex_models(
                 client
                     .models()
                     .map(|models| (models.to_vec(), client.default_model().map(str::to_string))),
             );
+        }
+        for note in said {
+            self.link_said(note, now);
+        }
+        if let Some((code, stderr)) = end {
+            let words = self.link_ended(code, &stderr, now);
+            self.thread.process_exited(words, now);
+            self.drop_codex();
         }
         if gone {
             // The next message starts another and resumes the thread.
@@ -2872,6 +2938,7 @@ impl Session {
 
     /// Applies what the process reported. Returns whether anything changed.
     pub fn pump(&mut self, now: Instant) -> bool {
+        let ran = self.link.is_some() && self.thread.is_running();
         let changed = if self.agent.speaks_acp() {
             self.pump_acp(now)
         } else if self.agent == Agent::Codex {
@@ -2884,6 +2951,10 @@ impl Session {
         if self.fork.is_some() && self.thread.session_id().is_some() {
             self.fork = None;
         }
+        if self.link.is_some() && (changed || ran) {
+            self.moved_on(ran);
+        }
+        self.keep(now);
         changed
     }
 
@@ -2896,6 +2967,9 @@ impl Session {
         let events = process.drain();
         let changed = goal_changed || !events.is_empty();
         for event in events {
+            if matches!(event, ProcessEvent::Message(_)) {
+                self.heard_agent();
+            }
             let Some(event) = self.not_of_goal(event, now) else {
                 continue;
             };
@@ -2974,6 +3048,7 @@ impl Session {
                     request_id,
                     retrying,
                 }) => self.side_goes_on(&request_id, retrying),
+                ProcessEvent::Link(note) => self.link_said(note, now),
                 ProcessEvent::Message(message) => {
                     let message = self.thread.or_verdict(message);
                     match &message {
@@ -3042,12 +3117,23 @@ impl Session {
                     }
                 }
                 ProcessEvent::Failed(error) => {
+                    // A message that never went is the chat's again.
+                    self.link_ended(None, &error, now);
                     let quiet = self.side_ends(None, &error, now);
                     self.drop_process();
                     self.initialize_request = None;
                     self.start_failed = true;
                     self.files_unanswered(&error);
                     self.thread.process_exited((!quiet).then_some(error), now);
+                    self.goal_after_exit(now);
+                }
+                ProcessEvent::Exited { code, stderr } if self.link.is_some() => {
+                    let words = self.link_ended(code, &stderr, now);
+                    let quiet = self.side_ends(code, words.as_deref().unwrap_or(&stderr), now);
+                    self.drop_process();
+                    self.initialize_request = None;
+                    self.files_unanswered("Claude Code ended before it answered.");
+                    self.thread.process_exited(words.filter(|_| !quiet), now);
                     self.goal_after_exit(now);
                 }
                 ProcessEvent::Exited { code, stderr } => {
@@ -3126,7 +3212,11 @@ impl Session {
                 .filter(|model| !model.value.is_empty())
                 .collect();
             if !models.is_empty() {
-                *LISTED.lock().unwrap_or_else(|error| error.into_inner()) = Some(models.clone());
+                // Another machine's account may have others.
+                if self.remote.is_none() {
+                    *LISTED.lock().unwrap_or_else(|error| error.into_inner()) =
+                        Some(models.clone());
+                }
                 self.models = models;
             }
         }
@@ -4650,6 +4740,7 @@ mod tests {
             codex: String::new(),
             session: None,
             max: 2,
+            chat: false,
         }
     }
 
@@ -4687,6 +4778,7 @@ mod tests {
             None,
             session.remote.as_ref(),
             session.started_env(),
+            None,
             Arc::default(),
         );
         assert_eq!(codex.task_root.as_deref(), Some(copy));

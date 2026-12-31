@@ -139,6 +139,7 @@ fn task_steps(
         codex: machine.codex_path.clone(),
         session: Some(machines::new_session_id(name, "build")),
         max: machine.max_agents,
+        chat: false,
     };
     let mut session = Session::new(&machines::mirror_of(&dir), "claude");
     session.set_mode(glint_agent::PermissionMode::Bypass);
@@ -321,6 +322,7 @@ fn main() {
         codex: machine.codex_path.clone(),
         session: None,
         max: 0,
+        chat: false,
     };
     let local = std::env::temp_dir().join("glint-machines-live");
     if let Err(why) = std::fs::create_dir_all(&local) {

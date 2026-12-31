@@ -9,13 +9,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use glint_platform::num::saturate;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The name of the tool whose calls start workflows.
 pub const WORKFLOW_TOOL: &str = "Workflow";
 
 /// How a run stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkflowState {
     /// Its agents work, or are about to.
     #[default]
@@ -41,7 +42,7 @@ impl WorkflowState {
 }
 
 /// How one agent of a run stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkflowAgentState {
     /// Waits for a free place: Claude Code runs only so many at once.
     Waiting,
@@ -53,7 +54,7 @@ pub enum WorkflowAgentState {
 }
 
 /// One agent of a run, as the last progress message told it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowAgent {
     /// The script's name for it, or the start of its prompt.
     pub label: String,
@@ -73,14 +74,14 @@ pub struct WorkflowAgent {
 }
 
 /// A phase of a run: the script names them as it goes.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowPhase {
     pub index: u64,
     pub title: String,
 }
 
 /// The phases and agents of a run: each progress message carries the whole list.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowProgress {
     pub phases: Vec<WorkflowPhase>,
     pub agents: Vec<WorkflowAgent>,
@@ -223,7 +224,7 @@ impl TaskEnded {
 }
 
 /// One run, kept beside the `Workflow` call that started it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowRun {
     /// What a stop names; empty for a run read from a transcript that does not say.
     pub task_id: String,
@@ -240,6 +241,7 @@ pub struct WorkflowRun {
     /// How long it ran, once it ended and that is known.
     pub duration: Option<Duration>,
     /// When it started, for the time it has run so far.
+    #[serde(with = "crate::saved::moment")]
     pub(crate) started: Option<Instant>,
 }
 

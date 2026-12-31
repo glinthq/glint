@@ -659,6 +659,9 @@ fn why_text(why: WhyNot, action: MessageAction, agent: Agent, locale: Locale) ->
             agent = agent.product()
         ),
         WhyNot::NotAMessage => glint_l10n::tr!(locale, "Not a message of yours").to_owned(),
+        WhyNot::OtherMachine => {
+            glint_l10n::tr!(locale, "Not in a chat that works on another machine").to_owned()
+        }
     }
 }
 

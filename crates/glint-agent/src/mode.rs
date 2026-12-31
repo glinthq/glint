@@ -1,9 +1,11 @@
 //! How much a chat's agent may do without asking, and what each agent calls it.
 
+use serde::{Deserialize, Serialize};
+
 use crate::agent::Agent;
 
 /// How much the agent may do without asking.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PermissionMode {
     /// Asks before edits and commands.
     #[default]

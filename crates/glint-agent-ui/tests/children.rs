@@ -694,6 +694,7 @@ fn who_gets_the_tools(cx: &mut TestAppContext) {
         codex: String::new(),
         session: None,
         max: 0,
+        chat: false,
     };
     let (_, far) = open_chat(cx, &world.root, "/nonexistent/claude", Place::Local);
     assert!(glints(&far, cx).is_some());

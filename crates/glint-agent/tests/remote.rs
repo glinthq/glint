@@ -66,6 +66,7 @@ fn remote(world: &World, claude: &Path) -> Remote {
         codex: String::new(),
         session: None,
         max: 0,
+        chat: false,
     }
 }
 

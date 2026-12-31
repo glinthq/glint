@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glint_platform::remote::{Command, Machine};
+use glint_platform::remote::{Command, LINK_ENDS, LINK_NOTES, Machine};
 
 use crate::Profile;
 use crate::agent::Agent;
@@ -41,6 +41,10 @@ pub struct Remote {
     pub session: Option<String>,
     /// The most sessions this machine may keep running there (`maxAgents`).
     pub max: u32,
+    /// It is an ordinary chat's, not a task's ([`crate::Session::work_there`]): the link's helper
+    /// waits for a machine that is away, and says how the session stands
+    /// ([`glint_platform::remote::LinkNote`]).
+    pub chat: bool,
 }
 
 impl Remote {
@@ -125,7 +129,15 @@ impl Remote {
                 .into_iter()
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect(),
-            env: Vec::new(),
+            // The helper's own, not the agent's.
+            env: match (self.chat, agent) {
+                (false, _) => Vec::new(),
+                (true, Agent::Claude) => vec![(LINK_NOTES.into(), "1".into())],
+                (true, _) => vec![
+                    (LINK_NOTES.into(), "1".into()),
+                    (LINK_ENDS.into(), "1".into()),
+                ],
+            },
             cwd: local_folder(),
             without_env: &[],
             untrusted_args: None,
