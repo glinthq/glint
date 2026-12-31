@@ -413,6 +413,20 @@ pub(crate) const NESTED_SESSION_VARS: &[&str] = &[
 /// on.
 pub const CHECKPOINTS: &[(&str, &str)] = &[("CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "true")];
 
+/// The variables Claude Code gets on another machine: `task` are those of its task there.
+pub(crate) fn remote_env(
+    remote: &crate::remote::Remote,
+    profile: Option<&crate::Profile>,
+    task: &[(String, String)],
+) -> Vec<(String, String)> {
+    CHECKPOINTS
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .chain(remote.profile_env(profile))
+        .chain(task.iter().cloned())
+        .collect()
+}
+
 impl Process {
     /// A new empty task view needs the output the old window had not processed.
     pub(crate) fn take_up(options: SpawnOptions, signal: Arc<Signal>) -> Option<Self> {
@@ -441,11 +455,7 @@ impl Process {
         if let Some(remote) = &options.remote {
             // There: the same arguments, the checkpoints and the profile's folder of that
             // machine; nothing of this machine's folder is read for it.
-            let env = CHECKPOINTS
-                .iter()
-                .map(|(name, value)| (name.to_string(), value.to_string()))
-                .chain(remote.profile_env(options.profile.as_ref()))
-                .collect();
+            let env = remote_env(remote, options.profile.as_ref(), env);
             return Self::launch(
                 remote.launch(Agent::Claude, options.args(), env),
                 protocol::parse,

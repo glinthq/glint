@@ -12,13 +12,15 @@ use gpui_kit::App;
 
 use super::work::make_work_tasks;
 use crate::demo::Demo;
-use crate::scene::{Scene, Step, StepFn, scene, step};
+use crate::scene::{Scene, Step, StepFn, click_on, scene, step};
 
 /// The scenes of this file drawn in the light theme too.
 pub(crate) const LIGHT: &[&str] = &[
     // Agents on another machine.
     "machines",
     "work-on-pc",
+    "work-on-pc-away",
+    "work-where-reasons",
     "remote-file",
 ];
 
@@ -35,6 +37,26 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
         ("send-list", SendShot::List, glint_l10n::Locale::En),
         ("send-status", SendShot::Status, glint_l10n::Locale::En),
         ("ru-send-where", SendShot::Where, glint_l10n::Locale::Ru),
+        (
+            "work-where-reasons",
+            SendShot::Reasons,
+            glint_l10n::Locale::En,
+        ),
+        (
+            "ru-work-where-reasons",
+            SendShot::Reasons,
+            glint_l10n::Locale::Ru,
+        ),
+        (
+            "work-where-loop",
+            SendShot::LoopReasons,
+            glint_l10n::Locale::En,
+        ),
+        (
+            "work-on-pc-away",
+            SendShot::NoAnswer,
+            glint_l10n::Locale::En,
+        ),
     ] {
         scenes.push(Scene {
             fresh: true,
@@ -282,6 +304,8 @@ fn place_on_pc(root: &Path, name: &str) -> Result<(), Box<dyn Error>> {
         project: r"D:\glint-work\glint".into(),
         worktree: format!(r"D:\glint-work\.glint-worktrees\glint\{name}"),
         shell: "windows:powershell".into(),
+        copy: None,
+        unfinished: false,
     };
     let dir = glint_pickers::machines::task_dir(&data, root, name);
     std::fs::create_dir_all(&dir)?;
@@ -317,12 +341,50 @@ enum SendShot {
     List,
     /// The status bar with both machines, Home PC in use.
     Status,
+    /// The menu of Where on a new task, with a laptop that has no Glint.
+    Reasons,
+    /// The same on a task that works in rounds.
+    LoopReasons,
+    /// The board and the panel on a task there while Home PC does not answer.
+    NoAnswer,
 }
 
 /// The settings of the scenes of sending tasks to a PC: one PC paired by code.
 const SEND_SETTINGS: &str = r#"{ "glint.machines": [{ "id": "pc", "name": "Home PC", "kind": "link",
     "key": "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c", "addresses": ["192.168.1.20:47107"], "folder": "~/GlintWork",
     "maxAgents": 4 }] }"#;
+
+/// Tasks in `task.json`: 071 a new one, 072 one that works in rounds, 073 one an agent builds.
+fn make_new_tasks(root: &Path) -> Result<(), Box<dyn Error>> {
+    for (number, name, stage, title) in [
+        (71, "071-dark-icons", "plan", "Icons for the dark theme"),
+        (72, "072-green-tests", "plan", "Make the tests green"),
+        (73, "073-quiet-log", "in-progress", "A quieter log"),
+    ] {
+        let dir = root.join("tasks").join(name);
+        std::fs::create_dir_all(&dir)?;
+        let text = format!("---\nstage: {stage}\ncreated: 2026-12-14\n---\n# {title}");
+        glint_tasks::json::create(&dir, number, &text, None)?;
+        if number == 73 {
+            // An agent built it for a while before the machine went away.
+            glint_tasks::json::update(&dir, |document| {
+                document["chats"] = serde_json::json!([{
+                    "id": "c-1", "agent": "claude", "role": "builder", "session": "away-73"
+                }]);
+                Ok(())
+            })?;
+        }
+        if number == 72 {
+            glint_tasks::json::update(&dir, |document| {
+                document["loop"] = serde_json::json!({
+                    "check": "cargo test", "rounds": 20, "state": "running", "why": null, "log": []
+                });
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
 
 fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
     use glint_tabs::items::work::BoardItem;
@@ -340,6 +402,13 @@ fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
         };
         if let Err(err) = make_work_tasks(&root) {
             eprintln!("work tasks: {err}");
+        }
+        let new = matches!(
+            shot,
+            SendShot::Reasons | SendShot::LoopReasons | SendShot::NoAnswer
+        );
+        if new && let Err(err) = make_new_tasks(&root) {
+            eprintln!("new tasks: {err}");
         }
         // The scenes draw tasks; no agent starts for them.
         ws.pause_runner();
@@ -362,6 +431,7 @@ fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
                 running: 1,
                 limit: 2,
                 in_use: false,
+                has_glint: true,
             },
             MachineCount {
                 id: "pc".into(),
@@ -369,8 +439,20 @@ fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
                 running: 1,
                 limit: 4,
                 in_use,
+                has_glint: true,
             },
         ];
+        let mut machines = machines;
+        if matches!(shot, SendShot::Reasons | SendShot::LoopReasons) {
+            machines.push(MachineCount {
+                id: "laptop".into(),
+                name: "Old laptop".into(),
+                running: 0,
+                limit: 1,
+                in_use: false,
+                has_glint: false,
+            });
+        }
         let mut away = HashMap::new();
         if shot == SendShot::Away {
             away.insert(
@@ -392,9 +474,23 @@ fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
                 },
             );
         }
-        ws.show_places(&[(66, "pc")], machines, away, moves, HashMap::new(), cx);
+        if shot == SendShot::NoAnswer {
+            let note = glint_work_ui::RunNote::NoAnswer {
+                machine: "Home PC".into(),
+                as_of: Some(std::time::SystemTime::now() - Duration::from_secs(12 * 60)),
+            };
+            ws.show_runner_state(HashMap::from([(73, note)]), HashMap::new(), (1, 6), cx);
+        }
+        let on: &[(u32, &str)] = match shot {
+            SendShot::NoAnswer => &[(73, "pc")],
+            _ => &[(66, "pc")],
+        };
+        ws.show_places(on, machines, away, moves, HashMap::new(), cx);
         match shot {
             SendShot::Where | SendShot::Move => ws.show_task(66, window, cx),
+            SendShot::Reasons => ws.show_task(71, window, cx),
+            SendShot::LoopReasons => ws.show_task(72, window, cx),
+            SendShot::NoAnswer => ws.show_task(73, window, cx),
             SendShot::Away | SendShot::Status => {
                 if let Some(board) = board(ws, cx) {
                     board.update(cx, |board, cx| board.select(66, cx));
@@ -425,6 +521,11 @@ fn send_steps(shot: SendShot, locale: glint_l10n::Locale) -> Vec<Step> {
             }
         }
     }));
+    steps.push(step(|_, _, _| {}));
+    if matches!(shot, SendShot::Reasons | SendShot::LoopReasons) {
+        steps.push(click_on("task-where"));
+        steps.push(step(|_, _, _| {}));
+    }
     steps.push(step(|_, _, _| {}));
     steps
 }

@@ -164,6 +164,8 @@ fn next_step_first(cx: &mut TestAppContext) {
         (&build, &quiet, Turn::Queued(Waits::Stopped), "Stopped", "You stopped it.", "Start Now"),
         (&build, &quiet, Turn::Queued(Waits::Machine(pc())),
             "Waiting for Home PC", "Home PC does not answer. Glint tries again every minute.", ""),
+        (&build, &quiet, Turn::Queued(Waits::Unread { machine: pc(), why: "disk full".into() }),
+            "Waiting for Home PC", "What happened on Home PC cannot be read: disk full", ""),
         (&build, &quiet, Turn::Queued(Waits::Busy(pc())),
             "Home PC busy", "Home PC is busy or someone is using it", "Start Now"),
         (&review, &quiet, Turn::Queued(Waits::Merging), "Merging", "Glint merges the branch now.", "Merging"),
@@ -274,6 +276,7 @@ fn roles_tell_the_truth(cx: &mut TestAppContext) {
         },
         reviewer: true,
         machines: Vec::new(),
+        only_here: Vec::new(),
     };
     let time = |hour, minute| -> SystemTime {
         let time = chrono::Local.with_ymd_and_hms(2026, 1, 5, hour, minute, 0);

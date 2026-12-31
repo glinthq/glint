@@ -702,6 +702,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let links = self.chat_links();
         let tasks = self.work().snapshot.tasks.clone();
         self.clean_up_done(&tasks, &project_settings, cx);
+        self.finish_there(&tasks, settings, cx);
         self.loops_pass(&tasks, cx);
         // Runs of a template that changed nothing close instead of their review.
         let held = self.hold_empty_runs(&tasks, cx);
@@ -748,8 +749,10 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         // as one that stopped without deciding.
         let reads = self.work().reads;
         let mut read_again = false;
-        for chat in self.work_mut().runner.review_chats.values_mut() {
+        let unread = self.unread_turns();
+        for (number, chat) in &mut self.work_mut().runner.review_chats {
             if chat.finished_at.is_none()
+                && !unread.contains(number)
                 && chat
                     .view
                     .upgrade()
@@ -1030,7 +1033,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 }
             }
         }
-        self.note_lost_machines(&tasks, &mut runs, settings);
+        self.note_lost_machines(&tasks, &mut runs, settings, cx);
         for (number, why) in &self.work().runner.failed {
             runs.insert(*number, RunNote::Failed(why.clone()));
         }
@@ -1192,6 +1195,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
     /// records it as its role's latest chat; forgets the ones that were closed.
     fn link_runner_chats(&mut self, cx: &mut Context<Self>) {
         let mut to_link = Vec::new();
+        let unread = self.unread_turns();
         let work = self.work_mut();
         let snapshot = &work.snapshot;
         let runner = &mut work.runner;
@@ -1242,7 +1246,10 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     let thread = view.read(cx).session().thread();
                     if view.read(cx).is_working() {
                         chat.turn_recorded = false;
-                    } else if !chat.turn_recorded && finished_a_turn(view.read(cx)) {
+                    } else if !chat.turn_recorded
+                        && finished_a_turn(view.read(cx))
+                        && !unread.contains(number)
+                    {
                         chat.turn_recorded = true;
                         let text = thread
                             .entries()
@@ -1506,6 +1513,16 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 _ => template,
             }
         };
+        // The copy the agent works with on another machine.
+        let copy = self
+            .work()
+            .runner
+            .machines
+            .placed
+            .get(&entry.task.name)
+            .filter(|_| there && entry.is_json())
+            .map(|(placed, _)| move |below: &str| placed.in_copy(below));
+        let in_copy = |below: &str| copy.as_ref().and_then(|path| path(below));
         let folder = self.work().snapshot.folder.join(&entry.task.name);
         // A Markdown task that git does not have is not in the agent's worktree, so a path from
         // there would name nothing. A text that names the task's files ({task}/task.md in the
@@ -1520,7 +1537,9 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     .and_then(|b| b.worktree.as_ref())
                     .is_some_and(|tree| folder.starts_with(tree))
             });
-        let task_path = if entry.is_json() || away {
+        let task_path = if let Some(copy) = in_copy("") {
+            copy
+        } else if entry.is_json() || away {
             entry
                 .folder
                 .as_deref()
@@ -1540,35 +1559,36 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 if entry.is_json() {
                     // A versioned spec belongs to the agent's checkout, where
                     // the planner committed it, even before it reaches main.
+                    let dir = entry.folder.as_deref().unwrap_or(&folder);
                     entry
                         .checkout
                         .as_deref()
                         .and_then(|root| {
-                            glint_tasks::json::project_spec(
-                                Path::new(&task_path),
-                                root,
-                                Path::new(&p),
-                            )
+                            glint_tasks::json::project_spec(dir, root, Path::new(&p))
+                                .map(glint_tasks_path)
                         })
-                        .map_or_else(
-                            || Path::new(&task_path).join(&p).display().to_string(),
-                            glint_tasks_path,
-                        )
+                        .or_else(|| in_copy(&p))
+                        .unwrap_or_else(|| Path::new(&task_path).join(&p).display().to_string())
                 } else {
                     p
                 }
             })
-            .unwrap_or_else(|| {
-                entry.folder.as_ref().map_or_else(
-                    || format!("{task_path}/spec.md"),
-                    |dir| dir.join("spec.md").display().to_string(),
-                )
+            .unwrap_or_else(|| match (in_copy("spec.md"), &entry.folder) {
+                (Some(spec), _) => spec,
+                (None, Some(dir)) => dir.join("spec.md").display().to_string(),
+                (None, None) => format!("{task_path}/spec.md"),
             });
         let base = entry
             .branch
             .as_ref()
             .and_then(|b| b.base.clone())
             .unwrap_or_else(|| "main".to_owned());
+        // The clone there has the base only as `origin` has it.
+        let base = if in_copy("").is_some() && !base.starts_with("origin/") {
+            format!("origin/{base}")
+        } else {
+            base
+        };
         // The lessons beside the tasks: in `tasks/` while a project's tasks are still there.
         let mut placed = glint_tasks::Config::new(&settings.work_folder, &[])
             .with_lessons(&settings.work_lessons);
@@ -1750,10 +1770,11 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let configured_ssh = settings.glint.ssh_path.clone();
         let made = cx.background_spawn(async move {
             let ssh = glint_pickers::machines::ssh_program(&configured_ssh);
-            if there_already {
-                let found = glint_pickers::machines::placed_tasks(&take.data, &take.project)
-                    .into_iter()
-                    .find(|(placed, _)| placed.task == name);
+            let record = || glint_pickers::machines::placed_task(&take.data, &take.project, &name);
+            let found = there_already.then(record);
+            // Its setup there failed before: the take goes on from there.
+            let unfinished = matches!(&found, Some(Some((placed, _))) if placed.unfinished);
+            if let Some(found) = found.filter(|_| !unfinished) {
                 // Its agent may still run in its session there: the sessions are read before its
                 // chat starts, so the chat takes it up.
                 let sessions = (take.settings.kind == glint_settings::settings::MachineKind::Link)
@@ -1765,17 +1786,24 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     .flatten();
                 return match found {
                     Some((placed, dir)) => Ok((placed, dir, ssh, sessions)),
-                    None => Err(glint_pickers::machines::Refusal::Failed(format!(
-                        "The record of {name} on {} is gone.",
-                        take.settings.shown_name()
-                    ))),
+                    None => Err((
+                        glint_pickers::machines::Refusal::Failed(format!(
+                            "The record of {name} on {} is gone.",
+                            take.settings.shown_name()
+                        )),
+                        None,
+                    )),
                 };
             }
-            let take = glint_pickers::machines::Take {
+            let taken = glint_pickers::machines::Take {
                 ssh: ssh.clone(),
-                ..take
+                ..take.clone()
             };
-            glint_pickers::machines::take_there(&take).map(|(placed, dir)| (placed, dir, ssh, None))
+            match glint_pickers::machines::take_there(&taken) {
+                Ok((placed, dir)) => Ok((placed, dir, ssh, None)),
+                // What is there already, for the fixer.
+                Err(refusal) => Err((refusal, record().map(|(placed, dir)| (placed, dir, ssh)))),
+            }
         });
         let handle = self.work().window;
         let work_id = self.work().id;
@@ -1797,7 +1825,10 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                                 this.remember_placed(placed.clone(), dir.clone(), ssh.clone());
                                 Some((placed, dir, ssh))
                             }
-                            Err(refusal) => {
+                            Err((refusal, begun)) => {
+                                if let Some((placed, dir, ssh)) = begun {
+                                    this.remember_placed(placed, dir, ssh);
+                                }
                                 this.refused_there(number, &machine, refusal, cx);
                                 None
                             }
@@ -2123,15 +2154,39 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     (remote.cwd.clone(), remote.name.clone())
                 }
             };
-            view.update(cx, |view, _| view.bind_task(&dir, role));
-            let chat = serde_json::json!({"agent":agent,"profile":profile,"role":role,"machine":machine,"folder":cwd,"title":start.prompt.lines().next()});
-            let (tx, rx) = futures_channel::oneshot::channel();
-            let waiting = ChatReady {
-                sender: tx,
-                round_of: start.round_of.clone(),
+            let name = entry.task.name.clone();
+            let there = match &at {
+                super::work_machines::ChatAt::Here { .. } => None,
+                super::work_machines::ChatAt::There { .. } => Some(
+                    self.work()
+                        .runner
+                        .machines
+                        .placed
+                        .get(&name)
+                        .and_then(|(placed, _)| placed.in_copy("")),
+                ),
             };
-            document = Some(ChatLog::start(dir, chat, Some(waiting), cx));
-            ready = Some(rx);
+            match there {
+                None => view.update(cx, |view, _| view.bind_task(&dir, role)),
+                Some(copy) => {
+                    if let Some(copy) = copy {
+                        view.update(cx, |view, _| view.bind_task_there(&copy, role));
+                    }
+                    self.exchange_before_messages(&view, &name, cx);
+                }
+            }
+            let chat = serde_json::json!({"agent":agent,"profile":profile,"role":role,"machine":machine,"folder":cwd,"title":start.prompt.lines().next()});
+            // A chat here waits for its record; one there starts at once, and its log says itself
+            // when it could not be written.
+            let waiting = matches!(at, super::work_machines::ChatAt::Here { .. }).then(|| {
+                let (tx, rx) = futures_channel::oneshot::channel();
+                ready = Some(rx);
+                ChatReady {
+                    sender: tx,
+                    round_of: start.round_of.clone(),
+                }
+            });
+            document = Some(ChatLog::start(dir, chat, waiting, cx));
         }
         if let Some((picks, ultracode, runs)) = restore {
             for (agent, choice) in picks {
@@ -2144,7 +2199,10 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let prompt = &task_prompt(
             start.prompt,
             view.read(cx).session().agent(),
-            glint_platform::Platform::native(),
+            match &at {
+                super::work_machines::ChatAt::Here { .. } => glint_platform::Platform::native(),
+                super::work_machines::ChatAt::There { remote, .. } => remote.machine.platform,
+            },
         );
         // A task moved from another machine carries its chats' history.
         let carried = self.work_mut().runner.carried.remove(&number);
@@ -2381,12 +2439,13 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                         .insert(view.entity_id());
                 }
                 view.update(cx, |view, cx| {
+                    let platform = view
+                        .remote()
+                        .map_or_else(glint_platform::Platform::native, |remote| {
+                            remote.machine.platform
+                        });
                     view.send_text(
-                        &task_prompt(
-                            text.to_owned(),
-                            view.session().agent(),
-                            glint_platform::Platform::native(),
-                        ),
+                        &task_prompt(text.to_owned(), view.session().agent(), platform),
                         cx,
                     )
                 });
@@ -2642,9 +2701,13 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let locale = glint_ui::locale(cx);
         let configured_ssh = settings.ssh_path.clone();
         let name = machine_settings.shown_name().to_owned();
+        let exchange = self.exchange_of(&entry.task.name, settings, cx);
         let opened = cx.background_spawn(async move {
             let ssh = glint_pickers::machines::ssh_program(&configured_ssh);
             let machine = glint_pickers::machines::machine_of(&placed, &machine_settings, &ssh);
+            if let Some(exchange) = exchange {
+                exchange.exchange()?;
+            }
             glint_pickers::machines::push_there(&machine, &placed, &root, &config.git)?;
             match client {
                 Some(client) => open_pull_request(
@@ -2982,6 +3045,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         self.run_queue(cx);
         let locale = glint_ui::locale(cx);
         let there_id = placed.machine.clone();
+        let exchange = self.exchange_of(&entry.task.name, &settings.glint, cx);
         let merged = cx.background_spawn(async move {
             let ssh = glint_pickers::machines::ssh_program(&configured_ssh);
             let machine = glint_pickers::machines::machine_of(&placed, &machine_settings, &ssh);
@@ -3008,6 +3072,12 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     failure: None,
                 },
             };
+            if let Some(exchange) = &exchange {
+                exchange.exchange().map_err(|why| MergeStop {
+                    why: why.to_string(),
+                    failure: None,
+                })?;
+            }
             glint_pickers::machines::push_there(&machine, &placed, &root, &config.git)
                 .map_err(pushed)?;
             let here = dir.with_extension("merge");
@@ -3028,15 +3098,18 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 checks_running,
                 locale,
             })?;
+            let mut left = None;
             if matches!(end, MergeEnd::Merged) {
                 glint_pickers::machines::remove_here(&root, &checkout, &config.git);
-                if let Err(why) =
+                if let Some(exchange) = &exchange {
+                    left = exchange.leave(true);
+                } else if let Err(why) =
                     glint_pickers::machines::remove_there(&machine, &placed, &dir, true)
                 {
                     log::warn!("machines: could not clean up {}: {why}", placed.task);
                 }
             }
-            Ok::<_, MergeStop>((end, placed.task))
+            Ok::<_, MergeStop>((end, placed.task, left))
         });
         let work_id = self.work().id;
         let folder = self.work().snapshot.folder.clone();
@@ -3048,19 +3121,22 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                         return;
                     }
                     match merged {
-                        Ok((MergeEnd::Merged, task)) => {
+                        Ok((MergeEnd::Merged, task, left)) => {
+                            if let Some(left) = left {
+                                this.say_left_there(left, cx);
+                            }
                             this.work_mut().runner.merges.remove(&number);
                             this.work_mut().runner.machines.placed.remove(&task);
                             this.after_merge(number, cx);
                         }
-                        Ok((MergeEnd::WhenReady, _)) => {
+                        Ok((MergeEnd::WhenReady, ..)) => {
                             this.work_mut()
                                 .runner
                                 .merges
                                 .insert(number, MergeProgress::WhenReady);
                             this.tick_checks(cx);
                         }
-                        Ok((MergeEnd::NoWorktree, _)) => {
+                        Ok((MergeEnd::NoWorktree, ..)) => {
                             this.work_mut().runner.merges.remove(&number);
                             this.notify_no_worktree(cx);
                         }
@@ -3712,6 +3788,66 @@ fn agent_start_failure(
 #[cfg(test)]
 mod prompt_tests {
     use super::*;
+
+    /// The agent's commands and the copy's paths are as its machine writes them, not this one.
+    #[test]
+    fn the_prompt_is_written_for_the_machine() {
+        use glint_pickers::machines::{Placed, copies::CopyThere};
+        let on = |shell: &str, folder: &str| Placed {
+            machine: "pc".into(),
+            task: "001-x".into(),
+            branch: "glint/001-x".into(),
+            project: "work/app".into(),
+            worktree: "work/app/.glint/worktrees/001-x".into(),
+            shell: shell.into(),
+            copy: Some(CopyThere {
+                guest: "1".into(),
+                folder: folder.into(),
+                checkout: "work/app/.glint/worktrees/001-x".into(),
+                tasks: ".glint/tasks".into(),
+            }),
+            unfinished: false,
+        };
+        let windows = on(
+            "windows:powershell",
+            r"D:\work\app\.glint\guest-tasks\001-x",
+        );
+        let linux = on("linux:posix", "/home/me/work/app/.glint/guest-tasks/001-x");
+        for (placed, platform, agent, words) in [
+            (
+                &windows,
+                glint_platform::Platform::Windows,
+                Agent::Codex,
+                r#"In D:\work\app\.glint\guest-tasks\001-x run `& "$env:GLINT" task show`, then read D:\work\app\.glint\guest-tasks\001-x\notes\a.md."#,
+            ),
+            (
+                &windows,
+                glint_platform::Platform::Windows,
+                Agent::Claude,
+                r#"In D:\work\app\.glint\guest-tasks\001-x run `"$GLINT" task show`, then read D:\work\app\.glint\guest-tasks\001-x\notes\a.md."#,
+            ),
+            (
+                &linux,
+                glint_platform::Platform::Linux,
+                Agent::Codex,
+                r#"In /home/me/work/app/.glint/guest-tasks/001-x run `"$GLINT" task show`, then read /home/me/work/app/.glint/guest-tasks/001-x/notes/a.md."#,
+            ),
+        ] {
+            let filled = fill(
+                r#"In {task} run `"$GLINT" task show`, then read {spec}."#,
+                &Filled {
+                    task: &placed.in_copy("").expect("a copy"),
+                    number: 1,
+                    title: "X",
+                    spec: &placed.in_copy("notes/a.md").expect("a copy"),
+                    lessons: "",
+                    base: "origin/main",
+                    round: 1,
+                },
+            );
+            assert_eq!(task_prompt(filled, agent, platform), words);
+        }
+    }
 
     #[test]
     fn windows_claude_keeps_bash() {

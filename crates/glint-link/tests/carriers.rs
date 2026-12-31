@@ -140,6 +140,16 @@ fn same_on_both() {
     let by_ssh = calls(&over_ssh, &ssh_base);
     let by_link = calls(&over_link, &link_base);
     assert_eq!(by_link, by_ssh);
+    // Only a Glint there says a file's time.
+    let base = link_base.display().to_string();
+    let files = over_link.stat_text(&base).expect("listed");
+    let file: glint_link::wire::FileInfo =
+        serde_json::from_str(files.lines().next().expect("a file")).expect("a file's line");
+    assert_eq!((file.name.as_str(), file.len), ("a/b c.txt", 8));
+    assert!(file.modified > 0);
+    over_ssh
+        .stat_text(&ssh_base.display().to_string())
+        .unwrap_err();
 
     // A machine that does not answer is unreachable on both.
     std::fs::write(ssh_home.join(".unreachable"), "").expect("away");

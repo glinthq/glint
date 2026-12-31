@@ -468,6 +468,15 @@ pub fn next_step(
                     ),
                     Vec::new(),
                 ),
+                Waits::Unread { machine, why } => (
+                    tr!(
+                        locale,
+                        "What happened on {machine} cannot be read: {why}",
+                        machine = machine,
+                        why = why
+                    ),
+                    Vec::new(),
+                ),
                 Waits::Busy(machine) => (
                     tr!(
                         locale,

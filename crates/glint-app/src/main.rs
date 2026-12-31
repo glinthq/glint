@@ -12,29 +12,7 @@ fn main() {
         glint_tasks::json::set_data_dir(data);
     }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("task")) {
-        let args = std::env::args().skip(2).collect::<Vec<_>>();
-        let dir = match std::env::var_os("GLINT_TASK") {
-            Some(path) => Ok(std::path::PathBuf::from(path)),
-            None => std::env::current_dir()
-                .map_err(glint_tasks::Error::from)
-                .and_then(|cwd| glint_tasks::json::locate(&cwd)),
-        };
-        let actor = match (std::env::var("GLINT_AGENT"), std::env::var("GLINT_ROLE")) {
-            (Ok(agent), Ok(role)) => format!("{agent} {role}"),
-            _ => "you".into(),
-        };
-        match dir.and_then(|dir| glint_tasks::json::command(&dir, &args, &actor)) {
-            Ok(text) => {
-                if !text.is_empty() {
-                    println!("{text}");
-                }
-                return;
-            }
-            Err(e) => {
-                eprintln!("{e}");
-                std::process::exit(2);
-            }
-        }
+        std::process::exit(glint_tasks::cli::main(std::env::args().skip(2)));
     }
     // A panic in any thread leaves a report for the next start to offer.
     glint_app::crash_notice::install_hook();

@@ -352,6 +352,27 @@ pub fn resolve_executable(path: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate != path && is_executable(candidate))
 }
 
+/// The name of the console program that answers `Glint task` on Windows, beside `Glint.exe`.
+pub const TASK_PROGRAM: &str = "glint-task.exe";
+
+/// The program that answers `Glint task` on `platform` where Glint is `glint`: Glint itself. On
+/// Windows a released Glint has no console, and PowerShell neither waits for such a program nor
+/// has its exit code, so there it is [`TASK_PROGRAM`] beside it, when it was installed.
+pub fn task_program_beside(glint: &Path, platform: Platform) -> PathBuf {
+    let console = glint.with_file_name(TASK_PROGRAM);
+    if platform == Platform::Windows && console.is_file() {
+        console
+    } else {
+        glint.to_path_buf()
+    }
+}
+
+/// [`task_program_beside`] for the running Glint.
+pub fn task_program() -> PathBuf {
+    let glint = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Glint"));
+    task_program_beside(&glint, Platform::native())
+}
+
 /// Whether `program` can be started: a path to a runnable file, or a name in `PATH`.
 pub fn runs(program: &str) -> bool {
     let path = Path::new(program);

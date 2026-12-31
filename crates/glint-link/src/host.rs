@@ -28,7 +28,7 @@ use crate::keys::{Identity, PublicKey};
 use crate::pairing::{self, Codes, PairInfo};
 use crate::program::{News, Output, Program};
 use crate::tls::{self, Channel};
-use crate::wire::{Frame, Msg};
+use crate::wire::{FileInfo, Frame, Msg};
 
 /// The file of the host's folder that lists the Glints paired with it.
 pub const CLIENTS_FILE: &str = "clients.json";
@@ -68,6 +68,9 @@ pub struct HostConfig {
     /// The `PATH` programs run with: the login shell's, as a terminal has it, so that an
     /// agent CLI and the tools it runs are found as in a terminal there. None: Glint's own.
     pub path: Option<std::ffi::OsString>,
+    /// The program that answers `Glint task` here: what a program started for a task gets as `GLINT`,
+    /// whatever the other Glint sends, and what [`OWN_GLINT`] runs.
+    pub glint: PathBuf,
     /// The secret a local Glint gives to stop this host ([`ask_to_stop`]): the window's
     /// Glint stops the one left running after Glint was closed, to host in its place.
     pub stop_token: Option<String>,
@@ -82,6 +85,24 @@ pub struct HostConfig {
     pub only_when_idle: bool,
     /// What it reads its load and idle time from: this machine, or a test's stand-in.
     pub sensor: Sensor,
+}
+
+/// The name another Glint runs this machine's own Glint by: it does not know where it is.
+pub const OWN_GLINT: &str = "$GLINT";
+
+/// `program` and `env` of a request with this machine's `glint` in place of the asking one's.
+fn with_own_glint(
+    glint: &Path,
+    program: String,
+    mut env: Vec<(String, String)>,
+) -> (String, Vec<(String, String)>) {
+    let own = program == OWN_GLINT;
+    let glint = glint.display().to_string();
+    if own || env.iter().any(|(name, _)| name == "GLINT_TASK") {
+        env.retain(|(name, _)| name != "GLINT");
+        env.push(("GLINT".into(), glint.clone()));
+    }
+    (if own { glint } else { program }, env)
 }
 
 /// How long nobody must have used a host before it takes new tasks with
@@ -131,6 +152,7 @@ impl HostConfig {
             code_lifetime: pairing::CODE_LIFETIME,
             clock: Arc::new(Instant::now),
             path: None,
+            glint: glint_platform::process::task_program(),
             stop_token: None,
             session_log: home().join("GlintWork").join(".glint-sessions"),
             log_limit: crate::sessions::LOG_LIMIT,
@@ -735,6 +757,7 @@ fn serve_link(
                 cwd,
                 env,
             } => {
+                let (program, env) = with_own_glint(&inner.config.glint, program, env);
                 let live = inner.next.fetch_add(1, Ordering::SeqCst);
                 lock(&inner.live).push(Live {
                     id: live,
@@ -767,6 +790,7 @@ fn serve_link(
                 cwd,
                 env,
             } => {
+                let (program, env) = with_own_glint(&inner.config.glint, program, env);
                 let starting = crate::sessions::Start {
                     program: &program,
                     args: &args,
@@ -872,8 +896,12 @@ fn answer(request: Msg) -> (Msg, Option<Vec<u8>>) {
             let mut files = Vec::new();
             if root.is_dir() {
                 list(&root, "", &mut files);
+            } else if let Some(name) = root.file_name()
+                && root.is_file()
+            {
+                files.push(info(&root, name.to_string_lossy().into_owned()));
             }
-            files.sort();
+            files.sort_by(|a, b| a.name.cmp(&b.name));
             (Msg::Files { files }, None)
         }
         Msg::MakeDir { path } => match std::fs::create_dir_all(resolve(&path)) {
@@ -901,8 +929,21 @@ fn answer(request: Msg) -> (Msg, Option<Vec<u8>>) {
     }
 }
 
+fn info(path: &Path, name: String) -> FileInfo {
+    let meta = std::fs::metadata(path).ok();
+    FileInfo {
+        name,
+        len: meta.as_ref().map_or(0, std::fs::Metadata::len),
+        modified: meta
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|since| u64::try_from(since.as_nanos()).ok())
+            .unwrap_or_default(),
+    }
+}
+
 /// The files under `dir`, relative to the listed folder with `/`.
-fn list(dir: &Path, prefix: &str, files: &mut Vec<String>) {
+fn list(dir: &Path, prefix: &str, files: &mut Vec<FileInfo>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -915,12 +956,12 @@ fn list(dir: &Path, prefix: &str, files: &mut Vec<String>) {
         };
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => list(&entry.path(), &relative, files),
-            Ok(kind) if kind.is_file() => files.push(relative),
+            Ok(kind) if kind.is_file() => files.push(info(&entry.path(), relative)),
             // A link to a file counts as the file, as `find -type f` would not; one to a
             // folder is not followed.
             Ok(_) => {
                 if entry.path().is_file() {
-                    files.push(relative);
+                    files.push(info(&entry.path(), relative));
                 }
             }
             Err(_) => {}

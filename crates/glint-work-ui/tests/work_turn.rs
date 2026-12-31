@@ -155,6 +155,13 @@ fn every_state_has_one_turn() {
             (building, vec![], Run(RunNote::Queued(Wait::Owns(12, "src".into()))), "Waits for 012"),
             (building, vec![], Run(RunNote::Stopped), "Stopped"),
             (building, vec![], Run(RunNote::WaitingFor(pc())), "Waiting for Home PC"),
+            // Its agent may be at work there, so it is not idle.
+            (
+                building,
+                vec![stands(Claude, State::Idle)],
+                Run(RunNote::NoAnswer { machine: pc(), as_of: None }),
+                "Waiting for Home PC",
+            ),
             (building, vec![], Run(RunNote::Busy(pc())), "Home PC busy"),
             ("stage: review", vec![], Merge(MergeProgress::Merging), "Merging"),
             ("stage: review", vec![], Merge(MergeProgress::WhenReady), "Merges when checks pass"),

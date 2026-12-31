@@ -5,7 +5,7 @@
 //! them, the builder ticks them. The events are the machine's ([`glint_tasks::activity`]),
 //! written by the workspace as it sees the task change.
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use glint_l10n::{Locale, tr, trn};
 use glint_tasks::Stage;
@@ -127,6 +127,66 @@ pub fn event_text(event: &Event, locale: Locale) -> String {
         ),
         Kind::Retry => tr!(locale, "Asked to run the failed step again").to_string(),
         Kind::Retried => tr!(locale, "Ran the failed step again").to_string(),
+        Kind::Late {
+            machine,
+            set,
+            when,
+            stage,
+        } => tr!(
+            locale,
+            "{machine}: set {set} at {time}, after the task had moved to {stage}",
+            machine = machine,
+            set = asked_name(set, locale),
+            time = super::age::clock(UNIX_EPOCH + Duration::from_secs(*when)),
+            stage = asked_name(stage, locale)
+        ),
+        Kind::StepGone { machine, step } => tr!(
+            locale,
+            "{machine}: marked a step that is not in the task any more: {step}",
+            machine = machine,
+            step = step
+        ),
+        Kind::Skipped {
+            machine,
+            entry,
+            why,
+        } => tr!(
+            locale,
+            "{machine}: command {n} was not made here: {why}",
+            machine = machine,
+            n = entry,
+            why = why
+        ),
+        Kind::KeptBoth {
+            machine,
+            file,
+            beside,
+        } => tr!(
+            locale,
+            "{file} changed here and on {machine}: the other version is in {beside}",
+            file = file,
+            machine = machine,
+            beside = beside
+        ),
+        Kind::StartedFrom { base, commits } => trn!(
+            locale,
+            *commits as usize,
+            "Started from {base}: {n} commit here is not pushed",
+            "Started from {base}: {n} commits here are not pushed",
+            base = base
+        ),
+    }
+}
+
+/// What an agent asked for, as the interface names it: a stage, or a word of the task's own.
+fn asked_name(set: &str, locale: Locale) -> String {
+    match set {
+        "ready" => tr!(locale, "the plan ready", in "activity").to_string(),
+        "reviewed" => tr!(locale, "the review done", in "activity").to_string(),
+        _ => Stage::parse(set).map_or_else(
+            || set.to_owned(),
+            |stage| super::stage_name(stage, locale).to_string(),
+        ),
     }
 }
 

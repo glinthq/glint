@@ -22,7 +22,8 @@ pub enum Place {
         /// Its branch; `None` when detached.
         branch: Option<String>,
     },
-    /// In a worktree on another machine, read from its local mirror.
+    /// In a worktree on another machine: a `task.md` task's files are read from its local mirror,
+    /// a `task.json` task's folder stays in the main checkout ([`crate::guest`]).
     Machine {
         /// The machine's id.
         machine: String,
@@ -235,12 +236,22 @@ impl Index {
     /// The task folder of `task`'s live copy on disk; `None` when it is only on a branch.
     pub fn folder_of(&self, task: &Task) -> Option<PathBuf> {
         let checkout = match &task.live {
+            Place::Machine { .. } if task.file.document.is_some() => self.project.clone(),
             Place::Main => self.project.clone(),
             Place::Worktree { path, .. } => path.join(&self.subfolder),
             Place::Machine { machine, branch } => self.mirror_of(machine, branch)?.to_path_buf(),
             Place::Branch { .. } => return None,
         };
         Some(checkout.join(&self.config.folder).join(&task.name))
+    }
+
+    /// The mirror here of the project's folder in the worktree of `task` on another machine, where
+    /// the documents it links in the project are; `None` for a task that is on this one.
+    pub fn mirror(&self, task: &Task) -> Option<&Path> {
+        match &task.live {
+            Place::Machine { machine, branch } => self.mirror_of(machine, branch),
+            _ => None,
+        }
     }
 
     /// The mirror of the worktree on `branch` of the machine `machine`.
@@ -441,13 +452,29 @@ impl Index {
                 .filter_map(|c| c.disk.as_ref())
                 .find(|d| d.join(crate::json::FILE).is_file())
             {
+                // A copy there without a record here, or of a machine that is not set up any more, is
+                // none: the task is here then.
+                let away = crate::json::read(dir).ok().and_then(|document| {
+                    let (machine, _) = crate::json::away(&document)?;
+                    let branch = document["branch"].as_str()?;
+                    let mirror = self.mirror_of(machine, branch)?;
+                    Some((machine.to_owned(), branch.to_owned(), mirror))
+                });
                 let file = crate::json::task_in(dir, |branch, name| {
-                    Some(trees.get(branch)?.join(crate::json::project_spec(
+                    let tree = match &away {
+                        Some((_, _, mirror)) => *mirror,
+                        None => trees.get(branch)?,
+                    };
+                    Some(tree.join(crate::json::project_spec(
                         dir,
                         &self.project,
                         Path::new(name),
                     )?))
                 });
+                let live = match away {
+                    Some((machine, branch, _)) => Place::Machine { machine, branch },
+                    None => Place::Main,
+                };
                 if file
                     .document
                     .as_ref()
@@ -483,8 +510,12 @@ impl Index {
                     file,
                     name,
                     artifacts,
-                    live: Place::Main,
-                    places: vec![Place::Main],
+                    places: if live == Place::Main {
+                        vec![Place::Main]
+                    } else {
+                        vec![live.clone(), Place::Main]
+                    },
+                    live,
                     merged: is_merged,
                 });
                 continue;

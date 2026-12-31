@@ -14,6 +14,9 @@
 //!   task's folder (`checkout/<tasks>/<task folder>/`). [`sync`] reads the files there into
 //!   the mirror; the index reads the mirror as it reads a worktree ([`machine_copies`]),
 //!   and a change is written and committed there first.
+//! - **A `task.json` task** keeps its folder here, and a copy of it goes to the machine instead
+//!   ([`copies`]): nothing of it is committed there, and its mirror holds only the documents it
+//!   links in the project.
 //! - **The branch comes back through `origin`** ([`push_there`]); after the merge the
 //!   worktree there and the mirror go ([`remove_there`]).
 //!
@@ -29,6 +32,8 @@ use glint_platform::remote::{self, Command, Machine, Shell};
 use glint_project::git::remote_machine::{self, Git};
 use glint_settings::settings::{MachineKind, MachineSettings};
 use serde::{Deserialize, Serialize};
+
+pub mod copies;
 
 use glint_base::known_machines::{Known, machines_dir, platform_name, platform_of, remember};
 
@@ -53,6 +58,14 @@ pub struct Placed {
     pub worktree: String,
     /// Its system and shell, as they were when it was taken.
     pub shell: String,
+    /// The copy of a `task.json` task there; `None` for a `task.md` one, whose files are in the
+    /// worktree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<copies::CopyThere>,
+    /// The worktree's setup there did not end well yet: the next take goes on from here. Only for
+    /// a task with a copy, which its fixer there works with meanwhile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfinished: bool,
 }
 
 /// Why a machine cannot take a task now.
@@ -68,6 +81,8 @@ pub enum Refusal {
     Step(Box<glint_tasks::fix::Failure>),
     /// The Glint there runs another version: its version.
     VersionsDiffer(String),
+    /// There is no Glint on the machine, which a `task.json` task needs.
+    NoGlint,
 }
 
 impl std::fmt::Display for Refusal {
@@ -79,6 +94,10 @@ impl std::fmt::Display for Refusal {
             ),
             Refusal::Unreachable(why) | Refusal::Failed(why) => write!(f, "{why}"),
             Refusal::Step(failure) => write!(f, "{}", failure.summary()),
+            Refusal::NoGlint => write!(
+                f,
+                "There is no Glint on that machine, which this task needs. Connect it by code."
+            ),
             Refusal::VersionsDiffer(theirs) => write!(
                 f,
                 "The Glint there runs version {theirs}, this one {}. Update the older one.",
@@ -297,13 +316,32 @@ pub fn placed_tasks(data: &Path, project: &Path) -> Vec<(Placed, PathBuf)> {
     out
 }
 
+impl Placed {
+    /// The system and the shell of the machine, as they were when the task was taken.
+    fn system(&self) -> (Platform, Shell) {
+        self.shell
+            .split_once(':')
+            .and_then(|(platform, shell)| Some((platform_of(platform)?, Shell::parse(shell)?)))
+            .unwrap_or((Platform::Linux, Shell::Posix))
+    }
+
+    /// The path there of `below`, with `/` between its folders, in the copy of a `task.json` task.
+    pub fn in_copy(&self, below: &str) -> Option<String> {
+        let copy = self.copy.as_ref()?;
+        Some(remote::join(self.system().0, &copy.folder, &[below]))
+    }
+}
+
+/// The record of the task `name` on another machine, with its folder here.
+pub fn placed_task(data: &Path, project: &Path, name: &str) -> Option<(Placed, PathBuf)> {
+    placed_tasks(data, project)
+        .into_iter()
+        .find(|(placed, _)| placed.task == name)
+}
+
 /// The machine a record names, as it was when the task was taken, reached through `ssh`.
 pub fn machine_of(placed: &Placed, settings: &MachineSettings, ssh: &Path) -> Machine {
-    let (platform, shell) = placed
-        .shell
-        .split_once(':')
-        .and_then(|(platform, shell)| Some((platform_of(platform)?, Shell::parse(shell)?)))
-        .unwrap_or((Platform::Linux, Shell::Posix));
+    let (platform, shell) = placed.system();
     // A link machine is reached through Glint itself, whatever `ssh` is.
     if settings.kind == MachineKind::Link
         && let Some(data) = glint_base::persistence::data_dir()
@@ -374,6 +412,7 @@ pub fn origin_url(project: &Path, git: &glint_project::git::GitOptions) -> Optio
 }
 
 /// What [`take_there`] is given.
+#[derive(Clone)]
 pub struct Take {
     /// The project's main checkout here.
     pub project: PathBuf,
@@ -395,6 +434,19 @@ pub struct Take {
     pub setup: Option<glint_settings::settings::worktree_setup::WorktreeCommands>,
     /// The language of what a failure says.
     pub locale: glint_l10n::Locale,
+}
+
+impl Take {
+    fn exchange(&self) -> copies::Exchange<'_> {
+        copies::Exchange {
+            project: &self.project,
+            data: &self.data,
+            tasks: &self.config.folder,
+            settings: &self.settings,
+            ssh: &self.ssh,
+            git: &self.config.git,
+        }
+    }
 }
 
 /// Takes the task into a worktree on the machine (see the module's notes); its record and
@@ -427,10 +479,42 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
             })
             .unwrap_or_else(|| "origin/main".into()),
     };
+    let name = glint_tasks::folder_of_number(&take.project, take.number, &take.config)
+        .map_err(|error| Refusal::Failed(error.to_string()));
+    let keeps_folder = name
+        .as_ref()
+        .is_ok_and(|name| copies::keeps_its_folder(&take.project, &take.config.folder, name));
+    if keeps_folder && take.settings.kind != MachineKind::Link {
+        return Err(Refusal::NoGlint);
+    }
     let machine = reach(&take.settings, &take.ssh, &take.data)?;
     // A machine that is away, or runs another Glint, takes nothing: asked once before any step, so
     // the refusal says which it is.
     ping(&machine)?;
+    let name = name?;
+    // A `task.json` task that worked on a branch before goes on there: what the branch has here
+    // is not lost.
+    let worked_on = keeps_folder
+        .then(|| branch_of_document(&take.project.join(&take.config.folder).join(&name)))
+        .flatten();
+    if let Some(branch) = &worked_on
+        && repo
+            .run([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{branch}"),
+            ])
+            .is_ok()
+    {
+        repo.run([
+            "push".to_string(),
+            "--set-upstream".into(),
+            "origin".into(),
+            format!("{branch}:{branch}"),
+        ])
+        .map_err(|error| Refusal::Failed(error.to_string()))?;
+    }
     let mut git = git_on(&machine);
     git.program = "git".into();
     // Two tasks taken on one machine at once would clone into the same folder, or add
@@ -441,9 +525,9 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let project = remote_machine::clone_or_fetch(&git, &take.settings.folder, &url)
         .map_err(|error| clone_refused(&take.settings.folder, error))?;
-    let name = glint_tasks::folder_of_number(&take.project, take.number, &take.config)
-        .map_err(|error| Refusal::Failed(error.to_string()))?;
-    let branch = format!("{}{name}", take.branch_prefix);
+    let branch = worked_on
+        .clone()
+        .unwrap_or_else(|| format!("{}{name}", take.branch_prefix));
     let worktree = task_worktree_there(&machine, &project.path, &name);
     remote_machine::worktree_add(&git, &project.path, &worktree, &branch, &base).map_err(
         |error| {
@@ -455,6 +539,57 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
             )
         },
     )?;
+    let placed = Placed {
+        machine: take.settings.id.clone(),
+        task: name.clone(),
+        branch: branch.clone(),
+        project: project.path,
+        worktree: worktree.clone(),
+        shell: format!(
+            "{}:{}",
+            platform_name(machine.platform),
+            machine.shell.as_str()
+        ),
+        copy: None,
+        unfinished: keeps_folder,
+    };
+    let dir = task_dir(&take.data, &take.project, &name);
+    if keeps_folder {
+        // The take before this one failed at the setup: what its fixer did in the copy comes here
+        // first, and that copy stays.
+        let mut made = None;
+        if let Some((before, dir)) = placed_task(&take.data, &take.project, &name)
+            && before.copy.is_some()
+        {
+            copies::exchange(&take.exchange(), &before, &dir)?;
+            made = copies::made_before(&take.exchange(), &before, &dir, &take.settings.id);
+        }
+        if let Some(copy) = made {
+            let mut placed = Placed {
+                copy: Some(copy),
+                ..placed
+            };
+            run_setup(take, &machine, &worktree)?;
+            placed.unfinished = false;
+            write_record(&dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
+            return Ok((placed, dir));
+        }
+        let start = copies::head_there(&machine, &worktree)?;
+        let lacks = copies::unpushed(&take.project, &take.config.git);
+        let placed = copies::place(&take.exchange(), &machine, placed, &dir, |document| {
+            if worked_on.is_some() {
+                return Ok(());
+            }
+            glint_tasks::guest::started(document, &branch, &start, lacks.map(|n| (&*base, n)))
+        })?;
+        run_setup(take, &machine, &worktree)?;
+        let placed = Placed {
+            unfinished: false,
+            ..placed
+        };
+        write_record(&dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
+        return Ok((placed, dir));
+    }
     // The task's folder there, committed alone.
     let (name, files) = glint_tasks::files_to_take(
         &take.project,
@@ -493,19 +628,6 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
     .map_err(commit)?;
     // The worktree's setup, there.
     run_setup(take, &machine, &worktree)?;
-    let placed = Placed {
-        machine: take.settings.id.clone(),
-        task: name.clone(),
-        branch,
-        project: project.path,
-        worktree,
-        shell: format!(
-            "{}:{}",
-            platform_name(machine.platform),
-            machine.shell.as_str()
-        ),
-    };
-    let dir = task_dir(&take.data, &take.project, &name);
     write_record(&dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
     // The mirror starts as what was written there.
     let mirror = mirror_of(&dir);
@@ -519,6 +641,12 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
     glint_tasks::release_main_copy(&take.project, &name, &take.config)
         .map_err(|error| Refusal::Failed(error.to_string()))?;
     Ok((placed, dir))
+}
+
+/// The branch the `task.json` in `folder` names.
+fn branch_of_document(folder: &Path) -> Option<String> {
+    let document = glint_tasks::json::read(folder).ok()?;
+    document["branch"].as_str().map(str::to_owned)
 }
 
 /// Where the worktree of the task `name` goes in the clone `project` there: in the clone's
@@ -783,25 +911,37 @@ pub fn remove_here(project: &Path, path: &Path, git: &glint_project::git::GitOpt
     }
 }
 
-/// After the merge: the worktree there goes (with changes too when `force`), and the task's
-/// record and mirror here.
+/// After the merge: the worktree there goes (with changes too when `force`) with the copy of a
+/// `task.json` task, and the task's record and mirror here.
 pub fn remove_there(
     machine: &Machine,
     placed: &Placed,
     dir: &Path,
     force: bool,
 ) -> Result<(), Refusal> {
-    // The task's sessions there end with it: an agent left waiting there would hold one of the
-    // machine's slots.
-    end_sessions_of(machine, &placed.task);
     // The mirror goes even when the machine does not answer: the task is merged, and a mirror
     // left behind would keep showing it as it was there. The worktree there is then left for
     // the person (the warning names it).
-    let there =
-        remote_machine::worktree_remove(&git_on(machine), &placed.project, &placed.worktree, force);
+    let there = remove_worktree_there(machine, placed, force);
     let here = std::fs::remove_dir_all(dir);
     there?;
     here.map_err(|error| Refusal::Failed(error.to_string()))
+}
+
+/// The task's worktree there goes, and its copy with it.
+fn remove_worktree_there(
+    machine: &Machine,
+    placed: &Placed,
+    force: bool,
+) -> Result<(), remote::Error> {
+    // The task's sessions there end with it: an agent left waiting there would hold one of the
+    // machine's slots.
+    end_sessions_of(machine, &placed.task);
+    remote_machine::worktree_remove(&git_on(machine), &placed.project, &placed.worktree, force)?;
+    match &placed.copy {
+        Some(copy) => copies::remove_copy(machine, copy),
+        None => Ok(()),
+    }
 }
 
 /// What Check found on a machine.
@@ -1070,7 +1210,24 @@ pub struct Move {
 /// What a step of a move says when it fails: the step, and why.
 pub type MoveError = (String, String);
 
-/// Moves a task between turns: (1) everything in its worktree is committed and its branch pushed;
+impl Move {
+    fn exchange<'a>(
+        &'a self,
+        settings: &'a MachineSettings,
+        ssh: &'a Path,
+    ) -> copies::Exchange<'a> {
+        copies::Exchange {
+            project: &self.project,
+            data: &self.data,
+            tasks: &self.config.folder,
+            settings,
+            ssh,
+            git: &self.config.git,
+        }
+    }
+}
+
+/// Moves a task between turns: (0) a `task.json` task and its copy are brought together; (1) everything in its worktree is committed and its branch pushed;
 /// (2) a worktree on its branch is made where it goes (there: the project fetched, the worktree,
 /// the setup, its record and mirror); (3, the caller) its chats carry their history into the next
 /// chat started there; (4) the old worktree goes. A failure in (1) or (2) stops the move with
@@ -1103,6 +1260,10 @@ pub fn move_task(job: &Move) -> Result<Option<(Placed, PathBuf, PathBuf)>, MoveE
         (Some(settings), Some((placed, dir))) => {
             let machine = reach(settings, &ssh, &job.data)
                 .map_err(|refusal| fail(&push_step)(refusal.to_string()))?;
+            if placed.copy.is_some() {
+                copies::exchange(&job.exchange(settings, &ssh), placed, dir)
+                    .map_err(|refusal| fail(&push_step)(refusal.to_string()))?;
+            }
             let git = git_on(&machine);
             commit_all_there(&git, &placed.worktree, &message)
                 .map_err(|error| fail(&push_step)(error.to_string()))?;
@@ -1134,6 +1295,13 @@ pub fn move_task(job: &Move) -> Result<Option<(Placed, PathBuf, PathBuf)>, MoveE
                 &job.git,
             )
             .map_err(|refusal| fail(&make_step)(refusal.to_string()))?;
+            if let Some((_, placed, _)) = &from
+                && let Some(copy) = &placed.copy
+            {
+                let folder = job.project.join(&job.config.folder).join(&job.name);
+                glint_tasks::guest::end(&folder, &copy.guest)
+                    .map_err(|error| fail(&make_step)(error.to_string()))?;
+            }
             None
         }
         Some(settings) => Some(
@@ -1143,8 +1311,14 @@ pub fn move_task(job: &Move) -> Result<Option<(Placed, PathBuf, PathBuf)>, MoveE
     };
     // (4) The old worktree goes.
     match from {
-        Some((machine, placed, dir)) => {
-            if let Err(refusal) = remove_there(&machine, placed, dir, true) {
+        Some((machine, old, dir)) => {
+            // On its way to a third machine its folder here is that machine's already.
+            let removed = if job.to.is_some() {
+                remove_worktree_there(&machine, old, true).map_err(Refusal::from)
+            } else {
+                remove_there(&machine, old, dir, true)
+            };
+            if let Err(refusal) = removed {
                 log::warn!(
                     "machines: moved {} but could not remove its worktree there: {refusal}",
                     job.name
@@ -1205,6 +1379,10 @@ fn worktree_there(
     ssh: &Path,
 ) -> Result<(Placed, PathBuf), Refusal> {
     let url = origin_url(&job.project, &job.git).ok_or(Refusal::NoOrigin)?;
+    let keeps_folder = copies::keeps_its_folder(&job.project, &job.config.folder, &job.name);
+    if keeps_folder && settings.kind != MachineKind::Link {
+        return Err(Refusal::NoGlint);
+    }
     let machine = reach(settings, ssh, &job.data)?;
     ping(&machine)?;
     let mut git = git_on(&machine);
@@ -1241,8 +1419,15 @@ fn worktree_there(
             platform_name(machine.platform),
             machine.shell.as_str()
         ),
+        copy: None,
+        unfinished: false,
     };
     let dir = task_dir(&job.data, &job.project, &job.name);
+    if keeps_folder {
+        let exchange = job.exchange(settings, ssh);
+        let placed = copies::place(&exchange, &machine, placed, &dir, |_| Ok(()))?;
+        return Ok((placed, dir));
+    }
     write_record(&dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
     sync(&machine, &placed, &dir, &job.config.folder)?;
     Ok((placed, dir))

@@ -106,6 +106,13 @@ impl Fixes {
         }
     }
 
+    /// The open fixer chats, by task.
+    pub(super) fn chats(&self) -> impl Iterator<Item = (u32, Entity<AgentView>)> {
+        self.by_task
+            .iter()
+            .filter_map(|(number, fix)| Some((*number, fix.live_chat()?)))
+    }
+
     /// Forgets task `number`'s failure: its step went through, or the task went away.
     pub(super) fn forget(&mut self, number: u32) {
         self.by_task.remove(&number);
@@ -351,6 +358,7 @@ pub(super) trait WorkFixesParts: WorkWindow {
         let mode = self.fixer_mode(cx);
         let locale = glint_ui::locale(cx);
         let mut ended = Vec::new();
+        let unread = self.unread_turns();
         for (number, fix) in &mut self.work_mut().runner.fixes.by_task {
             // `run.retry` read back without the flag: the request was taken.
             if fix.retrying && !retries.contains(number) {
@@ -384,7 +392,11 @@ pub(super) trait WorkFixesParts: WorkWindow {
                     asks = Agent::from_name(&agent)
                         .map(|a| a.label().to_owned())
                         .or(Some(agent));
-                } else if !fix.gave_up && !fix.ran_again && !running && ended_turns > fix.turns_seen
+                } else if !fix.gave_up
+                    && !fix.ran_again
+                    && !running
+                    && ended_turns > fix.turns_seen
+                    && !unread.contains(number)
                 {
                     fix.gave_up = true;
                     ended.push(*number);
@@ -479,7 +491,16 @@ pub(super) trait WorkFixesParts: WorkWindow {
                 Agent::Claude
             });
         }
-        let can_retry = entry.is_json();
+        // On another machine the fixer can ask for a retry only in the task's copy there.
+        let copy = self
+            .work()
+            .runner
+            .machines
+            .placed
+            .get(&entry.task.name)
+            .filter(|(placed, _)| placed.machine == failure.machine && entry.is_json())
+            .and_then(|(placed, _)| placed.in_copy(""));
+        let can_retry = entry.is_json() && (here || copy.is_some());
         let lessons = glint.work_lessons.clone();
         let title = entry.task.title.clone();
         let dir = entry.folder.clone().filter(|_| entry.is_json());
@@ -539,7 +560,20 @@ pub(super) trait WorkFixesParts: WorkWindow {
             return;
         };
         let configured_ssh = glint.ssh_path.clone();
+        // The failure is in the task before its copy goes to the fixer, who asks for a retry of it.
+        let record = dir.clone().filter(|_| copy.is_some());
+        let failed = failure.to_value();
         let reached = cx.background_spawn(async move {
+            if let Some(dir) = record
+                && let Err(error) = glint_tasks::json::update(&dir, |document| {
+                    if document["run"]["failed"].is_null() {
+                        document["run"]["failed"] = failed;
+                    }
+                    Ok(())
+                })
+            {
+                log::warn!("work: could not write what failed: {error}");
+            }
             let ssh = glint_pickers::machines::ssh_program(&configured_ssh);
             glint_pickers::machines::reach(&machine_settings, &ssh, &data)
                 .map(|machine| (machine, machine_settings))
@@ -593,7 +627,7 @@ pub(super) trait WorkFixesParts: WorkWindow {
                             session: None,
                             max: 0,
                         };
-                        let place = FixerPlace::There(local_folder, Box::new(remote));
+                        let place = FixerPlace::There(local_folder, Box::new(remote), copy);
                         this.start_fixer(number, place, pick, &prompt, dir, window, cx);
                     })
                 })
@@ -628,7 +662,7 @@ pub(super) trait WorkFixesParts: WorkWindow {
         };
         fix.opening = None;
         let folder = match &place {
-            FixerPlace::Here(folder) | FixerPlace::There(folder, _) => folder.clone(),
+            FixerPlace::Here(folder) | FixerPlace::There(folder, ..) => folder.clone(),
         };
         let ctx = self.tool_context_for(folder.as_deref(), cx);
         let item = cx.new(|cx| AgentItem::new(&ctx, window, cx));
@@ -647,21 +681,38 @@ pub(super) trait WorkFixesParts: WorkWindow {
                     .unwrap_or_default(),
                 LOCAL_MACHINE.to_owned(),
             ),
-            FixerPlace::There(_, remote) => (remote.cwd.clone(), remote.name.clone()),
+            FixerPlace::There(_, remote, _) => (remote.cwd.clone(), remote.name.clone()),
         };
         let log = dir.map(|dir| {
-            view.update(cx, |view, _| view.bind_task(&dir, "fixer"));
+            if matches!(place, FixerPlace::Here(_)) {
+                view.update(cx, |view, _| view.bind_task(&dir, "fixer"));
+            }
             let meta = serde_json::json!({"agent":agent.as_str(),"profile":profile,"role":"fixer","machine":machine,"folder":cwd,"title":prompt.lines().next()});
             ChatLog::start(dir, meta, None, cx)
         });
+        let name = self
+            .work()
+            .snapshot
+            .task(number)
+            .map(|entry| entry.task.name.clone());
+        if let (FixerPlace::There(_, _, Some(copy)), Some(name)) = (&place, name) {
+            view.update(cx, |view, _| view.bind_task_there(copy, "fixer"));
+            self.exchange_before_messages(&view, &name, cx);
+        }
         self.dock_chat(item, window, cx);
         let started = match place {
             FixerPlace::Here(_) => {
                 view.update(cx, |view, cx| view.send(prompt, cx));
                 true
             }
-            FixerPlace::There(folder, remote) => {
+            FixerPlace::There(folder, remote, _) => {
                 let folder = folder.unwrap_or_default();
+                // As at a task chat's start: its turn can end before the runner looks.
+                self.work_mut()
+                    .runner
+                    .machines
+                    .working
+                    .insert(view.entity_id());
                 view.update(cx, |view, cx| {
                     view.start_remote_task(&folder, *remote, prompt, cx)
                 })
@@ -689,8 +740,13 @@ impl<W: WorkWindow> WorkFixesParts for W {}
 pub(super) enum FixerPlace {
     /// Here, in this folder.
     Here(Option<PathBuf>),
-    /// On another machine: the chat's folder here, and the machine with its folder there.
-    There(Option<PathBuf>, Box<glint_agent::remote::Remote>),
+    /// On another machine: the chat's folder here, the machine with its folder there, and the
+    /// folder of the task's copy there, when it has one.
+    There(
+        Option<PathBuf>,
+        Box<glint_agent::remote::Remote>,
+        Option<String>,
+    ),
 }
 
 /// A platform as the fixer is told it.

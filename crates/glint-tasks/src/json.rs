@@ -21,6 +21,10 @@ pub fn set_data_dir(path: PathBuf) {
 // The project's backups are found again by this name after an update of Glint, so it comes
 // from a hash that stays the same across Rust versions (std's `DefaultHasher` may not).
 fn backup(folder: &Path) -> Option<PathBuf> {
+    // The machine that sent the task keeps it; a copy here has nothing to bring back.
+    if is_copy(folder) {
+        return None;
+    }
     let tasks = folder.parent()?.canonicalize().ok()?;
     Some(
         DATA.get()?
@@ -30,8 +34,22 @@ fn backup(folder: &Path) -> Option<PathBuf> {
     )
 }
 
+/// The file that makes a folder a copy of another machine's task, and says whose.
+pub const ABOUT: &str = "guest.json";
+
+/// Whether `dir` is a copy of a task another machine holds.
+pub fn is_copy(dir: &Path) -> bool {
+    dir.join(ABOUT).is_file()
+}
+
+/// Where a task is, when it is on another machine: the machine's id and the copy's.
+pub fn away(document: &Value) -> Option<(&str, &str)> {
+    let away = &document["away"];
+    Some((away["machine"].as_str()?, away["guest"].as_str()?))
+}
+
 /// The file whose lock a writer of the task holds.
-const LOCK: &str = "task.json.lock";
+pub(crate) const LOCK: &str = "task.json.lock";
 
 fn lock_file(dir: &Path) -> Result<File> {
     let path = dir.join(LOCK);
@@ -47,7 +65,7 @@ fn lock_file(dir: &Path) -> Result<File> {
         .map_err(|e| Error::File(path, e))
 }
 
-fn lock(dir: &Path) -> Result<File> {
+pub(crate) fn lock(dir: &Path) -> Result<File> {
     let file = lock_file(dir)?;
     let start = Instant::now();
     loop {
@@ -283,6 +301,11 @@ pub fn read(dir: &Path) -> Result<Value> {
     let v: Value =
         serde_json::from_slice(&fs::read(&path).map_err(|e| Error::File(path.clone(), e))?)
             .map_err(|e| Error::Json(path, e))?;
+    check(&v)?;
+    Ok(v)
+}
+/// Whether `v` is a task document this version reads and changes.
+pub(crate) fn check(v: &Value) -> Result<()> {
     if v["version"] != 1
         || !v["stage"].is_string()
         || !v["number"].is_u64()
@@ -292,7 +315,7 @@ pub fn read(dir: &Path) -> Result<Value> {
             "task.json: invalid version, identity or stage".into(),
         ));
     }
-    fields(&v)?;
+    fields(v)?;
     for k in ["roles", "docs", "activity", "run"] {
         if !v[k].is_null() && !v[k].is_object() {
             return Err(Error::Refused(format!("task.json: invalid {k}")));
@@ -303,9 +326,13 @@ pub fn read(dir: &Path) -> Result<Value> {
             return Err(Error::Refused(format!("task.json: invalid {k}")));
         }
     }
-    Ok(v)
+    let events = &v["activity"]["events"];
+    if !events.is_null() && !events.is_array() {
+        return Err(invalid("task.json: invalid activity"));
+    }
+    Ok(())
 }
-fn save(dir: &Path, v: &Value) -> Result<()> {
+pub(crate) fn save(dir: &Path, v: &Value) -> Result<()> {
     fields(v)?;
     atomic(
         &dir.join(FILE),
@@ -333,10 +360,10 @@ pub fn update(dir: &Path, edit: impl FnOnce(&mut Value) -> Result<()>) -> Result
     }
     Ok(())
 }
-fn invalid(reason: &str) -> Error {
+pub(crate) fn invalid(reason: &str) -> Error {
     Error::Refused(reason.into())
 }
-fn array<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
+pub(crate) fn array<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
     if v[key].is_null() {
         v[key] = json!([]);
     }
@@ -344,17 +371,28 @@ fn array<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut Vec<Value>> {
 }
 pub(crate) fn record_branch(dir: &Path, branch: &str, start: &str) -> Result<()> {
     update(dir, |v| {
-        v["branch"] = json!(branch);
-        v["branch_start"] = json!(start);
+        // A copy on another machine is of a branch it no longer has.
         if let Some(obj) = v.as_object_mut() {
-            obj.remove("merged");
-            obj.remove("pull_request");
+            obj.remove("away");
         }
-        event(v, "branch", "Glint")
+        set_branch(v, branch, start)
     })
 }
+/// Says in the task that its work is on `branch`, which began at the commit `start`.
+pub(crate) fn set_branch(v: &mut Value, branch: &str, start: &str) -> Result<()> {
+    v["branch"] = json!(branch);
+    v["branch_start"] = json!(start);
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("merged");
+        obj.remove("pull_request");
+    }
+    event(v, "branch", "Glint")
+}
 fn event(v: &mut Value, kind: &str, actor: &str) -> Result<()> {
-    let e = json!({"task":v["number"],"at":crate::activity::now(),"kind":kind,"actor":actor,"stage":v["stage"]});
+    event_at(v, kind, actor, crate::activity::now())
+}
+fn event_at(v: &mut Value, kind: &str, actor: &str, at: u64) -> Result<()> {
+    let e = json!({"task":v["number"],"at":at,"kind":kind,"actor":actor,"stage":v["stage"]});
     array(&mut v["activity"], "events")?.push(e);
     Ok(())
 }
@@ -804,7 +842,8 @@ fn project_settings(text: &str) -> Option<Value> {
     jsonc_parser::parse_to_serde_value::<Value>(text, &options).ok()
 }
 
-fn task_roots(project: &Path) -> Vec<PathBuf> {
+/// The folders of `project` that may hold its tasks: the one its settings name, then the usual ones.
+pub fn task_roots(project: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(text) = fs::read_to_string(project.join(".glint/settings.json"))
         && let Some(settings) = project_settings(&text)
@@ -863,7 +902,8 @@ pub fn project_spec<'a>(dir: &Path, project: &Path, link: &'a Path) -> Option<&'
         .then_some(relative)
 }
 
-fn spec_link(dir: &Path, name: &str) -> Result<String> {
+/// `name` as the path of a Markdown file inside the project.
+pub(crate) fn project_document(name: &str) -> Result<&Path> {
     let path = Path::new(name);
     if path.extension().is_none_or(|ext| ext != "md")
         || !path
@@ -872,6 +912,16 @@ fn spec_link(dir: &Path, name: &str) -> Result<String> {
     {
         return Err(invalid("Expected a project-relative Markdown path"));
     }
+    Ok(path)
+}
+
+/// The link from a task's folder, `depth` folders below the project, to `path` in the project.
+fn link_up(depth: usize, path: &Path) -> String {
+    format!("{}{}", "../".repeat(depth), crate::git_path(path))
+}
+
+fn spec_link(dir: &Path, name: &str) -> Result<String> {
+    let path = project_document(name)?;
     let dir = dir
         .canonicalize()
         .map_err(|e| Error::File(dir.to_path_buf(), e))?;
@@ -924,10 +974,11 @@ fn spec_link(dir: &Path, name: &str) -> Result<String> {
         )));
     }
     let depth = dir.components().count() - project.components().count();
-    Ok(format!("{}{}", "../".repeat(depth), crate::git_path(path)))
+    Ok(link_up(depth, path))
 }
 
-/// Execute a checked agent command without starting a window.
+/// Execute a checked agent command without starting a window. A copy of another machine's task
+/// changes only through its journal, so this one refuses it.
 pub fn command(dir: &Path, args: &[String], actor: &str) -> Result<String> {
     let args = args.iter().map(String::as_str).collect::<Vec<_>>();
     if args == ["show"] {
@@ -937,112 +988,165 @@ pub fn command(dir: &Path, args: &[String], actor: &str) -> Result<String> {
         }
         return Ok(read(dir)?.to_string());
     }
+    if is_copy(dir) {
+        return Err(Error::Refused(format!(
+            "{} is a copy of another machine's task",
+            dir.display()
+        )));
+    }
     update(dir, |v| {
-        let kind = match args.as_slice() {
-            // A fixer works on the machine, never on where the task stands.
-            ["status", _] if actor.ends_with(" fixer") => {
-                return Err(Error::Refused(
-                    "A fixer does not move the task: fix the step and run `task retry`".into(),
-                ));
-            }
-            // Its builder would end a loop with a word: the check ends it.
-            ["status", _] if actor.ends_with(" builder") && crate::rounds::decides(v) => {
-                return Err(Error::Refused(
-                    "The loop's check decides when this is done.".into(),
-                ));
-            }
-            ["blocked", words] if !words.trim().is_empty() => {
-                return crate::rounds::blocked(v, words);
-            }
-            ["status", name] => {
-                let s = Stage::parse(name)
-                    .filter(|s| s.as_str() == *name)
-                    .ok_or_else(|| Error::Refused(format!("Unknown stage {name}")))?;
-                stage(v, s);
-                "stage"
-            }
-            ["spec", path] => {
-                v["docs"]["spec"] = json!(spec_link(dir, path)?);
-                "updated"
-            }
-            ["ready"] => {
-                v["ready"] = json!(true);
-                "plan-ready"
-            }
-            ["reviewed"] => {
-                v["reviewed"] = json!(true);
-                "reviewed"
-            }
-            // The fixer asks Glint to run the failed step again; the running Glint sees `run.retry`
-            // when it reads the task.
-            ["retry"] => {
-                if crate::fix::Failure::from_value(&v["run"]["failed"]).is_none() {
-                    return Err(invalid("Nothing failed: there is no step to retry"));
-                }
-                v["run"]["retry"] = json!(true);
-                "retry"
-            }
-            ["step", "add", text] if !text.trim().is_empty() => {
-                array(v, "steps")?.push(json!({"text":text,"done":false}));
-                "step"
-            }
-            ["step", n, state @ ("done" | "open")] => {
-                let step = n
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|n| n.checked_sub(1))
-                    .and_then(|i| v["steps"].get_mut(i))
-                    .filter(|s| s.is_object())
-                    .ok_or_else(|| invalid("Unknown step"))?;
-                step["done"] = json!(*state == "done");
-                "step"
-            }
-            ["finding", state @ ("open" | "fixed" | "owner"), text] if !text.trim().is_empty() => {
-                let list = array(v, "review")?;
-                if let Some(item) = list
-                    .iter_mut()
-                    .find(|i| i["text"] == *text && i["state"] != "moved")
-                {
-                    item["state"] = json!(state);
-                } else {
-                    list.push(json!({"state":state,"text":text}));
-                }
-                "finding"
-            }
-            [key @ ("note" | "decision" | "question"), text] if !text.trim().is_empty() => {
-                notes(dir, v, |old| match *key {
-                    "decision" => Change::Decision(text.to_string()).apply(old),
-                    "question" => Change::OpenQuestion(text.to_string()).apply(old),
-                    _ => {
-                        let mut lines = old.lines().collect::<Vec<_>>();
-                        let item = format!("- {text}");
-                        if let Some(i) = lines.iter().position(|l| l.trim() == "## Notes") {
-                            let end = i
-                                + 1
-                                + lines[i + 1..]
-                                    .iter()
-                                    .take_while(|l| !l.starts_with("## "))
-                                    .count();
-                            lines.insert(end, &item);
-                            format!("{}\n", lines.join("\n"))
-                        } else {
-                            format!("{old}\n## Notes\n\n- {text}\n")
-                        }
-                    }
-                })?;
-                key
-            }
-            _ => return Err(invalid("Unknown task command, step or finding")),
-        };
-        for key in ["spec", "research"] {
-            let path = format!("{key}.md");
-            if v["docs"][key].is_null() && dir.join(&path).is_file() {
-                v["docs"][key] = json!(path);
-            }
-        }
-        event(v, kind, actor)
+        apply(dir, v, &args, actor, crate::activity::now(), Given::Typed)
     })?;
     Ok(String::new())
+}
+
+/// How a command came to [`apply`].
+#[derive(Clone, Copy)]
+pub(crate) enum Given<'a> {
+    /// Typed on this machine, now.
+    Typed,
+    /// Read from a journal: the command was typed on the machine the task is on and checked there.
+    Journal {
+        /// The text of the step it named by number.
+        step: Option<&'a str>,
+        /// How many folders the task's own is below the project on the machine that holds the task.
+        depth: usize,
+    },
+}
+
+/// Checks the command and makes it in `v`, with its line in the activity at `at`. It changes
+/// nothing when it refuses. A note goes into the task's document only when it is typed: the
+/// document itself comes from the other machine as every document does.
+pub(crate) fn apply(
+    dir: &Path,
+    v: &mut Value,
+    args: &[&str],
+    actor: &str,
+    at: u64,
+    given: Given<'_>,
+) -> Result<()> {
+    let kind = match args {
+        // A fixer works on the machine, never on where the task stands.
+        ["status", _] if actor.ends_with(" fixer") => {
+            return Err(Error::Refused(
+                "A fixer does not move the task: fix the step and run `task retry`".into(),
+            ));
+        }
+        // Its builder would end a loop with a word: the check ends it.
+        ["status", _] if actor.ends_with(" builder") && crate::rounds::decides(v) => {
+            return Err(Error::Refused(
+                "The loop's check decides when this is done.".into(),
+            ));
+        }
+        ["blocked", words] if !words.trim().is_empty() => {
+            return crate::rounds::blocked(v, words);
+        }
+        ["status", name] => {
+            let s = Stage::parse(name)
+                .filter(|s| s.as_str() == *name)
+                .ok_or_else(|| Error::Refused(format!("Unknown stage {name}")))?;
+            stage(v, s);
+            "stage"
+        }
+        ["spec", path] => {
+            v["docs"]["spec"] = json!(match given {
+                Given::Typed => spec_link(dir, path)?,
+                Given::Journal { depth, .. } => link_up(depth, project_document(path)?),
+            });
+            "updated"
+        }
+        ["ready"] => {
+            v["ready"] = json!(true);
+            "plan-ready"
+        }
+        ["reviewed"] => {
+            v["reviewed"] = json!(true);
+            "reviewed"
+        }
+        // The fixer asks Glint to run the failed step again; the running Glint sees `run.retry`
+        // when it reads the task.
+        ["retry"] => {
+            if crate::fix::Failure::from_value(&v["run"]["failed"]).is_none() {
+                return Err(invalid("Nothing failed: there is no step to retry"));
+            }
+            v["run"]["retry"] = json!(true);
+            "retry"
+        }
+        ["step", "add", text] if !text.trim().is_empty() => {
+            array(v, "steps")?.push(json!({"text":text,"done":false}));
+            "step"
+        }
+        ["step", n, state @ ("done" | "open")] => {
+            let index = n.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+            let step = match given {
+                Given::Typed => index,
+                // The owner may have moved the steps since: the text says which one it was, and
+                // the number only which of two that read the same.
+                Given::Journal { step, .. } => step.and_then(|text| {
+                    let steps = v["steps"].as_array()?;
+                    index
+                        .filter(|i| steps.get(*i).is_some_and(|s| s["text"] == text))
+                        .or_else(|| steps.iter().position(|s| s["text"] == text))
+                }),
+            }
+            .and_then(|i| v["steps"].get_mut(i))
+            .filter(|s| s.is_object())
+            .ok_or_else(|| invalid("Unknown step"))?;
+            step["done"] = json!(*state == "done");
+            "step"
+        }
+        ["finding", state @ ("open" | "fixed" | "owner"), text] if !text.trim().is_empty() => {
+            let list = array(v, "review")?;
+            if let Some(item) = list
+                .iter_mut()
+                .find(|i| i["text"] == *text && i["state"] != "moved")
+            {
+                item["state"] = json!(state);
+            } else {
+                list.push(json!({"state":state,"text":text}));
+            }
+            "finding"
+        }
+        [key @ ("note" | "decision" | "question"), text] if !text.trim().is_empty() => {
+            if matches!(given, Given::Journal { .. }) {
+                return event_at(v, key, actor, at);
+            }
+            notes(dir, v, |old| match *key {
+                "decision" => Change::Decision(text.to_string()).apply(old),
+                "question" => Change::OpenQuestion(text.to_string()).apply(old),
+                _ => {
+                    let mut lines = old.lines().collect::<Vec<_>>();
+                    let item = format!("- {text}");
+                    if let Some(i) = lines.iter().position(|l| l.trim() == "## Notes") {
+                        let end = i
+                            + 1
+                            + lines[i + 1..]
+                                .iter()
+                                .take_while(|l| !l.starts_with("## "))
+                                .count();
+                        lines.insert(end, &item);
+                        format!("{}\n", lines.join("\n"))
+                    } else {
+                        format!("{old}\n## Notes\n\n- {text}\n")
+                    }
+                }
+            })?;
+            key
+        }
+        _ => return Err(invalid("Unknown task command, step or finding")),
+    };
+    link_documents(dir, v);
+    event_at(v, kind, actor, at)
+}
+
+/// Names `spec.md` and `research.md` in the task once the files are there.
+pub(crate) fn link_documents(dir: &Path, v: &mut Value) {
+    for key in ["spec", "research"] {
+        let path = format!("{key}.md");
+        if v["docs"][key].is_null() && dir.join(&path).is_file() {
+            v["docs"][key] = json!(path);
+        }
+    }
 }
 
 /// Prefer the end of a recorded session when displaying its age.

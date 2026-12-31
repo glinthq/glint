@@ -40,6 +40,7 @@ pub mod list;
 pub mod new_task;
 pub mod next_step;
 pub mod panel;
+pub mod places;
 pub mod rounds;
 pub mod schedule;
 pub mod turn;
@@ -435,6 +436,8 @@ pub struct MachineCount {
     pub limit: usize,
     /// Its host says someone uses it.
     pub in_use: bool,
+    /// Glint is there: this machine, or one paired by code. One reached over SSH has none.
+    pub has_glint: bool,
 }
 
 /// The counts as one line: "This Mac 2/3 · Home PC 3/4 · in use".
@@ -527,6 +530,9 @@ pub struct RolesConfig {
     pub reviewer: bool,
     /// The other machines tasks run on, (id, name).
     pub machines: Vec<(String, String)>,
+    /// The ids of the agents that Glint starts only on this machine: those that
+    /// speak the Agent Client Protocol.
+    pub only_here: Vec<String>,
 }
 
 impl RolesConfig {

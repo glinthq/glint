@@ -83,7 +83,8 @@ pub enum Msg {
         /// Its path there.
         path: String,
     },
-    /// List the files under a folder, relative to it with `/`, sorted; none for no folder.
+    /// List the files under a folder, relative to it with `/`, sorted; none for no folder. For the
+    /// path of a file: that file alone.
     List {
         /// Its path there.
         path: String,
@@ -109,8 +110,8 @@ pub enum Msg {
     Missing,
     /// The files under a folder.
     Files {
-        /// Relative to it, with `/` between folders, sorted.
-        files: Vec<String>,
+        /// Each one, sorted by name.
+        files: Vec<FileInfo>,
     },
     /// The request failed there, with why.
     Failed {
@@ -181,6 +182,17 @@ pub enum Msg {
         /// Tries left.
         left: u32,
     },
+}
+
+/// A file of a listing ([`Msg::Files`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileInfo {
+    /// Its path in the listed folder, with `/` between folders.
+    pub name: String,
+    /// Its size.
+    pub len: u64,
+    /// When it was last written, in nanoseconds since the Unix epoch; 0: unknown.
+    pub modified: u64,
 }
 
 /// A session on the host.

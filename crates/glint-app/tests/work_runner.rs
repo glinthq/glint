@@ -154,7 +154,7 @@ impl Fakes {
     }
 
     /// The same with a turn for each of `turns`, which runs that shell line.
-    fn turns(&self, name: &str, n: usize, turns: &[Option<String>]) {
+    pub(super) fn turns(&self, name: &str, n: usize, turns: &[Option<String>]) {
         let mut steps = begins(name, n);
         for (at, shell) in turns.iter().enumerate() {
             if at > 0 {

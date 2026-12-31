@@ -12,6 +12,7 @@ mod common;
 mod cleanup;
 mod convert;
 mod fix;
+mod guest;
 mod index;
 mod issue;
 mod json;

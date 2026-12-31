@@ -125,3 +125,48 @@ fn a_round_cannot_move_its_task() {
     let shown = run(&tree, &["show"]);
     assert!(String::from_utf8_lossy(&shown.stdout).contains("make check"));
 }
+
+/// `Glint task` for an agent on Windows. A released Glint has no console, and PowerShell goes on
+/// without waiting for such a program: `glint-task` beside it answers there. Each shell an agent may
+/// use waits for it, reads what it says and has its exit code.
+#[test]
+fn every_shell_waits_for_the_task_program() {
+    let tree = setup();
+    let dir = fs::canonicalize(tree.join("../../../tasks/001-task")).unwrap();
+    let program = env!("CARGO_BIN_EXE_glint-task");
+    let windows = glint_platform::Platform::native() == glint_platform::Platform::Windows;
+    let powershell = r#"& "$env:GLINT" task show; "after $LASTEXITCODE"; & "$env:GLINT" task status nowhere; "after $LASTEXITCODE""#;
+    let posix =
+        r#""$GLINT" task show; echo "after $?"; "$GLINT" task status nowhere; echo "after $?""#;
+    let shells: &[(&str, &[&str])] = if windows {
+        &[
+            ("powershell", &["-NoProfile", "-Command", powershell]),
+            ("pwsh", &["-NoProfile", "-Command", powershell]),
+            (
+                "cmd",
+                &[
+                    "/v:on",
+                    "/c",
+                    "%GLINT% task show & echo after !errorlevel! & %GLINT% task status nowhere & echo after !errorlevel!",
+                ],
+            ),
+            (r"C:\Program Files\Git\bin\bash.exe", &["-c", posix]),
+        ]
+    } else {
+        &[("sh", &["-c", posix])]
+    };
+    for (shell, args) in shells {
+        let out = command(shell)
+            .args(*args)
+            .current_dir(&tree)
+            .env("GLINT", program)
+            .env("GLINT_TASK", &dir)
+            .env("GLINT_DATA_DIR", tree.join("data"))
+            .output_alone()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let lines = said.lines().map(str::trim).collect::<Vec<_>>();
+        assert!(lines[0].contains("A task"), "{shell}: {out:?}");
+        assert_eq!(lines[1..], ["after 0", "after 2"], "{shell}: {out:?}");
+    }
+}

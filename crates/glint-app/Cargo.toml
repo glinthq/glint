@@ -114,6 +114,14 @@ embed-resource = "3.0"
 name = "Glint"
 path = "src/main.rs"
 
+# `Glint task` on Windows, where a released Glint has no console: scripts/release-windows.ps1 puts
+# it beside Glint.exe, and `glint_platform::process::task_program` finds it there.
+[[bin]]
+name = "glint-task"
+path = "src/bin/glint-task.rs"
+test = false
+doc = false
+
 [dev-dependencies]
 glint-app = { path = ".", features = ["test-support"] }
 # `#[perf]`: speed measured apart from the tests.

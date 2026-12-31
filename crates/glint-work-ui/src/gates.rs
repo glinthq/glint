@@ -35,10 +35,63 @@ pub enum RunNote {
     OutOfRounds(u32),
     /// Its machine does not answer: the runner tries again every minute. The machine's name.
     WaitingFor(String),
-    /// It runs only on this machine, and why: the project has no `origin`.
+    /// The task is on this machine, which does not answer: what is shown is as of `as_of`, the last
+    /// time the two were brought together ("14:20").
+    NoAnswer {
+        /// The machine's name.
+        machine: String,
+        /// When; `None` when they never were.
+        as_of: Option<std::time::SystemTime>,
+    },
+    /// It is on another machine that answers, and what happened there cannot be brought here.
+    NotRead {
+        /// The machine's name.
+        machine: String,
+        /// Why.
+        why: String,
+        /// When the task and its copy there were last brought together.
+        as_of: Option<std::time::SystemTime>,
+    },
+    /// It runs only on this machine, or cannot run on the one it names, and why.
     HereOnly(String),
     /// Auto would send it to this machine, which is busy or in use: its name.
     Busy(String),
+}
+
+/// What a card and the panel say of a task shown as it was last seen on its machine: "Home PC does
+/// not answer · as of 14:20", or why it cannot be read.
+pub fn no_answer(note: &RunNote, locale: Locale) -> Option<String> {
+    let (words, as_of) = match note {
+        RunNote::NoAnswer { machine, as_of } => (
+            tr!(locale, "{machine} does not answer", machine = machine),
+            as_of,
+        ),
+        RunNote::NotRead {
+            machine,
+            why,
+            as_of,
+        } => (
+            tr!(
+                locale,
+                "What happened on {machine} cannot be read: {why}",
+                machine = machine,
+                why = why
+            ),
+            as_of,
+        ),
+        _ => return None,
+    };
+    Some(match as_of {
+        Some(at) => format!(
+            "{words} · {}",
+            tr!(
+                locale,
+                "as of {time}",
+                time = super::age::when(*at, std::time::SystemTime::now(), locale)
+            )
+        ),
+        None => words,
+    })
 }
 
 /// Where a failed step's fixer stands, beside the task's `RunNote::Failed`.

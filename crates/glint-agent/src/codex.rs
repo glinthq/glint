@@ -336,7 +336,7 @@ enum Line {
 
 /// One chat's `codex app-server`.
 pub(crate) struct Client {
-    task_root: Option<String>,
+    pub(crate) task_root: Option<String>,
     process: Process<Value>,
     /// The handshake is answered: requests go out as they are made.
     ready: bool,
@@ -423,7 +423,11 @@ impl Client {
             Some(remote) => remote.launch(
                 crate::Agent::Codex,
                 vec!["app-server".into()],
-                remote.profile_env(profile),
+                remote
+                    .profile_env(profile)
+                    .into_iter()
+                    .chain(task_env.iter().cloned())
+                    .collect(),
             ),
             None => Launch {
                 program: Box::new(move || {
@@ -447,7 +451,7 @@ impl Client {
         let mut client = Self {
             task_root: task_env
                 .iter()
-                .find(|(k, _)| remote.is_none() && k == "GLINT_TASK")
+                .find(|(k, _)| k == "GLINT_TASK")
                 .map(|(_, v)| v.clone()),
             process,
             ready: false,

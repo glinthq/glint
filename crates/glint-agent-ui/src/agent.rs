@@ -1312,6 +1312,9 @@ impl Relay {
 /// Where the chat stood in the lists of chats, in what its tab keeps: microseconds since 1970.
 pub const PLACE_KEY: &str = "place";
 
+/// What a chat's host does before a message goes to the agent: the message waits for the task.
+pub type BeforeMessage = std::rc::Rc<dyn Fn(&mut App) -> Task<()>>;
+
 /// The chat view. See the [module docs](self).
 pub struct AgentView {
     focus_handle: FocusHandle,
@@ -1458,6 +1461,8 @@ pub struct AgentView {
     /// The chat builds a task whose builder finished, as the host set it: the line above the field
     /// says that the agent stopped.
     task_finished: bool,
+    /// What is done before a message goes to the agent ([`AgentView::set_before_message`]).
+    before_message: Option<BeforeMessage>,
     /// The chat's git worktree, or where a blank chat will work (see [`worktree`]).
     worktree: worktree::WorktreeChat,
     /// The worktree's setup and cleanup commands.
@@ -1697,6 +1702,7 @@ impl AgentView {
             mcp: mcp_chat::ChatMcp::default(),
             acp_sign_in: sign_in::AcpSignIn::default(),
             task_finished: false,
+            before_message: None,
             worktree: worktree::WorktreeChat::default(),
             setup: setup::SetupChat::default(),
             runs: runs::RunsChat::default(),

@@ -111,6 +111,54 @@ fn a_program_runs_there() {
     assert_eq!(ran.code, Some(127));
 }
 
+/// A task's agent there gets that machine's own Glint, whatever the asking one says, and the asking
+/// one can run it without knowing where it is.
+#[test]
+#[cfg(unix)]
+fn a_task_there_has_that_machines_glint() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let own = dir("own-glint").join("glint");
+    std::fs::write(&own, "#!/bin/sh\necho \"own $GLINT $*\"\n").unwrap();
+    std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let clock = Clock::new();
+    let host = common::host_with(
+        dir("own-glint-host"),
+        "own",
+        glint_link::VERSION,
+        &clock,
+        |c| {
+            c.glint = own.clone();
+        },
+    );
+    let mac = paired(&host, "Mac");
+    let said = |program: &str, args: &[&str], env: &[(&str, &str)]| {
+        let ran = connect(&mac, address(&host), host.key())
+            .expect("connects")
+            .run(Run {
+                program: program.into(),
+                args: args.iter().map(|a| (*a).to_owned()).collect(),
+                cwd: None,
+                env: env
+                    .iter()
+                    .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
+                    .collect(),
+            })
+            .expect("starts")
+            .output(b"")
+            .expect("ends");
+        String::from_utf8_lossy(&ran.stdout).trim().to_owned()
+    };
+    let own = own.display().to_string();
+    let print = ["-c", "echo \"$GLINT\""];
+    let theirs = ("GLINT", "/theirs");
+    assert_eq!(said("sh", &print, &[theirs, ("GLINT_TASK", "/x")]), own);
+    assert_eq!(said("sh", &print, &[theirs]), "/theirs");
+    assert_eq!(
+        said(glint_link::host::OWN_GLINT, &["task", "show"], &[]),
+        format!("own {own} task show")
+    );
+}
+
 /// Neither side of a link waits for the other one to read what it sends.
 #[test]
 fn a_program_takes_and_gives_a_lot_at_once() {
@@ -192,6 +240,17 @@ fn files_there() {
         session.list_files(&base).expect("listed"),
         vec!["a/b c.txt".to_string(), "x/y/z".to_string()]
     );
+    // With sizes and times, and one file alone.
+    let files = session.stat_files(&base).expect("listed");
+    assert_eq!(files[1].name, "x/y/z");
+    assert_eq!(files[1].len, 1);
+    let written = root.join("x/y/z").metadata().unwrap().modified().unwrap();
+    let since = written.duration_since(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(u128::from(files[1].modified), since.as_nanos());
+    let one = root.join("x").join("y").join("z").display().to_string();
+    let one = session.stat_files(&one).expect("listed");
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].name, "z");
     session
         .remove_dir(&root.join("x").display().to_string())
         .expect("removed");

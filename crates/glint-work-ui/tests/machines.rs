@@ -15,6 +15,7 @@ use glint_work_ui::board::{BoardFilter, HeaderChips};
 use glint_work_ui::panel::where_row;
 use glint_work_ui::{ChatLinks, MachineCount, NewTask, RolesConfig, Snapshot, disk};
 use gpui_kit::TestAppContext;
+use serde_json::json;
 
 /// A file there is read there and read-only here, and a bar names the machine; one that is not
 /// there says so.
@@ -73,6 +74,7 @@ fn counts() -> Vec<MachineCount> {
         running,
         limit,
         in_use,
+        has_glint: true,
     })
     .to_vec()
 }
@@ -157,6 +159,75 @@ fn where_is_one_field() {
         let text = disk::task_text(&new);
         let written = text.lines().find(|line| line.starts_with("machine:"));
         assert_eq!(written, line);
+    }
+}
+
+/// A machine that cannot take the task is dimmed and says why in place of its load: one without
+/// Glint for a `task.json` task, any other machine for a loop or an agent that starts only here. A `task.md` task goes to any.
+#[test]
+fn where_says_why_not() {
+    let project = Project::folder();
+    project.json_task("001-new", "stage: plan", |_| {});
+    project.json_task("002-loop", "stage: plan", |document| {
+        document["loop"] = json!({
+            "check": "cargo test", "rounds": 20, "state": "running", "why": null, "log": []
+        });
+    });
+    project.task("003-old", "stage: plan", "# Old");
+    project.json_task("004-there", "stage: in-progress", |_| {});
+    project.json_task("005-cursor", "stage: plan", |document| {
+        document["roles"] = json!({"builder": "cursor"});
+    });
+    let mut snap = project.read();
+    on_the_pc(&mut snap, 4);
+    let mut machines = counts();
+    machines.push(MachineCount {
+        id: "laptop".into(),
+        name: "Old laptop".into(),
+        running: 0,
+        limit: 1,
+        in_use: false,
+        has_glint: false,
+    });
+    let platform = Platform::native();
+    let this = match platform {
+        Platform::Mac => "this Mac",
+        Platform::Windows => "this PC",
+        Platform::Linux => "this computer",
+    };
+    let on_both = |what: &str| {
+        ["Home PC", "Old laptop"].map(|name| format!("{name} · {what} runs only on {this}"))
+    };
+    let [pc_loops, laptop_loops] = on_both("a loop");
+    let [pc_agent, laptop_agent] = on_both("Cursor");
+    let pc = "Home PC · 0/3 · in use";
+    let no_glint = "Old laptop · no Glint there: connect it by code";
+    #[rustfmt::skip]
+    let cases = [
+        (1, vec!["Auto", "This Mac · 1/2", pc, no_glint], vec!["laptop"]),
+        (2, vec!["Auto", "This Mac · 1/2", &pc_loops, &laptop_loops], vec!["pc", "laptop"]),
+        (3, vec!["Auto", "This Mac · 1/2", pc, "Old laptop · 0/1"], vec![]),
+        (
+            4,
+            vec!["Move to This Mac · 1/2", "Move to Old laptop · no Glint there: connect it by code"],
+            vec!["laptop"],
+        ),
+        (5, vec!["Auto", "This Mac · 1/2", &pc_agent, &laptop_agent], vec!["pc", "laptop"]),
+    ];
+    let config = RolesConfig {
+        agents: vec![
+            ("claude".into(), "Claude".into()),
+            ("cursor".into(), "Cursor".into()),
+        ],
+        only_here: vec!["cursor".into()],
+        ..Default::default()
+    };
+    for (number, texts, cannot) in cases {
+        let entry = snap.task(number).expect("the task");
+        let row = where_row(entry, &machines, &config, None, En).expect("Where");
+        let shown: Vec<_> = row.choices.iter().map(|choice| choice.1.as_str()).collect();
+        assert_eq!(shown, texts, "{number}");
+        assert_eq!(row.cannot, cannot, "{number}");
     }
 }
 

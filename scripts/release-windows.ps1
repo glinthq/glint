@@ -127,7 +127,8 @@ $env:GLINT_UPDATE_PUBLIC_KEY = $embedKey
 $env:CARGO_PROFILE_RELEASE_DEBUG = 'line-tables-only'
 $env:CARGO_PROFILE_RELEASE_STRIP = 'false'
 $env:CARGO_ENCODED_RUSTFLAGS = ($flags + @('-C', 'link-arg=/PDBALTPATH:%_PDB%')) -join [char]0x1f
-cargo build --release --locked -p glint-app --bin Glint
+# glint-task.exe is `Glint task` with a console: a shell waits for it and has its exit code.
+cargo build --release --locked -p glint-app --bin Glint --bin glint-task
 Assert-Succeeded 'cargo build (Glint)'
 Remove-Item Env:\CARGO_PROFILE_RELEASE_DEBUG, Env:\CARGO_PROFILE_RELEASE_STRIP
 $symbols = Join-Path $target "bundle\$name-symbols"
@@ -139,6 +140,7 @@ Write-Host "==> $app"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item (Join-Path $target 'release\Glint.exe') (Join-Path $app 'Glint.exe')
+Copy-Item (Join-Path $target 'release\glint-task.exe') (Join-Path $app 'glint-task.exe')
 Copy-Item 'CHANGELOG.md' (Join-Path $app 'CHANGELOG.md')
 # Glint's licence, what it includes from others and their licences, which ask to go with it.
 Copy-Item 'LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.md' $app

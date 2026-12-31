@@ -9,6 +9,7 @@
 //! request: run [--session <id> [--max <n>]] [--cwd <folder>] [--env NAME=value]…
 //!              -- <program> [<arg>…]
 //!          read <path> | write <path> (bytes on stdin) | list <path>
+//!          stat <path> (each file as JSON, with its size and time)
 //!          mkdir <path> | rmdir <path> | isdir <path> (3: not there) | home
 //!          sessions | endsession <id> | load
 //! ```
@@ -61,6 +62,8 @@ pub enum Request {
     Write(String),
     /// Print the files under a folder, a line each.
     List(String),
+    /// Print the files under a folder with their sizes and times.
+    Stat(String),
     /// Make a folder.
     MakeDir(String),
     /// Remove a folder.
@@ -139,6 +142,7 @@ pub fn args(state: &Path, to: &str, at: &[String], request: &Request) -> Vec<OsS
         Request::Read(path) => out.extend(path_op("read", path)),
         Request::Write(path) => out.extend(path_op("write", path)),
         Request::List(path) => out.extend(path_op("list", path)),
+        Request::Stat(path) => out.extend(path_op("stat", path)),
         Request::MakeDir(path) => out.extend(path_op("mkdir", path)),
         Request::RemoveDir(path) => out.extend(path_op("rmdir", path)),
         Request::IsDir(path) => out.extend(path_op("isdir", path)),
@@ -287,6 +291,7 @@ pub fn parse(args: &[String]) -> Result<Args, ArgsError> {
         "read" => Request::Read(path(&rest)?),
         "write" => Request::Write(path(&rest)?),
         "list" => Request::List(path(&rest)?),
+        "stat" => Request::Stat(path(&rest)?),
         "mkdir" => Request::MakeDir(path(&rest)?),
         "rmdir" => Request::RemoveDir(path(&rest)?),
         "isdir" => Request::IsDir(path(&rest)?),
@@ -434,6 +439,13 @@ pub fn exec(args: &Args) -> i32 {
         Request::List(path) => session.list_files(path).and_then(|files| {
             files
                 .iter()
+                .try_for_each(|file| writeln!(stdout, "{file}"))
+                .map_err(output_error)
+        }),
+        Request::Stat(path) => session.stat_files(path).and_then(|files| {
+            files
+                .iter()
+                .map(|file| serde_json::to_string(file).unwrap_or_default())
                 .try_for_each(|file| writeln!(stdout, "{file}"))
                 .map_err(output_error)
         }),
