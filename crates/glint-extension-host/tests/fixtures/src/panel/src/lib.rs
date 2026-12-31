@@ -33,10 +33,13 @@ impl Extension for Panel {
             return Err("This example needs a different data source.".into());
         }
         if id == "probe.sources" {
-            return Ok(json!({"memory":{
-                "chats":request["chats"],"tasks":request["tasks"],
-                "partial":request["partial"],"event":request["event"]
-            }})
+            return Ok(json!({
+                "actions":[{"id":"order","label":"Order","options":[{"id":"recent","label":"Recent"}]}],
+                "memory":{
+                    "chats":request["chats"],"tasks":request["tasks"],
+                    "partial":request["partial"],"event":request["event"]
+                }
+            })
             .to_string());
         }
         match request["test"].as_str() {

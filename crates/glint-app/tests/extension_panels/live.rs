@@ -93,6 +93,43 @@ fn install(app: &mut App, name: &str) -> (Installed, Entity<PanelItem>) {
     (store, tab)
 }
 
+#[gpui_kit::test]
+fn filtering_and_opening_a_child_finds_the_chat_without_a_tab(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "child-navigation");
+    let parent = app.new_chat("lead", &[app::replies("Ready")]);
+    app.say("Sort records", &parent);
+    let child = app.starts_chat("Compare columns", &[question()], &parent);
+    app.until("the child asks", |app| app.waits(&child));
+    assert!(!app.chats().contains(&child));
+    app.run("panel.show");
+    click("tasks", app.cx);
+    app.until("the guest filters out chats", |app| {
+        tab.read_with(app.cx, |it, cx| {
+            it.view(cx)
+                .is_some_and(|v| v.state["scope"] == "tasks" && v.sections.is_empty())
+        })
+    });
+    click("chats", app.cx);
+    app.until("the child is visible again", |app| {
+        rows(&tab, app.cx)
+            .iter()
+            .any(|r| r.1 == "Compare columns" && r.2)
+    });
+    let row = rows(&tab, app.cx)
+        .into_iter()
+        .find(|r| r.1 == "Compare columns")
+        .expect("child");
+    app.click_drawn(format!("extension-row-{}", row.0).leak());
+    click("extension-panel-open", app.cx);
+    app.until("the same child has a visible tab", |app| {
+        app.chats().contains(&child) && app.in_sight(&child)
+    });
+    assert!(app.waits(&child), "navigation cannot count as an answer");
+}
+
 fn rows(item: &Entity<PanelItem>, cx: &mut VisualTestContext) -> Vec<(String, String, bool)> {
     item.read_with(cx, |tab, cx| {
         let Some(view) = tab.view(cx) else {

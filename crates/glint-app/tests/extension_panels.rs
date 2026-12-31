@@ -97,6 +97,47 @@ fn wait_for_view(tab: &Entity<PanelItem>, cx: &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
+fn escape_closes_a_panel_menu_and_only_a_choice_reaches_the_guest(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let project = Project::new(&[]);
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    let installed = Installed::new("menu");
+    installed.add_clock();
+    installed.read(cx);
+    common::trust(&ws, cx);
+    run("probe.sources", &ws, cx);
+    click("extension-panel-grant", cx);
+    let tab = tabs(&ws, cx).remove(0);
+    wait_for_view(&tab, cx);
+    let event = |cx: &mut VisualTestContext| {
+        tab.read_with(cx, |it, cx| {
+            it.view(cx).expect("loaded").memory["event"].clone()
+        })
+    };
+    let show = |cx: &mut VisualTestContext| {
+        click("extension-action--order", cx);
+        common::frame(cx);
+        assert!(
+            cx.debug_bounds("menu-content 0").is_some(),
+            "the panel menu opens"
+        );
+    };
+    show(cx);
+    common::keys("escape", cx);
+    common::frame(cx);
+    assert!(cx.debug_bounds("menu-content 0").is_none());
+    assert_ne!(event(cx)["type"], "action");
+    show(cx);
+    let row = cx.debug_bounds("menu-content 0").expect("the option");
+    cx.simulate_click(row.center(), gpui_kit::Modifiers::none());
+    until(cx, "the chosen option", |cx| event(cx)["type"] == "action");
+    assert_eq!(
+        event(cx),
+        serde_json::json!({"type":"action","owner":"","id":"order","option":"recent"})
+    );
+}
+
+#[gpui_kit::test]
 fn installed_panels_coexist_and_disappear_with_their_extension(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let project = Project::new(&[]);
