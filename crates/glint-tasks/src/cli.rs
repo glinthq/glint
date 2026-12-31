@@ -39,5 +39,5 @@ fn run(args: &[String]) -> Result<String> {
         (Ok(agent), Ok(role)) => format!("{agent} {role}"),
         _ => "you".into(),
     };
-    json::command(&dir, args, &actor)
+    guest::command(&dir, args, &actor)
 }

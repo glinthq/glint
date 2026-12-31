@@ -26,13 +26,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::json::{self, Given, atomic};
+pub use crate::json::{ABOUT, away, is_copy};
 use crate::{Error, MachineError, Result};
 
 /// Where a clone keeps the copies of tasks other machines sent, beside its own tasks.
 pub const FOLDER: &str = ".glint/guest-tasks";
-
-/// The file in a copy that says whose task it is ([`About`]).
-pub const ABOUT: &str = "guest.json";
 
 /// The commands run in a copy, one JSON object a line. An entry's number is its line's, from 1.
 pub const JOURNAL: &str = "journal.jsonl";
@@ -78,22 +76,11 @@ pub struct Entry {
     pub step: Option<String>,
 }
 
-/// Whether `dir` is a copy of a task another machine holds.
-pub fn is_copy(dir: &Path) -> bool {
-    dir.join(ABOUT).is_file()
-}
-
 /// Whose copy `dir` is.
 pub fn about(dir: &Path) -> Result<About> {
     let path = dir.join(ABOUT);
     let data = fs::read(&path).map_err(|e| Error::File(path.clone(), e))?;
     serde_json::from_slice(&data).map_err(|e| Error::Json(path, e))
-}
-
-/// Where a task is, when it is on another machine: the machine's id and the copy's.
-pub fn away(document: &Value) -> Option<(&str, &str)> {
-    let away = &document["away"];
-    Some((away["machine"].as_str()?, away["guest"].as_str()?))
 }
 
 /// A new copy's id.
@@ -165,8 +152,18 @@ fn append(dir: &Path, journal: &[u8], entry: &Entry) -> Result<u64> {
     Ok(before as u64 + 1)
 }
 
-/// Runs an agent's command in the copy `dir`: made in the copy, and added to its journal.
-pub(crate) fn command(dir: &Path, args: &[&str], actor: &str) -> Result<()> {
+/// Runs an agent's command, checked, in the task's folder `dir` ([`json::command`]). In a copy it is
+/// also added to the copy's journal.
+pub fn command(dir: &Path, args: &[String], actor: &str) -> Result<String> {
+    if !is_copy(dir) || args == ["show"] {
+        return json::command(dir, args, actor);
+    }
+    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    in_copy(dir, &args, actor)?;
+    Ok(String::new())
+}
+
+fn in_copy(dir: &Path, args: &[&str], actor: &str) -> Result<()> {
     let _lock = json::lock(dir)?;
     let about = about(dir)?;
     let mut document = json::read(dir)?;
@@ -254,7 +251,7 @@ fn replay(dir: &Path, document: &mut Value, journal: &[u8], about: &About, now: 
         if let Err(why) = replay_line(dir, document, line, about, now) {
             let event = json!({
                 "task": document["number"], "at": now, "kind": "skipped",
-                "machine": about.machine, "entry": number, "why": why,
+                "machine": about.machine, "entry": number, "why": why.to_string(),
             });
             push_event(document, event);
         }
@@ -283,9 +280,9 @@ fn replay_line(
     line: &[u8],
     about: &About,
     now: u64,
-) -> Result<(), String> {
-    let entry: Entry =
-        serde_json::from_slice(line).map_err(|_| "The entry cannot be read.".to_owned())?;
+) -> Result<()> {
+    let entry: Entry = serde_json::from_slice(line)
+        .map_err(|_| Error::Refused("The entry cannot be read.".into()))?;
     // An agent on Windows writes a path as Windows does.
     let path = match entry.args.as_slice() {
         [spec, path] if spec == "spec" => path.replace('\\', "/"),
@@ -332,7 +329,7 @@ fn replay_line(
         step: entry.step.as_deref(),
         depth: about.depth,
     };
-    json::apply(dir, document, &args, &actor, at, given).map_err(|e| e.to_string())
+    json::apply(dir, document, &args, &actor, at, given)
 }
 
 /// A document's bytes on their way: as text when they are, so a bundle can be read.

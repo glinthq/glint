@@ -22,7 +22,7 @@ pub fn set_data_dir(path: PathBuf) {
 // from a hash that stays the same across Rust versions (std's `DefaultHasher` may not).
 fn backup(folder: &Path) -> Option<PathBuf> {
     // The machine that sent the task keeps it; a copy here has nothing to bring back.
-    if crate::guest::is_copy(folder) {
+    if is_copy(folder) {
         return None;
     }
     let tasks = folder.parent()?.canonicalize().ok()?;
@@ -32,6 +32,20 @@ fn backup(folder: &Path) -> Option<PathBuf> {
             .join(crate::links::key(&tasks.to_string_lossy()))
             .join(folder.file_name()?),
     )
+}
+
+/// The file that makes a folder a copy of another machine's task, and says whose.
+pub const ABOUT: &str = "guest.json";
+
+/// Whether `dir` is a copy of a task another machine holds.
+pub fn is_copy(dir: &Path) -> bool {
+    dir.join(ABOUT).is_file()
+}
+
+/// Where a task is, when it is on another machine: the machine's id and the copy's.
+pub fn away(document: &Value) -> Option<(&str, &str)> {
+    let away = &document["away"];
+    Some((away["machine"].as_str()?, away["guest"].as_str()?))
 }
 
 /// The file whose lock a writer of the task holds.
@@ -963,8 +977,8 @@ fn spec_link(dir: &Path, name: &str) -> Result<String> {
     Ok(link_up(depth, path))
 }
 
-/// Execute a checked agent command without starting a window. In a copy of a task that is on
-/// another machine ([`crate::guest`]) the command also goes into the copy's journal.
+/// Execute a checked agent command without starting a window. A copy of another machine's task
+/// changes only through its journal, so this one refuses it.
 pub fn command(dir: &Path, args: &[String], actor: &str) -> Result<String> {
     let args = args.iter().map(String::as_str).collect::<Vec<_>>();
     if args == ["show"] {
@@ -974,9 +988,11 @@ pub fn command(dir: &Path, args: &[String], actor: &str) -> Result<String> {
         }
         return Ok(read(dir)?.to_string());
     }
-    if crate::guest::is_copy(dir) {
-        crate::guest::command(dir, &args, actor)?;
-        return Ok(String::new());
+    if is_copy(dir) {
+        return Err(Error::Refused(format!(
+            "{} is a copy of another machine's task",
+            dir.display()
+        )));
     }
     update(dir, |v| {
         apply(dir, v, &args, actor, crate::activity::now(), Given::Typed)

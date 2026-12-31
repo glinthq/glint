@@ -455,7 +455,7 @@ impl Index {
                 // A copy there without a record here, or of a machine that is not set up any more, is
                 // none: the task is here then.
                 let away = crate::json::read(dir).ok().and_then(|document| {
-                    let (machine, _) = crate::guest::away(&document)?;
+                    let (machine, _) = crate::json::away(&document)?;
                     let branch = document["branch"].as_str()?;
                     let mirror = self.mirror_of(machine, branch)?;
                     Some((machine.to_owned(), branch.to_owned(), mirror))

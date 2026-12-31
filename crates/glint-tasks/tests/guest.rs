@@ -95,7 +95,7 @@ impl Two {
 
     fn agent(&self, dir: &Path, args: &[&str]) -> Result<String> {
         let args = args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
-        json::command(dir, &args, "claude builder")
+        guest::command(dir, &args, "claude builder")
     }
 
     fn task(&self) -> Value {
@@ -809,7 +809,7 @@ fn random_exchanges_match_the_model() {
                             ],
                         };
                         log.push(format!("there {args:?}"));
-                        json::command(&two.copy, &args, "claude builder").unwrap();
+                        guest::command(&two.copy, &args, "claude builder").unwrap();
                         let seen = there.stage.clone();
                         there.apply(&seen, step.as_deref(), &args);
                         pending.push((seen, step, args));
