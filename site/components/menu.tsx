@@ -2,10 +2,13 @@
 // Release notes, Install (the install page), GitHub, the language list and the download button the
 // server labels for the visitor's system.
 import { useEffect } from "react";
+import { REPOSITORY } from "@/lib/addresses";
 import { send } from "@/lib/track";
-import { LANG_INFO, LANGS } from "@/lib/langs";
-import { pagePath, REPOSITORY, type Lang } from "@/lib/os";
+import { LANG_INFO, LANGS, type Lang, pagePath } from "@/lib/langs";
 import { Logo } from "./logo";
+
+/** The page of the menu that this is, or an extension's, which is under the catalog. */
+export type Current = "changelog" | "install" | "extensions" | "extension";
 
 /** The localized menu is server rendered. Only its labels and link targets
  * cross the client boundary, so the SVG and repeated links travel once. */
@@ -15,7 +18,7 @@ export function Menu({ icon, lang, path, languages = LANGS, current, onHome, dow
   path: string;
   /** The languages the page has, when it is not in all of them. */
   languages?: readonly Lang[];
-  current?: "changelog" | "install" | "extensions" | "extension";
+  current?: Current;
   onHome: boolean;
   download: { href: string; label: string; external: boolean; verb: string; className: string };
   warning?: string;

@@ -1,21 +1,11 @@
-// Any other path of this language: its 404 page. The proxy, which knows the site's pages, has
-// marked the request, and the server answers 404 (server.js). notFound() would leave the page
-// out of the HTML: Next.js renders a not-found thrown by a page only on the client.
 import "../../pages.css";
-import { NotFoundPage } from "@/components/pages";
-import { Shell } from "@/components/shell";
-import { strings } from "@/lib/content";
-import { visit } from "@/lib/request";
+
+import { missingMeta, MissingRoute } from "@/components/routes/missing";
 
 export function generateMetadata() {
-  return { title: strings("ru").nf_title, robots: { index: false } };
+  return missingMeta("ru");
 }
 
-export default async function Missing() {
-  const v = await visit("ru");
-  return (
-    <Shell lang="ru" system={v.system} look={v.look} where="other" path="/">
-      <NotFoundPage lang="ru" />
-    </Shell>
-  );
+export default function Page() {
+  return <MissingRoute lang="ru" />;
 }

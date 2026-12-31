@@ -1,16 +1,12 @@
 // The visitor's system, as the server reads it from the request, and what follows from it: the
 // download button, the other systems and the keys.
 
-import type { Lang } from "./langs.ts";
+import { DL } from "./addresses.ts";
+import { pagePath, type Lang } from "./langs.ts";
 
-export type { Lang } from "./langs.ts";
 export type System = "mac" | "windows" | "linux" | "other";
 /** Where a link is drawn: the landing page, the install page or any other page. */
 export type Where = "landing" | "install" | "other";
-
-export const DL = "https://dl.tryglint.dev";
-/** Glint's code: the menu, the footer, the copies for agents and the structured data link it. */
-export const REPOSITORY = "https://github.com/glinthq/glint";
 
 /**
  * The system named by `Sec-CH-UA-Platform` when the request has it (Chrome and Edge send it
@@ -35,11 +31,6 @@ export function systemOf(hint: string | null | undefined, userAgent: string | nu
   if (agent.includes("Macintosh")) return "mac";
   if (/Linux|X11/.test(agent)) return "linux";
   return "other";
-}
-
-/** The address of a page of the site in `lang`: `/install/`, `/ru/install/`, `/zh/install/`. */
-export function pagePath(lang: Lang, path: string): string {
-  return lang === "en" ? path : `/${lang}${path}`;
 }
 
 /** The download button's label for each system, in each language. */
@@ -128,7 +119,8 @@ export function downloadButton(system: System, lang: Lang, where: Where, from: P
   }
 }
 
-const NAMES: Record<Exclude<System, "other">, string> = {
+/** The systems Glint is made for, as people call them. */
+export const SYSTEM_NAMES: Record<Exclude<System, "other">, string> = {
   mac: "macOS",
   windows: "Windows",
   linux: "Linux",
@@ -143,8 +135,8 @@ export function otherSystems(system: System, lang: Lang, where: Where): Link[] {
     .filter((s) => s !== system)
     .map((s) =>
       s === "linux"
-        ? { label: NAMES[s], href: linuxCommand(lang, where), external: false }
-        : { label: NAMES[s], href: fileLink(s, "others"), external: true },
+        ? { label: SYSTEM_NAMES[s], href: linuxCommand(lang, where), external: false }
+        : { label: SYSTEM_NAMES[s], href: fileLink(s, "others"), external: true },
     );
 }
 

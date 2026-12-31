@@ -1,20 +1,11 @@
 import "../../../pages.css";
-import { GuidePage } from "@/components/guide";
-import { Shell } from "@/components/shell";
-import { guide } from "@/lib/guide-texts";
-import { meta } from "@/lib/meta";
-import { visit } from "@/lib/request";
+
+import { guideMeta, GuideRoute } from "@/components/routes/guide";
 
 export function generateMetadata() {
-  const g = guide("/guides/two-accounts/", "en");
-  return meta("en", "/guides/two-accounts/", g.title, g.description);
+  return guideMeta("en", "/guides/two-accounts/");
 }
 
-export default async function Page() {
-  const v = await visit("en");
-  return (
-    <Shell lang="en" system={v.system} look={v.look} where="other" path="/guides/two-accounts/">
-      <GuidePage lang="en" system={v.system} text={guide("/guides/two-accounts/", "en")} />
-    </Shell>
-  );
+export default function Page() {
+  return <GuideRoute lang="en" path="/guides/two-accounts/" />;
 }

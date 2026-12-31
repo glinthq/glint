@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 pub use flow::{Cancel, SignInOptions, sign_in};
 pub use refresh::{header_now, sign_out};
 
-/// Where Glint's Client ID Metadata Document is served (`site/mcp/client.json`).
+/// Where Glint's Client ID Metadata Document is served (`site/app/mcp/client.json/client.json`).
 pub const CLIENT_ID_URL: &str = "https://tryglint.dev/mcp/client.json";
 
 /// The server's address as the MCP authorization spec makes it canonical: scheme and

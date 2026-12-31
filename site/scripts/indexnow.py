@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tells Bing and Yandex which pages of tryglint.dev changed:
 
-    python3 site/indexnow.py https://tryglint.dev
+    python3 site/scripts/indexnow.py https://tryglint.dev
 
 One IndexNow request (https://www.indexnow.org/documentation) reaches them and every other engine
 that takes part. Google does not. deploy.sh runs this once a release is live.
@@ -20,11 +20,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SITE = Path(__file__).resolve().parent
-sys.path.insert(0, str(SITE))
+from check_live import AGENT, Stay, fetch
+from page import Page
 
-from check_live import AGENT, Stay, fetch  # noqa: E402
-from harness import Page  # noqa: E402
+SITE = Path(__file__).resolve().parent.parent
 
 ORIGIN = "https://tryglint.dev"
 # The protocol's own address. The tests point it at an engine of theirs.

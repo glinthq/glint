@@ -1,7 +1,8 @@
+import { ORIGIN } from "@/lib/addresses";
+import { file, TEXT } from "@/lib/respond";
+
 export const dynamic = "force-static";
 
 export function GET() {
-  return new Response("User-agent: *\nDisallow: /cdn-cgi/\nSitemap: https://tryglint.dev/sitemap.xml\n", {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
-  });
+  return file(`User-agent: *\nDisallow: /cdn-cgi/\nSitemap: ${ORIGIN}/sitemap.xml\n`, TEXT);
 }

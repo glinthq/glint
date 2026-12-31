@@ -1,22 +1,11 @@
 import "../../pages.css";
-import { InstallPage } from "@/components/pages";
-import { Shell } from "@/components/shell";
-import { strings } from "@/lib/content";
-import { meta } from "@/lib/meta";
-import { visit } from "@/lib/request";
-import { release } from "@/lib/sources";
+
+import { installMeta, InstallRoute } from "@/components/routes/install";
 
 export function generateMetadata() {
-  const s = strings("ru");
-  return meta("ru", "/install/", s.inst_title, s.inst_description);
+  return installMeta("ru");
 }
 
-export default async function Page() {
-  const v = await visit("ru");
-  const r = await release();
-  return (
-    <Shell lang="ru" system={v.system} look={v.look} where="install" path="/install/" current="install">
-      <InstallPage lang="ru" system={v.system} release={r} />
-    </Shell>
-  );
+export default function Page() {
+  return <InstallRoute lang="ru" />;
 }

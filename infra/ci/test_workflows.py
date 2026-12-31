@@ -5,7 +5,7 @@
 
 `workflows.py` reads them: a job's and a step's `if:` are evaluated for each kind of run (a push, a
 pull request from the repository or from a fork, "Run workflow", a tag). Shell steps run in temporary
-folders against stand-in programs. Which paths deploy the site is in site/test_deploy.py.
+folders against stand-in programs. Which paths deploy the site is in site/test/test_deploy.py.
 """
 
 import json

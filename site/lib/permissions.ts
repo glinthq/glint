@@ -6,11 +6,11 @@ import ru from "../content/catalog.ru.json" with { type: "json" };
 import languageIds from "../content/language-ids.json" with { type: "json" };
 import words from "../content/permissions.json" with { type: "json" };
 
+import type { CatalogLang } from "./catalog.ts";
 import type { System } from "./os.ts";
 import { isObject, list, object, text, type Extension, type Json } from "./store.ts";
 
 type Words = keyof typeof words;
-type CatalogLang = "en" | "ru";
 
 type Target = { name: string; fill: (template: string) => string };
 const target = (name: string, os: string, npmOs: string, cpu: string, arch: string, rust: string): Target => ({

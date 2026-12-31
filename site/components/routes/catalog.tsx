@@ -3,14 +3,14 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 
+import { CatalogPage, ExtensionPage, NoCatalogPage } from "@/components/catalog";
+import { NotFoundPage } from "@/components/pages";
+import { Shell } from "@/components/shell";
 import { cardOf, catalogTexts, fill, type CatalogLang } from "@/lib/catalog";
-import { strings } from "@/lib/content";
 import { meta } from "@/lib/meta";
 import { visit } from "@/lib/request";
 import { store } from "@/lib/sources";
-import { CatalogPage, ExtensionPage, NoCatalogPage } from "./catalog";
-import { NotFoundPage } from "./pages";
-import { Shell } from "./shell";
+import { missingMeta } from "./missing";
 
 // The proxy has asked for the index first, and the server answers with its mark (server.js). The page follows the
 // proxy's word: an index that arrives between the two waits for the next page.
@@ -27,7 +27,7 @@ export async function catalogMeta(lang: CatalogLang): Promise<Metadata> {
 
 export async function extensionMeta(lang: CatalogLang, id: string): Promise<Metadata> {
   const { missing, extension } = await asked(id);
-  if (missing) return { title: strings(lang).nf_title, robots: { index: false } };
+  if (missing) return missingMeta(lang);
   const t = catalogTexts(lang);
   if (!extension) return { title: t.title };
   const { name, about, category } = cardOf(extension, lang);

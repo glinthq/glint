@@ -1,9 +1,10 @@
 // The site for a language model: what Glint is, and where its text lives without the markup
 // (llmstxt.org).
+import { ORIGIN, REPOSITORY } from "@/lib/addresses";
 import { catalogTexts } from "@/lib/catalog";
-import { ORIGIN, strings } from "@/lib/content";
-import { LANG_INFO, LANGS } from "@/lib/langs";
-import { pagePath, REPOSITORY } from "@/lib/os";
+import { strings } from "@/lib/content";
+import { LANG_INFO, LANGS, pagePath } from "@/lib/langs";
+import { file, TEXT } from "@/lib/respond";
 
 export const dynamic = "force-static";
 
@@ -33,7 +34,5 @@ export function GET() {
       .map((lang) => link(LANG_INFO[lang].name, pagePath(lang, "/index.md"), strings(lang).title)),
     "",
   ];
-  return new Response(lines.join("\n"), {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" },
-  });
+  return file(lines.join("\n"), TEXT);
 }

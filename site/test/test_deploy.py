@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of site/deploy.sh, site/indexnow.py and site/install.sh:
+"""Tests of site/scripts/deploy.sh, site/scripts/indexnow.py and site/app/install.sh/install.sh:
 
-    python3 site/test_deploy.py
+    python3 site/test/test_deploy.py
 
 A deploy runs in a throwaway git repository with this deploy.sh in it, and a temporary folder stands
 for /opt/glint-site-app. Stubs stand in for the rest, and each records its calls:
@@ -38,12 +38,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SITE = Path(__file__).resolve().parent
+SITE = Path(__file__).resolve().parent.parent
 REPO = SITE.parent
-DEPLOY = SITE / "deploy.sh"
+DEPLOY = SITE / "scripts" / "deploy.sh"
 WORKFLOW = REPO / ".github" / "workflows" / "site.yml"
 WRAPPER = REPO / "infra" / "site-server" / "glint-site-deploy"
-sys.path.insert(0, str(SITE))
 
 DEST = "glint-deploy@site.test"
 LIVE = "https://tryglint.dev"
@@ -89,24 +88,25 @@ class Deploy(unittest.TestCase):
 
     def make_repo(self):
         site = self.repo / "site"
-        site.mkdir(parents=True)
-        shutil.copy2(DEPLOY, site / "deploy.sh")
+        for folder in ("scripts", "test"):
+            (site / folder).mkdir(parents=True)
+        shutil.copy2(DEPLOY, site / "scripts" / "deploy.sh")
         (site / ".nvmrc").write_text("22.23.5\n")
         (site / "package.json").write_text("{}\n")
-        (site / "test_site.py").write_text(
+        (site / "test" / "test_site.py").write_text(
             "import os, sys\n"
             "parts = ' '.join(sys.argv[1:])\n"
             "with open(os.environ['STUB_DIR'] + '/site-tests.log', 'a') as f:\n"
             "    f.write(parts + ' NO_SKIP=' + os.environ.get('GLINT_SITE_NO_SKIP', '') + '\\n')\n"
             "print(os.environ.get('FAKE_SITE_TESTS_OUT', ''))\n"
             "sys.exit(os.environ.get('FAKE_SITE_TESTS_FAIL') == parts)\n")
-        (site / "check_live.py").write_text(
+        (site / "scripts" / "check_live.py").write_text(
             "import os, sys\n"
             "with open(os.environ['STUB_DIR'] + '/live.log', 'a') as f:\n"
             "    f.write(' '.join(sys.argv[1:]) + '\\n')\n"
             "sys.exit(int(os.environ.get('FAKE_LIVE_EXIT', '0')))\n")
         # It notes whether the server is still locked while the engines are told.
-        (site / "indexnow.py").write_text(
+        (site / "scripts" / "indexnow.py").write_text(
             "import os, sys\n"
             "locked = os.path.exists(os.environ['STUB_DIR'] + '/server/.lock')\n"
             "with open(os.environ['STUB_DIR'] + '/indexnow.log', 'a') as f:\n"
@@ -224,7 +224,7 @@ exit 0
         full.update(env or {})
         for key in drop:
             full.pop(key, None)
-        return subprocess.run([str(self.repo / "site" / "deploy.sh"), *args], env=full, cwd=self.tmp,
+        return subprocess.run([str(self.repo / "site" / "scripts" / "deploy.sh"), *args], env=full, cwd=self.tmp,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
 
     def deployed(self, *args, **kw):
@@ -554,7 +554,7 @@ class IndexNow(unittest.TestCase):
 
     def tell(self):
         env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "LANG": "C.UTF-8", "GLINT_INDEXNOW_URL": self.engine}
-        return subprocess.run([sys.executable, str(SITE / "indexnow.py"), self.origin], env=env,
+        return subprocess.run([sys.executable, str(SITE / "scripts" / "indexnow.py"), self.origin], env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
 
     def told(self):
@@ -626,7 +626,7 @@ class Install(unittest.TestCase):
         stub(self.stubs / "mv", f'#!/bin/sh\n{move}\nPATH="$REAL" exec mv "$@"\n')
         real = os.environ["PATH"]
         return subprocess.run(
-            ["sh", SITE / "install.sh"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+            ["sh", SITE / "app" / "install.sh" / "install.sh"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
             env={"HOME": str(self.tmp / "home"), "PATH": f"{self.stubs}:{real}", "REAL": real,
                  "GLINT_DOWNLOAD_URL": self.archive.as_uri()})
 

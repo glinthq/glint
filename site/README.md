@@ -9,23 +9,25 @@ by itself: the server reads the release and its notes from the update worker whi
 | --- | --- |
 | `app/` | the pages (`(en)/…`, `ru/…`, and `lang/[lang]/…` for the other eight, which `next.config.ts` rewrites `/zh/…` to), the plain files (`index.md`, `install.sh`, `robots.txt`, `sitemap.xml`, `llms.txt`, `favicon.ico`, the IndexNow key), the stats' tracker and collect proxy (`a/`), the stylesheets, the fonts (WOFF2 subsets and their licenses), the link previews |
 | `app/look.css` | generated from glint-theme (`palette.rs`, `style.rs`): "Make it yours" |
-| `components/` | the page's parts; `copy-button.tsx`, `look-memory.tsx` and `catalog-search.tsx` are the only client code |
-| `lib/` | the logic the tests read: the visitor's system, strings, the release, the notes, the look, the stats, the extension store's index |
+| `components/` | the page's parts, and in `routes/` each page with its head, once for every language: the files in `app/` only name the language; `copy-button.tsx`, `look-memory.tsx` and `catalog-search.tsx` are the only client code |
+| `lib/` | the logic the tests read: the visitor's system, strings, the release, the notes, the look, the stats, the extension store's index, the security headers, the plain answers |
 | `content/` | the languages (`langs.json`) and every string of each (same keys), the measured numbers, the features' state, the languages glint-syntax highlights; what the catalog adds to the store's index (`extensions.json`, `themes.json`, `catalog.*.json`, `permissions.json`, `logos/`) |
 | `components/window.tsx`, `components/demos.tsx` | HTML scenes for the hero, the product tour and the appearance picker |
 | `brand/` | the logos, the agents' marks and the icons (copied by the assets step) |
 | `proxy.ts` | per request: the nonce and the CSP, the language, `Vary`, the 404 and 503 marks |
-| `install.sh` | what `curl -fsSL https://tryglint.dev/install.sh \| sh` runs on Linux, served as it is |
+| `app/install.sh/install.sh`, `app/mcp/client.json/client.json` | what `curl -fsSL https://tryglint.dev/install.sh \| sh` runs on Linux, and Glint's Client ID Metadata Document: each is served as it is, by the route beside it |
 | `site.json` | the Cloudflare Web Analytics token (empty: no beacon); Umami's website ids, `stats_website` (empty: no tracker) and `stats_live_check`; the IndexNow key, which is public |
 | `app/themes.css` | generated from `content/themes.json`: the colors of the themes' previews |
-| `build.py` | `assets`: fonts, `look.css`, the languages, the icons and previews; `themes`: the colors of the catalog's themes, read from Open VSX |
+| `scripts/build_assets.py` | `assets`: fonts, `look.css`, the languages, the icons and previews; `themes`: the colors of the catalog's themes, read from Open VSX. Each step is a module of `scripts/assets/` |
+| `scripts/standalone.ts`, `scripts/server.js` | the last step of `npm run build`: the standalone server, and what it does around Next.js's own |
+| `scripts/deploy.sh` | build, test and copy a release of the site to the server, then start and check it |
+| `scripts/check_live.py` | checks the live site after a deploy; not the stats, which `infra/stats/check_stats.py` checks |
+| `scripts/indexnow.py` | tells Bing, Yandex and the other engines of IndexNow which pages changed |
+| `scripts/page.py` | a page as a visitor reads it, for the two above and the tests |
 | `test/*.test.ts` | the unit tests (`node --test`) |
-| `test_site.py` | the tests of the whole site, in four parts: what the server sends (`test_pages.py`), how Chrome draws it (`test_look.py`), its stats (`test_stats.py`) and the landing page's motion (`test_motion.py`). They share `harness.py`: the server they ask, its fake release, its fake store and its fake Umami |
-| `chrome.py`, `shots.py` | headless Chrome for the style tests, and screenshots to judge the look by |
-| `check_live.py` | checks the live site after a deploy; not the stats, which `infra/stats/check_stats.py` checks |
-| `indexnow.py` | tells Bing, Yandex and the other engines of IndexNow which pages changed |
-| `deploy.sh` | build, test and copy a release of the site to the server, then start and check it |
-| `test_deploy.py` | the tests of `deploy.sh`, `indexnow.py` and `.github/workflows/site.yml`, against a fake server |
+| `test/test_site.py` | the tests of the whole site, in four parts: what the server sends (`test_pages.py`), how Chrome draws it (`test_look.py`), its stats (`test_stats.py`) and the landing page's motion (`test_motion.py`). They share `harness.py`: the server they ask, its fake release, its fake store and its fake Umami |
+| `test/chrome.py`, `test/shots.py` | headless Chrome for the style tests, and screenshots to judge the look by |
+| `test/test_deploy.py` | the tests of `deploy.sh`, `indexnow.py` and `.github/workflows/site.yml`, against a fake server |
 
 ## Work on it
 
@@ -35,9 +37,9 @@ Node 22.23.5 (`.nvmrc`, exact: the container runs a release on the Node that bui
 cd site && npm ci
 npm run dev                                  # http://localhost:3000, the release from dl.tryglint.dev
 npm run lint && npm run typecheck && npm test
-python3 test_site.py                         # builds, starts the server with a fake release, checks it all
-python3 test_site.py look -k one_scale       # one part (pages, look, stats, motion), or only the tests of a name
-python3 shots.py ~/glint-shots               # every page, 1440 and 390 px, dark and light
+python3 test/test_site.py                    # builds, starts the server with a fake release, checks it all
+python3 test/test_site.py look -k one_scale  # one part (pages, look, stats, motion), or only the tests of a name
+python3 test/shots.py ~/glint-shots          # every page, 1440 and 390 px, dark and light
 ```
 
 `GLINT_RELEASE_SOURCE` points the server somewhere other than `https://dl.tryglint.dev`.
@@ -50,7 +52,7 @@ to a font or to a size can pass here and fail there. To test like the server on 
 
 That server is slow too: the motion tests take six times longer there, and what plays once can
 be over before a test looks. So a change to the motion or to its tests is also run with the pages
-slowed down: `GLINT_SITE_SLOWER=12 python3 test_site.py motion`.
+slowed down: `GLINT_SITE_SLOWER=12 python3 test/test_site.py motion`.
 
 ## How a page is made
 
@@ -63,8 +65,8 @@ slowed down: `GLINT_SITE_SLOWER=12 python3 test_site.py motion`.
   leave out the version, file names, sizes and checksums, and `/changelog/` answers 503.
 - **Headers** are the app's alone: the CSP with a fresh nonce on every page, the security
   headers, the caching. Next.js gives a page no way to set its status or add to `Vary`, so
-  the proxy marks the request and `server.js` (written by `scripts/standalone.ts` around
-  Next.js's own) sets them.
+  the proxy marks the request and `server.js` (`scripts/server.js`, which `scripts/standalone.ts` puts
+  around Next.js's own) sets them.
 - **The guides** are in some languages only. `lib/guides.ts` lists them with their languages; the
   proxy, the sitemap, the head, the language menu and the footer read it. The words are in
   `content/guides/`, with the day they were checked: look at the other makers' pages again before
@@ -79,7 +81,7 @@ slowed down: `GLINT_SITE_SLOWER=12 python3 test_site.py motion`.
   extension may do is said in Glint's own words (`content/permissions.json`;
   `infra/ci/test_repository.py` compares them with Glint's). The themes are picked by hand: add one
   to `content/themes.json` (its id, its version, its label in the extension), run
-  `python3 site/build.py themes`, and look at it here and in Glint. `GLINT_STORE_SOURCE` and
+  `python3 site/scripts/build_assets.py themes`, and look at it here and in Glint. `GLINT_STORE_SOURCE` and
   `GLINT_STORE_KEY` point the server at another store.
 - **"Make it yours"** is radio inputs and CSS (`:has(:checked)`), with no script. The
   `LookMemory` island writes the pick to the cookie `glint-look`, and the server renders
@@ -95,7 +97,7 @@ scenes from `glint-shot`. Pick Light or Dark under "Make it yours" to see the tr
 with View Transitions. The radio inputs and CSS still choose the appearance.
 
 `shots.py` records the still layout. For motion, run
-`python3 site/test_site.py motion` from the repository root.
+`python3 site/test/test_site.py motion` from the repository root.
 Reduced motion and forced colors disable the effects.
 
 ## Stats
@@ -130,7 +132,7 @@ it.
 
 ```bash
 uv run --no-project --with pillow==12.3.0 --with fonttools==4.65.0 --with brotli==1.2.0 \
-    python3 site/build.py assets
+    python3 site/scripts/build_assets.py assets
 ```
 
 renders `one-window-chats` with `glint-shot` for the social link previews (cached in `.cache/`),
@@ -140,8 +142,8 @@ cuts the fonts down to the characters the copy uses, and rewrites
 ## A release
 
 Nothing to do: within ten minutes of publishing, the site names the new release and shows its
-notes. `python3 site/check_live.py https://tryglint.dev` confirms it. Bing and Yandex hear of the
-notes with the next deploy, or at once from `python3 site/indexnow.py https://tryglint.dev`, run when
+notes. `python3 site/scripts/check_live.py https://tryglint.dev` confirms it. Bing and Yandex hear of the
+notes with the next deploy, or at once from `python3 site/scripts/indexnow.py https://tryglint.dev`, run when
 `/changelog/` shows them: that page can follow the others some minutes later.
 
 ## Where it runs
@@ -178,9 +180,9 @@ nothing else (`infra/site-server/README.md`).
 By hand, from a checkout of main:
 
 ```bash
-site/deploy.sh --dry-run     # build and test only
-site/deploy.sh               # the destination: ~/.config/glint-release/site-dest, else GLINT_SITE_DEST
-site/deploy.sh --rollback    # back to the release before the live one
+site/scripts/deploy.sh --dry-run     # build and test only
+site/scripts/deploy.sh               # the destination: ~/.config/glint-release/site-dest, else GLINT_SITE_DEST
+site/scripts/deploy.sh --rollback    # back to the release before the live one
 ```
 
 A deploy from the Mac needs GNU rsync 3 first on PATH (`brew install rsync`). macOS's own

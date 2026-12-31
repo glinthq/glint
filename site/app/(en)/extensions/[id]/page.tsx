@@ -1,5 +1,5 @@
 import "../../../catalog.css";
-import { CatalogRoute, extensionMeta } from "@/components/catalog-route";
+import { CatalogRoute, extensionMeta } from "@/components/routes/catalog";
 
 type Props = { params: Promise<{ id: string }> };
 

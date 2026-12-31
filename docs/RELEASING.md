@@ -148,7 +148,7 @@ tag (docs/OPEN-SOURCE.md, "Who may release and merge").
    `CHANGELOG.md` (see [Release notes](#release-notes)), commit, and push. Read the landing page
    (`site/content/en.json`) against that section: a part of Glint that was renamed or removed is
    renamed or removed there too, in every language, and its old name goes into `RETIRED` in
-   `site/test_pages.py`.
+   `site/test/test_pages.py`.
 2. Tag that commit `v<version>` and push the tag:
 
    ```bash
@@ -292,9 +292,9 @@ Running copies pick the version up within the hour.
 5. The website follows by itself: within ten minutes of publishing (five in the worker,
    five in the site) tryglint.dev names the new version, its files and checksums, and
    shows its release notes, with no deploy. Confirm it with
-   `python3 site/check_live.py https://tryglint.dev`. That looks at the home page, and
+   `python3 site/scripts/check_live.py https://tryglint.dev`. That looks at the home page, and
    <https://tryglint.dev/changelog/> can follow some minutes later: once it shows the new notes,
-   tell Bing and Yandex with `python3 site/indexnow.py https://tryglint.dev`. See
+   tell Bing and Yandex with `python3 site/scripts/indexnow.py https://tryglint.dev`. See
    [site/README.md](../site/README.md).
 
 ### Linux: the app folder and install.sh
@@ -311,7 +311,7 @@ glint.app/
   share/icons/hicolor/<n>x<n>/apps/dev.glint.Glint.png
 ```
 
-There is no package and no root: `https://tryglint.dev/install.sh` (`site/install.sh`)
+There is no package and no root: `https://tryglint.dev/install.sh` (`site/app/install.sh/install.sh`)
 downloads the archive from `https://dl.tryglint.dev/download/linux`, puts the folder at
 `~/.local/glint.app`, links `~/.local/bin/glint` to its executable and writes the
 launcher entry into `~/.local/share/applications` with full paths. Glint then updates

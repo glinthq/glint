@@ -1,6 +1,7 @@
 // The release, its notes and the extension store, shared by every page and route of the server.
 import { parseChangelog, type Entry } from "./changelog.ts";
-import { createSource, freshMs, parseRelease, releaseSource, shared, type Release } from "./release.ts";
+import { parseRelease, releaseSource, type Release } from "./release.ts";
+import { createSource, freshMs, shared } from "./remote.ts";
 import { parseIndex, storeKey, storeSource, type Index } from "./store.ts";
 
 export function release(): Promise<Release | null> {

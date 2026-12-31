@@ -1,7 +1,8 @@
 // The footer every page shares: the wordmark, the mail link, the other pages, the repository and
 // the fine print.
+import { REPOSITORY } from "@/lib/addresses";
+import { pagePath, type Lang } from "@/lib/langs";
 import { useEffect } from "react";
-import { pagePath, REPOSITORY, type Lang } from "@/lib/os";
 
 // The one piece of raw HTML on the site: Cloudflare would swap a bare address for a script the CSP
 // blocks, and React cannot write the comments that stop it.

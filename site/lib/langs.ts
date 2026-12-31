@@ -24,6 +24,10 @@ export type Lang = keyof typeof table;
 /** Every language, English first, in the menu's order. */
 export const LANGS = Object.keys(table) as Lang[];
 
+/** The languages app/lang/[lang]/ answers: every one but English, at the root, and Russian, which
+ * has its own folder for its own serif. */
+export const ROUTED: readonly Lang[] = LANGS.filter((lang) => lang !== "en" && lang !== "ru");
+
 export function isLang(value: string | null | undefined): value is Lang {
   return value != null && Object.hasOwn(table, value);
 }
@@ -32,6 +36,11 @@ export function isLang(value: string | null | undefined): value is Lang {
 export function langOfPath(path: string): Lang {
   const first = /^\/([a-z]{2})(?:\/|$)/.exec(path)?.[1];
   return first && first !== "en" && isLang(first) ? first : "en";
+}
+
+/** The address of a page of the site in `lang`: `/install/`, `/ru/install/`, `/zh/install/`. */
+export function pagePath(lang: Lang, path: string): string {
+  return lang === "en" ? path : `/${lang}${path}`;
 }
 
 /** The path without its language's prefix: `/ru/install/` is `/install/`. */

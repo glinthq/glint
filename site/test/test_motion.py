@@ -2,7 +2,7 @@
 """The motion of the landing page. It does not hold back a deploy: deploy.sh runs these tests last,
 with the new site live.
 
-    python3 site/test_site.py motion        # or one test: python3 site/test_motion.py Motion.test_speed_loop
+    python3 site/test/test_site.py motion        # or one test: python3 site/test/test_motion.py Motion.test_speed_loop
 """
 
 import json
