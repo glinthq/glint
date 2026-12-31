@@ -307,6 +307,9 @@ impl Session {
             // said: that can name the folder's chats and tasks too.
             if self.display.read(cx).view.is_none() {
                 let partial = std::mem::take(&mut self.partial);
+                if left {
+                    self.shown.clear();
+                }
                 if (left && self.failure.take().is_some()) || partial {
                     self.show_standing(cx);
                 }

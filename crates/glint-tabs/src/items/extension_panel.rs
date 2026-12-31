@@ -133,6 +133,7 @@ pub struct PanelItem {
     /// Has the keyboard while the field the person writes in is off the screen. What they type
     /// until it is back runs nothing here.
     aside: FocusHandle,
+    undo_button: FocusHandle,
     scroll: ScrollHandle,
     follow_cursor: bool,
     expanded: Option<String>,
@@ -230,6 +231,7 @@ impl PanelItem {
             content,
             focus: cx.focus_handle(),
             aside: cx.focus_handle(),
+            undo_button: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             follow_cursor: false,
             expanded: None,
@@ -312,6 +314,10 @@ impl PanelItem {
         cx: &mut Context<Self>,
     ) {
         let here = window.window_handle();
+        // The button goes with the time for Undo, also when it was pressed from the keyboard.
+        if self.content.read(cx).undo.is_none() && self.undo_button.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
         let content = self.content.read(cx);
         let sent = content.sent.clone().filter(|(window, _)| *window == here);
         let sent_here = |target: &str| sent.as_ref().is_some_and(|(_, sent)| sent == target);
@@ -592,8 +598,10 @@ impl PanelItem {
             cx.propagate();
             return;
         }
+        // One Enter too many after an answer, or a held one, must not drop what Undo gives back.
+        let answered = self.form.as_ref().is_some_and(Form::is_away);
         if let Some(id) = self.cursor.clone()
-            && (toggle || self.expanded.as_ref() != Some(&id))
+            && ((toggle && !answered) || self.expanded.as_ref() != Some(&id))
             && self
                 .view(cx)
                 .is_some_and(|view| self.visible_rows(&view).iter().any(|row| row.id == id))
@@ -797,6 +805,7 @@ impl Render for PanelItem {
                         .child(SharedString::from(text.clone()))
                         .actions([Button::new("extension-panel-undo")
                             .debug_selector(|| "extension-panel-undo".into())
+                            .track_focus(&self.undo_button)
                             .small()
                             .outline()
                             .label(tr!(locale, "Undo"))

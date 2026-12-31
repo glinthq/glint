@@ -116,6 +116,8 @@ fn undo_gives_the_keyboard_back_to_the_field(cx: &mut TestAppContext) {
     common::keys("enter", app.cx);
     assert!(app.draws("extension-panel-undo"));
     assert!(listens(&tab, &mut app), "the panel's keys work meanwhile");
+    // One Enter too many does not close the card with what was typed.
+    common::keys("enter", app.cx);
     app.run("glint.extensions.undoPanelReply");
     assert!(!app.draws("extension-panel-undo"));
     common::typed("def", app.cx);
@@ -143,19 +145,28 @@ fn undo_goes_back_to_the_field_from_a_button_too(cx: &mut TestAppContext) {
     expand(&mut app, &tab, &chat);
     app.click_drawn("panel-input-0");
     common::typed("abc", app.cx);
+    let press = |app: &mut App, keys: &str| {
+        common::keys(keys, app.cx);
+        // A button is pressed when the key is let go.
+        app.cx.simulate_event(KeyUpEvent {
+            keystroke: Keystroke::parse("enter").expect("a key"),
+        });
+    };
     // Past Skip, to Submit. The form is drawn anew after Undo, and its buttons with it.
-    common::keys("tab tab enter", app.cx);
-    // A button is pressed when the key is let go.
-    app.cx.simulate_event(KeyUpEvent {
-        keystroke: Keystroke::parse("enter").expect("a key"),
-    });
+    press(&mut app, "tab tab enter");
     assert!(app.draws("extension-panel-undo"));
     app.click_drawn("extension-panel-undo");
     common::typed("def", app.cx);
     common::keys("enter", app.cx);
     assert!(app.draws("extension-panel-undo"));
+    // Past Refresh, to Undo, which leaves the screen with the keyboard on it.
+    press(&mut app, "tab tab enter");
+    assert!(!app.draws("extension-panel-undo"));
+    common::typed("ghi", app.cx);
+    common::keys("enter", app.cx);
+    assert!(app.draws("extension-panel-undo"));
     app.cx.executor().advance_clock(Duration::from_secs(4));
-    receives(&mut app, "tabbed", "abcdef");
+    receives(&mut app, "tabbed", "abcdefghi");
 }
 
 #[gpui_kit::test]
@@ -179,9 +190,21 @@ fn the_panel_has_the_keyboard_after_a_reply_without_undo(cx: &mut TestAppContext
             cx.notify();
         })
     };
+    let drawn: Rc<RefCell<Vec<_>>> = Rc::default();
+    let log = drawn.clone();
+    let _sub = app.cx.update(|_, cx| {
+        cx.observe(&content, move |data, cx| {
+            let view = data.read(cx).view.clone().expect("the view stays");
+            let mut log = log.borrow_mut();
+            if !log.iter().any(|seen| std::sync::Arc::ptr_eq(seen, &view)) {
+                log.push(view);
+            }
+        })
+    });
     expand(&mut app, &tab, &chat);
-    // The extension draws anew when a row is opened.
-    goes_on(&mut app, 500);
+    app.until("a view for the open panel and one for the open row", |_| {
+        drawn.borrow().len() >= 2
+    });
     at_once(&mut app);
     app.click_drawn("panel-input-0");
     common::typed("abc", app.cx);
@@ -303,6 +326,28 @@ fn an_extensions_error_does_not_hide_what_came_of_a_gesture(cx: &mut TestAppCont
     assert_eq!(
         content.read_with(app.cx, |data, _| data.error.clone()),
         None
+    );
+    // From then on it is about the new folder only, and stays while that one's chats change.
+    common::trust(&app.workspace, app.cx);
+    app.run("panel.show");
+    app.until("the error in the new folder", |app| {
+        content.read_with(app.cx, |data, _| data.error.is_some())
+    });
+    let seen: Rc<RefCell<Vec<bool>>> = Rc::default();
+    let log = seen.clone();
+    let _sub = app.cx.update(|_, cx| {
+        cx.observe(&content, move |data, cx| {
+            log.borrow_mut().push(data.read(cx).error.is_some())
+        })
+    });
+    let next = app.new_chat("next", &[question()]);
+    app.with(&next, |v, _, cx| v.send("Column", cx));
+    app.until("the question of the new folder", |app| app.waits(&next));
+    goes_on(&mut app, 500);
+    let seen = seen.borrow();
+    assert!(
+        !seen.is_empty() && seen.iter().all(|there| *there),
+        "{seen:?}"
     );
 }
 
