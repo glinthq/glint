@@ -43,7 +43,13 @@ fn samples_follow_the_pack_and_fall_back() {
     // It draws far outside its own bounds.
     let wide = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="-99" width="299" height="16" fill="#ff0000"/></svg>"##;
     let words = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><text x="1" y="12" font-family="No Such Font" font-size="12" fill="#ff0000">JS</text></svg>"##;
-    let named = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><image width="16" height="16" href="half.png"/></svg>"##;
+    let dir = Dir::new("samples");
+    let outside = dir.path().join("half.png");
+    std::fs::write(&outside, half_png([255; 4])).expect("a picture");
+    let named = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><image width="16" height="16" href="{}"/></svg>"##,
+        outside.display()
+    );
     let files = icon_pack(
         "icons-squares",
         &theme,
@@ -54,11 +60,10 @@ fn samples_follow_the_pack_and_fall_back() {
             ("white.svg", &square("#ffffff")),
             ("wide.svg", wide),
             ("words.svg", words),
-            ("half.png", &half_png([255, 255, 255, 255])),
-            ("named.svg", named),
+            ("half.png", &half_png([255; 4])),
+            ("named.svg", named.as_bytes()),
         ],
     );
-    let dir = Dir::new("samples");
     let pack = glint_previews::pack::folder(&dir.unpacked("squares", &files)).expect("the pack");
     assert_eq!(pack.entry.icons[0].count, 8);
     let pack = serde_json::to_value(pack).expect("JSON");
