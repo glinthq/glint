@@ -1,9 +1,9 @@
 # Vendored dependencies
 
-## gpui-pre 0.3.16 (GPUI) with the window-zoom, SVG and font patches
+## gpui-pre 0.3.16 (GPUI) with the window-zoom, SVG, font and clipping patches
 
 `vendor/gpui-pre` is [gpui-pre 0.3.16](https://crates.io/crates/gpui-pre) from crates.io
-(Apache-2.0, see `LICENSE-APACHE`) with three Glint patches. The root `Cargo.toml` uses it
+(Apache-2.0, see `LICENSE-APACHE`) with four Glint patches. The root `Cargo.toml` uses it
 through `[patch.crates-io]`, and `exclude = ["vendor"]` keeps it out of the workspace.
 
 ### Window zoom
@@ -72,6 +72,21 @@ Marked `Glint patch (family fallbacks)`. `Theme::resolve_fonts` in `glint-theme`
 
 Drop it when GPUI keeps fallbacks per family itself.
 
+### Clip edges
+
+**Why:** at a zoom or a screen scale that is not a power of two, what scrolls could show one line of
+the screen's pixels past its edge. Under the fade at the end of a chat that line was as bright as
+the text above the fade. Layout puts every edge on a device pixel and says where it is in logical
+pixels. On the way back the number may come out a few ten-thousandths off, and GPUI rounds what it
+clips outward, to the next pixel, while it rounds what it fills to the nearest one.
+
+**What the patch does:** in `src/window.rs`, `cover_bounds` takes an edge that is less than 1/64 of
+a device pixel past a pixel for one that is on it, marked `Glint patch (clip edges)`. Any other edge
+is rounded outward as before.
+`what_is_cut_ends_at_the_edges_of_its_place` in `crates/glint-kit/tests/window.rs` checks it.
+
+Drop it when GPUI rounds the edges of a clip and of a fill to the same pixel itself.
+
 ### Upgrading GPUI
 
 1. Copy `src`, `build.rs`, `README.md`, `LICENSE-APACHE`, `resources` and `Cargo.toml` from
@@ -79,7 +94,8 @@ Drop it when GPUI keeps fallbacks per family itself.
 2. Drop the example, bench and test targets from `Cargo.toml`.
 3. Re-apply the marked changes: `patch -p1` of the diff below applies most of them; check
    every marker is back: `Glint patch (window zoom)` (12 in 0.3.16),
-   `Glint patch (SVG pictures)` (1) and `Glint patch (family fallbacks)` (3).
+   `Glint patch (SVG pictures)` (1), `Glint patch (family fallbacks)` (3) and
+   `Glint patch (clip edges)` (1).
 4. One GPUI step at a time, when gpui-kit releases, in a branch of its own.
 
 Until 0.3.16, `vendor/gpui-component` held a patch that made submenus open on the side they

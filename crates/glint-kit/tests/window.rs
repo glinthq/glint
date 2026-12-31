@@ -1,6 +1,9 @@
 //! What the kit gives a window beside its components: the theme for what gpui-base draws, the size
 //! of a rem, and places that scroll.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use glint_kit::dialog::DIALOG_PAD;
 use glint_kit::scroll_area::{ScrollArea, ScrollBar};
 use glint_kit::table::{Table, TableBody, TableCell, TableRow};
@@ -8,7 +11,7 @@ use glint_theme::{Appearance, theme};
 use gpui_kit::base::Theme as BaseTheme;
 use gpui_kit::{
     InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, ScrollDelta,
-    ScrollEvent, Styled as _, TestAppContext, VisualTestContext, div, point, px, size,
+    ScrollEvent, Styled as _, TestAppContext, VisualTestContext, blue, div, point, px, red, size,
 };
 
 use crate::support::show;
@@ -163,4 +166,54 @@ fn a_wide_table_scrolls_to_the_side_only(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let down = cx.debug_bounds("cell-0").expect("a cell").origin;
     assert_eq!(down, aside - point(px(0.), px(20.)));
+}
+
+/// A place shows what is in it up to its own edges and not a pixel past them, at every zoom and
+/// wherever it is: GPUI used to cut a pixel later there (vendor/README.md, "Clip edges").
+#[gpui_kit::test]
+fn what_is_cut_ends_at_the_edges_of_its_place(cx: &mut TestAppContext) {
+    let at = Rc::new(Cell::new(0_u16));
+    let cx = show(cx, {
+        let at = at.clone();
+        move |_, _| {
+            let at = f32::from(at.get());
+            div()
+                .pt(px(at))
+                .pl(px(2. * at))
+                .child(
+                    div()
+                        .relative()
+                        .overflow_hidden()
+                        .w(px(100. + at))
+                        .h(px(200. + at))
+                        .bg(blue())
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(-50.))
+                                .left(px(-50.))
+                                .size(px(900.))
+                                .bg(red()),
+                        ),
+                )
+                .into_any_element()
+        }
+    });
+    for zoom in [1., 1.2, 1.44, 1.728] {
+        cx.update(|window, cx| window.set_zoom(zoom, cx));
+        for step in 0..100 {
+            at.set(step);
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let quads = cx.update(|window, _| window.painted_quads());
+            let of = |color| {
+                let quad = quads
+                    .iter()
+                    .find(|quad| quad.background.as_solid() == Some(color))
+                    .expect("both are painted");
+                quad.bounds.intersect(&quad.content_mask.bounds)
+            };
+            assert_eq!(of(red()), of(blue()), "step {step} at {zoom}");
+        }
+    }
 }
