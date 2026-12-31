@@ -9,6 +9,7 @@ use glint_extensions::color_theme::ColorTheme;
 use glint_platform::num::saturate;
 use glint_theme::Theme;
 use glint_theme::vscode::{Hsla, VsCodeTheme, over};
+use glint_ui::TreeRow;
 use gpui_kit::Rgba;
 
 /// How many colors a theme has in the file.
@@ -34,7 +35,7 @@ fn table(theme: &Theme) -> [(&'static str, Hsla); COUNT] {
         ("muted", on_panel(theme.text.muted)),
         ("faint", on_panel(theme.text.faint)),
         ("border", on_panel(theme.border.subtle)),
-        ("selection", on_panel(theme.surface.selected)),
+        ("selection", on_panel(TreeRow::selected_fill(theme))),
         ("accent", on_panel(theme.accent.primary)),
         ("fill", fill),
         ("onFill", over(fill, theme.accent.on_fill)),

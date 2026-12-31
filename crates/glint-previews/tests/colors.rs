@@ -14,7 +14,10 @@ fn colors_are_glints_own() {
     theme.surface.panel = hex(0x202020);
     // Half black over the panel: 101010.
     theme.surface.editor = hexa(0x00000080);
-    theme.surface.selected = half(0x404040);
+    // A row in the files takes a fifth of it at most: 262626. The color of a selection in a list, which
+    // many themes make bright, is not what Glint paints there.
+    theme.surface.active = half(0x404040);
+    theme.surface.selected = half(0xff0000);
     theme.text.primary = half(0xf0f0f0);
     theme.text.muted = half(0xa0a0a0);
     theme.text.faint = half(0x606060);
@@ -48,7 +51,7 @@ fn colors_are_glints_own() {
         ("muted", "606060"),
         ("faint", "404040"),
         ("border", "909090"),
-        ("selection", "303030"),
+        ("selection", "262626"),
         ("accent", "109010"),
         ("fill", "101080"),
         ("onFill", "8888c0"),
