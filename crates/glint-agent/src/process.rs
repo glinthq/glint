@@ -353,8 +353,40 @@ pub enum ProcessEvent<M = Incoming> {
     },
 }
 
+/// The writer reports completion only after both the line and its flush.
+/// A queued line dropped on EOF must wake the waiter as a failure too.
+pub struct WriteReceipt {
+    signal: Arc<Signal>,
+    written: std::sync::atomic::AtomicBool,
+}
+
+pub(crate) struct Report(Arc<WriteReceipt>);
+impl Report {
+    pub(crate) fn pair() -> (Self, Arc<WriteReceipt>) {
+        let receipt = Arc::new(WriteReceipt {
+            signal: Signal::new(),
+            written: std::sync::atomic::AtomicBool::new(false),
+        });
+        (Self(receipt.clone()), receipt)
+    }
+}
+impl Drop for Report {
+    fn drop(&mut self) {
+        self.0.signal.notify();
+    }
+}
+
+impl WriteReceipt {
+    /// Wait once, off the UI thread. This confirms writing to the pipe,
+    /// not an acknowledgement by the agent.
+    pub async fn written(&self) -> bool {
+        self.signal.wait().await;
+        self.written.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 enum Command_ {
-    Line(String),
+    Line(String, Option<Report>),
     /// A line made as it is written, on the process's thread: it reads files.
     Made(Box<dyn FnOnce() -> String + Send>),
     /// stdout reached its end.
@@ -623,13 +655,13 @@ impl<M: Send + 'static> Process<M> {
                 // Write what is sent until the child or its owner goes away.
                 loop {
                     let command = match received.recv() {
-                        Ok(Command_::Made(make)) => Ok(Command_::Line(make())),
+                        Ok(Command_::Made(make)) => Ok(Command_::Line(make(), None)),
                         command => command,
                     };
                     match command {
                         // Made into a line above.
                         Ok(Command_::Made(_)) => {}
-                        Ok(Command_::Line(line)) => {
+                        Ok(Command_::Line(line, report)) => {
                             let written = stdin.as_mut().is_some_and(|stdin| {
                                 writeln!(stdin, "{line}")
                                     .and_then(|()| stdin.flush())
@@ -637,6 +669,12 @@ impl<M: Send + 'static> Process<M> {
                             });
                             if !written {
                                 log::debug!("agent: the CLI no longer reads its input");
+                            }
+                            if let Some(report) = report {
+                                report
+                                    .0
+                                    .written
+                                    .store(written, std::sync::atomic::Ordering::Release);
                             }
                         }
                         Ok(Command_::Eof) => break,
@@ -648,6 +686,7 @@ impl<M: Send + 'static> Process<M> {
                         }
                     }
                 }
+                drop(received);
                 drop(stdin);
                 let code = wait(&mut child);
                 if let Some(reader) = reader
@@ -669,13 +708,13 @@ impl<M: Send + 'static> Process<M> {
 
     /// Sends one line (a message in the CLI's protocol).
     pub fn send(&self, line: String) {
-        self.try_send(line);
+        self.try_send(line, None);
     }
 
     /// Whether the process thread accepted a line. A delayed decision
     /// must not consume a request if this thread is already gone.
-    pub(crate) fn try_send(&self, line: String) -> bool {
-        self.commands.send(Command_::Line(line)).is_ok()
+    pub(crate) fn try_send(&self, line: String, report: Option<Report>) -> bool {
+        self.commands.send(Command_::Line(line, report)).is_ok()
     }
 
     /// Sends the line `make` gives, made on the process's own thread, after the lines sent

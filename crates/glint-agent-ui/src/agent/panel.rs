@@ -199,16 +199,31 @@ impl AgentView {
             .collect()
     }
 
-    /// Answers once if this exact request still belongs to the chat. A tool
-    /// permission, a cancelled request or a replacement can never match.
+    /// Whether the answer was queued. A caller that reports delivery to
+    /// the person must await the task from `send_panel_answer` instead.
     pub fn answer_panel(
         &mut self,
         question: &Question,
         answers: &[Answer],
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(write) = self.send_panel_answer(question, answers, cx) {
+            write.detach();
+            return true;
+        }
+        false
+    }
+
+    /// Reserve this exact request. The returned task finishes once the
+    /// process wrote the reply or restored the failed request for retry.
+    pub fn send_panel_answer(
+        &mut self,
+        question: &Question,
+        answers: &[Answer],
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Task<bool>> {
         if self.lost_machine() {
-            return false;
+            return None;
         }
         let mut same_id = self
             .session
@@ -216,26 +231,26 @@ impl AgentView {
             .pending_permissions()
             .iter()
             .filter(|p| p.request_id == question.request_id);
-        let Some(live) = same_id.next() else {
-            return false;
-        };
+        let live = same_id.next()?;
         if same_id.next().is_some() || !live.is_question() || live.ticket() != question.ticket {
-            return false;
+            return None;
         }
-        let Some(current) = Question::from_request(live, !self.agent().speaks_acp()) else {
-            return false;
-        };
-        let Some(decision) = current.decision(live, answers) else {
-            return false;
-        };
-        if !self
-            .session
-            .answer_question(&question.request_id, question.ticket, decision)
-        {
-            return false;
-        }
+        let current = Question::from_request(live, !self.agent().speaks_acp())?;
+        let decision = current.decision(live, answers)?;
+        let write =
+            self.session
+                .answer_question(&question.request_id, question.ticket, decision)?;
         self.check_tab(cx);
         cx.notify();
-        true
+        Some(cx.spawn(async move |this, cx| {
+            let result = write.wait().await;
+            this.update(cx, |this, cx| {
+                let sent = this.session.finish_question_write(result);
+                this.check_tab(cx);
+                cx.notify();
+                sent
+            })
+            .unwrap_or(false)
+        }))
     }
 }

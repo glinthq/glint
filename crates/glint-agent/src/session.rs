@@ -158,6 +158,31 @@ fn acp_models(agent: Agent, listed: Option<(Vec<ModelInfo>, Option<String>)>) ->
         .collect()
 }
 
+/// One reply reserved in its thread while the process writes the line.
+pub struct QuestionWrite {
+    receipt: std::sync::Arc<crate::process::WriteReceipt>,
+    ticket: u64,
+    allowed: bool,
+}
+
+/// The result of writing a reserved question, tied to the original ticket.
+pub struct WrittenQuestion {
+    ticket: u64,
+    allowed: bool,
+    written: bool,
+}
+
+impl QuestionWrite {
+    /// Waits for the process thread without blocking the UI.
+    pub async fn wait(self) -> WrittenQuestion {
+        WrittenQuestion {
+            ticket: self.ticket,
+            allowed: self.allowed,
+            written: self.receipt.written().await,
+        }
+    }
+}
+
 pub struct Session {
     task_env: Vec<(String, String)>,
     /// `task_env` names a folder on the chat's other machine ([`Session::set_task_there`]).
@@ -2739,34 +2764,65 @@ impl Session {
 
     /// Submit an answer to the exact question offered earlier. This path
     /// never grants permissions, accepts a plan or interrupts the session.
-    pub fn answer_question(&mut self, id: &str, ticket: u64, decision: Decision) -> bool {
+    pub fn answer_question(
+        &mut self,
+        id: &str,
+        ticket: u64,
+        decision: Decision,
+    ) -> Option<QuestionWrite> {
         if !self.accepts_question(id, ticket) {
-            return false;
+            return None;
         }
         let allowed = match &decision {
             Decision::Allow { permissions, .. } if permissions.is_empty() => true,
             Decision::Deny {
                 interrupt: false, ..
             } => false,
-            _ => return false,
+            _ => return None,
         };
-        let sent = if let Some(client) = &mut self.codex {
-            client.decide(id, &decision)
+        let (report, receipt) = crate::process::Report::pair();
+        let queued = if let Some(client) = &mut self.codex {
+            client.decide_with_receipt(id, &decision, Some(report))
         } else if let Some(client) = &mut self.acp {
-            client.decide(id, &decision)
+            client.decide_with_receipt(id, &decision, Some(report))
         } else {
             self.process
                 .as_ref()
-                .is_some_and(|p| p.try_send(protocol::decision_line(id, &decision)))
+                .is_some_and(|p| p.try_send(protocol::decision_line(id, &decision), Some(report)))
         };
-        if sent {
-            self.thread.permission_resolved(id, allowed);
+        if !queued {
+            return None;
         }
-        sent
+        self.thread.reserve_question(ticket);
+        Some(QuestionWrite {
+            receipt,
+            ticket,
+            allowed,
+        })
+    }
+
+    /// Consume the reservation after a successful write, or put the
+    /// question back unless the turn or request was cancelled meanwhile.
+    pub fn finish_question_write(&mut self, result: WrittenQuestion) -> bool {
+        if let Some(id) =
+            self.thread
+                .finish_question_write(result.ticket, result.allowed, result.written)
+        {
+            if let Some(client) = &mut self.acp {
+                client.finish_question_write(&id);
+            }
+            if let Some(client) = &mut self.codex {
+                client.finish_question_write(&id);
+            }
+        }
+        result.written
     }
 
     /// Answers a permission request.
     pub fn decide(&mut self, request_id: &str, decision: Decision) {
+        if self.thread.writing_question(request_id) {
+            return;
+        }
         let allowed = matches!(decision, Decision::Allow { .. });
         if let Decision::Allow { permissions, .. } = &decision
             && self.process.is_some()

@@ -658,13 +658,18 @@ impl Client {
     }
 
     fn respond(&mut self, id: &Value, result: Value) {
-        self.try_respond(id, result);
+        self.try_respond(id, result, None);
     }
 
-    fn try_respond(&mut self, id: &Value, result: Value) -> bool {
+    fn try_respond(
+        &mut self,
+        id: &Value,
+        result: Value,
+        report: Option<crate::process::Report>,
+    ) -> bool {
         let line = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
         if self.ready {
-            self.process.try_send(line)
+            self.process.try_send(line, report)
         } else {
             self.line(line);
             true
@@ -1217,6 +1222,19 @@ impl Client {
 
     /// Answers what the agent asked, if the process still takes messages.
     pub fn decide(&mut self, request_id: &str, decision: &Decision) -> bool {
+        self.decide_with_receipt(request_id, decision, None)
+    }
+
+    pub(crate) fn finish_question_write(&mut self, id: &str) {
+        self.asks.remove(id);
+    }
+
+    pub(crate) fn decide_with_receipt(
+        &mut self,
+        request_id: &str,
+        decision: &Decision,
+        report: Option<crate::process::Report>,
+    ) -> bool {
         let Some(ask) = self.asks.remove(request_id) else {
             return false;
         };
@@ -1287,9 +1305,13 @@ impl Client {
                 ..
             }
         );
-        if !self.try_respond(&ask.id, result) {
+        // Keep the question's protocol metadata for a retry until the
+        // process confirms the write. The thread holds its ticket meanwhile.
+        let held = report.is_some();
+        let queued = self.try_respond(&ask.id, result, report);
+        if !queued || held {
             self.asks.insert(request_id.to_owned(), ask);
-            return false;
+            return queued;
         }
         if stop {
             self.interrupt();
