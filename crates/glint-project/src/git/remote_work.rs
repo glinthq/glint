@@ -395,16 +395,19 @@ pub fn commit_there(git: &Git, worktree: &str, message: &str) -> Result<bool, Er
     Ok(true)
 }
 
-/// Pushes `branch` from the worktree there to `origin`, and tells this repository of it.
-pub fn push_there(
-    git: &Git,
-    worktree: &str,
-    branch: &str,
-    project: &Repository,
-) -> Result<(), WorkError> {
+/// Pushes `branch` from the worktree there to `origin`. Returns the commit it is at.
+pub fn push_there(git: &Git, worktree: &str, branch: &str) -> Result<String, Error> {
+    let commit = git.run(worktree, ["rev-parse", &format!("refs/heads/{branch}")])?;
     super::remote_machine::push(git, worktree, branch)?;
-    let known = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
-    project.run(["fetch", "--quiet", "--no-tags", "origin", &known])?;
+    Ok(commit.trim().to_owned())
+}
+
+/// Tells this repository that `origin` has `branch` at `commit`, as git does after a push of its
+/// own. The commit came here from the other machine ([`bring`]): `origin` is not asked for it.
+pub fn note_pushed(project: &Repository, branch: &str, commit: &str) -> Result<(), WorkError> {
+    check_rev(commit)?;
+    let name = format!("refs/remotes/origin/{branch}");
+    project.run(["update-ref", &name, commit])?;
     Ok(())
 }
 

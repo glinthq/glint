@@ -57,7 +57,7 @@ fn branch_there(
             branch: Some(there.base.clone()),
             commit: there.start.clone(),
         },
-        at: At::There(Far {
+        at: At::There(Box::new(Far {
             id: there.machine.clone(),
             machine,
             name: there.name.clone(),
@@ -65,7 +65,7 @@ fn branch_there(
             worktree: there.worktree.clone(),
             chat: record.id().to_owned(),
             one_at_a_time,
-        }),
+        })),
     }
 }
 

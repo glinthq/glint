@@ -3295,8 +3295,13 @@ impl AgentView {
     }
 
     /// The folder the trace's paths are named against: the chat's worktree, or the project ("Edited
-    /// lib.rs" is the worktree's lib.rs).
+    /// lib.rs" is the worktree's lib.rs). On another machine that is its folder there.
     fn trace_root(&self) -> Option<&Path> {
+        let there = self.session.there().map(|there| &there.worktree);
+        let there = there.or_else(|| self.session.remote().map(|remote| &remote.cwd));
+        if let Some(folder) = there {
+            return Some(Path::new(folder));
+        }
         match &self.worktree.worktree {
             Some(worktree) => Some(worktree.cwd.as_path()),
             None => self.root.as_deref(),
@@ -5758,11 +5763,8 @@ impl AgentView {
             .border_color(t.border.subtle)
             .overflow_hidden();
         if let Some(path) = &view.path {
+            let name = agent_tools::file_name(path).to_owned();
             let path = PathBuf::from(path);
-            let name = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
             let span = view.lines.map(|(first, last)| {
                 if first == last {
                     format!("Ln {first}")

@@ -37,7 +37,7 @@ pub(super) enum At {
     /// In this folder here.
     Here(PathBuf),
     /// On another machine.
-    There(Far),
+    There(Box<Far>),
 }
 
 /// A chat's worktree on another machine.
@@ -272,12 +272,19 @@ impl ChatBranch {
     pub(super) fn push(&self, git: &GitOptions, remote: &str) -> anyhow::Result<()> {
         match &self.at {
             At::Here(path) => push(&open_worktree(path, git)?, remote, &self.name),
-            At::There(far) => {
-                let project = self.project(git)?;
-                remote_work::push_there(&far.git(), &far.worktree, &self.name, &project)
-                    .map_err(|error| far.said(error))
-            }
+            At::There(far) => self.push_there(far, &self.project(git)?).map(drop),
         }
+    }
+
+    /// Pushes it from the other machine, and reads it here as it was pushed.
+    fn push_there(&self, far: &Far, project: &Repository) -> anyhow::Result<Work> {
+        let pushed = remote_work::push_there(&far.git(), &far.worktree, &self.name)
+            .map_err(|error| far.refused(error))?;
+        let work = far
+            .bring(project, &self.base)
+            .map_err(|error| far.said(error))?;
+        remote_work::note_pushed(project, &self.name, &pushed).map_err(|error| far.said(error))?;
+        Ok(work)
     }
 
     /// The subjects of its commits, oldest first, and the template of the repository's pull
@@ -329,10 +336,7 @@ impl ChatBranch {
         if before.uncommitted() {
             self.commit(git, message)?;
         }
-        self.push(git, "origin")?;
-        let work = far
-            .bring(&project, &self.base)
-            .map_err(|error| far.said(error))?;
+        let work = self.push_there(far, &project)?;
         let name = work.branch.as_deref().unwrap_or(&self.name);
         merge::merge_brought(&project, &work, base, name).map_err(in_git_words)
     }

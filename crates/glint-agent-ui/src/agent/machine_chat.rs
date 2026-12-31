@@ -372,7 +372,7 @@ impl AgentView {
                 shown,
             }],
             note,
-            there: Some(name.clone()),
+            there: Some(name),
         });
         let take = TakeThere {
             folder: self.project_root(),

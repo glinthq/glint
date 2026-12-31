@@ -743,10 +743,11 @@ fn work_there_is_merged_here() {
     there.write("fix.rs", "fixed\n");
     assert!(remote_work::commit_there(&world.git, &there.worktree, "The fix").expect("commit"));
     assert!(!remote_work::commit_there(&world.git, &there.worktree, "Again").expect("nothing"));
-    remote_work::push_there(&world.git, &there.worktree, "glint/fix", &there.project)
-        .expect("push");
-    assert_eq!(last_commit(&world.here, "origin/glint/fix"), "The fix");
+    let pushed = remote_work::push_there(&world.git, &there.worktree, "glint/fix").expect("push");
     let work = there.bring();
+    assert_eq!(pushed, work.head);
+    remote_work::note_pushed(&there.project, "glint/fix", &pushed).expect("noted");
+    assert_eq!(last_commit(&world.here, "origin/glint/fix"), "The fix");
     let merged = merge::merge_brought(&there.project, &work, "main", "glint/fix").expect("merge");
     assert!(matches!(merged, MergeOutcome::Merged { .. }), "{merged:?}");
     assert_eq!(last_commit(&world.here, "main"), "Merge branch 'glint/fix'");

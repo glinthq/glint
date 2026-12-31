@@ -2232,6 +2232,9 @@ impl AgentView {
                     row.child(
                         Button::new("agent-use-here")
                             .link()
+                            // As every link of Glint: the accent is too dark for words.
+                            .text_color(t.text.secondary)
+                            .underline()
                             .xsmall()
                             .label(use_here(locale))
                             .on_click(cx.listener(|this, _, _, cx| this.use_this_computer(cx))),
