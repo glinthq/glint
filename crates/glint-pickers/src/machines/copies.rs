@@ -155,8 +155,7 @@ fn is_in(here: &guest::Here) -> bool {
 }
 
 /// Puts a copy of the task on the machine and writes its record: `placed` with the copy in it.
-/// `edit` changes the task here in the same save that says where it is. A copy that `placed` has
-/// already is gone there, and the new one takes its place.
+/// `edit` changes the task here in the same save that says where it is.
 pub(super) fn place(
     exchange: &Exchange,
     machine: &Machine,
@@ -172,11 +171,8 @@ pub(super) fn place(
         .split('/')
         .chain([placed.task.as_str()])
         .collect();
-    let gone = placed.copy.take();
     placed.copy = Some(CopyThere {
-        tasks: gone
-            .as_ref()
-            .map_or_else(|| exchange.tasks.to_path_buf(), |copy| copy.tasks.clone()),
+        tasks: exchange.tasks.to_path_buf(),
         guest: guest::new_id(),
         folder: machine.join(&project, &folder),
         checkout: machine.absolute(&placed.worktree)?,
@@ -187,9 +183,8 @@ pub(super) fn place(
     let Some(copy) = &placed.copy else {
         return Err(Refusal::NoGlint);
     };
-    let replaces = gone.as_ref().map(|copy| copy.guest.as_str());
     let far = Reached { machine, copy };
-    guest::place(&here, &placed.machine, &far, replaces, edit).map_err(refusal)?;
+    guest::place(&here, &placed.machine, &far, edit).map_err(refusal)?;
     write_record(dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
     Ok(placed)
 }
@@ -220,14 +215,25 @@ pub fn exchange(exchange: &Exchange, placed: &Placed, dir: &Path) -> Result<bool
                 placed.task,
                 placed.machine
             );
-            match place(exchange, &machine, placed.clone(), dir, |_| Ok(())) {
-                // Another exchange did it first.
+            match guest::place_again(&here, &far) {
                 Err(_) if !is_in(&here) => Ok(false),
-                done => done.map(|_| true),
+                done => done.map(|()| true).map_err(refusal),
             }
         }
         Err(error) => Err(refusal(error)),
     }
+}
+
+/// The copy an earlier take of the task made on `machine`, when the task is still in it.
+pub(super) fn made_before(
+    exchange: &Exchange,
+    before: &Placed,
+    dir: &Path,
+    machine: &str,
+) -> Option<CopyThere> {
+    let copy = before.copy.clone()?;
+    let here = here(exchange, before, dir).ok()?;
+    (before.machine == machine && is_in(&here)).then_some(copy)
 }
 
 /// The task leaves the machine for good, merged or deleted: the last exchange, then its worktree
@@ -278,8 +284,8 @@ pub enum Whereabouts {
     Unknown,
 }
 
-/// Looks for the task of `placed` here. Only a task whose folder of tasks is there, and has all
-/// its other tasks readable, counts as deleted: the folder may be on its way to another place.
+/// Looks for the task of `placed` here. It counts as deleted only when its folder of tasks is there
+/// and no task that cannot be read may be the one: the folder may be on its way to another place.
 pub fn whereabouts(exchange: &Exchange, placed: &Placed, dir: &Path) -> Whereabouts {
     let Some(copy) = &placed.copy else {
         return Whereabouts::Unknown;
@@ -310,7 +316,9 @@ pub fn whereabouts(exchange: &Exchange, placed: &Placed, dir: &Path) -> Whereabo
                 continue;
             }
             let Ok(document) = glint_tasks::json::read(&folder.path()) else {
-                sure = false;
+                let text = std::fs::read(folder.path().join(glint_tasks::json::FILE));
+                sure &=
+                    text.is_ok_and(|text| !String::from_utf8_lossy(&text).contains(&*copy.guest));
                 continue;
             };
             let theirs = guest::away(&document).is_some_and(|(_, id)| id == copy.guest);
@@ -354,6 +362,7 @@ fn followed(
     };
     if let Err(error) = moved.and_then(|()| write_record(&to, &placed)) {
         log::warn!("machines: could not follow {}: {error}", placed.task);
+        return Whereabouts::Unknown;
     }
     Whereabouts::Here(Box::new(placed), to)
 }

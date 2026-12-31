@@ -31,7 +31,7 @@ use glint_kit::select::{Select, SelectOption, SelectSize};
 use glint_kit::switch::Switch;
 use glint_kit::textarea::Textarea;
 use glint_kit::tooltip::TooltipTrigger as _;
-use glint_l10n::tr;
+use glint_l10n::{Locale, tr};
 use glint_tasks::roles::{Role, RoleDefaults};
 use glint_tasks::{Config, Stage};
 use glint_ui::{DialogCard, IconName};
@@ -44,7 +44,7 @@ use gpui_kit::{
 
 use super::assemble::{self, Fallback, Field, Form, IssueText, START_STAGES};
 use super::disk::{NewTask, new_task_path};
-use super::{role_index, stage_name};
+use super::{RolesConfig, places, role_index, stage_name};
 
 /// Key context of the dialog.
 pub const KEY_CONTEXT: &str = "NewTask";
@@ -133,6 +133,8 @@ pub struct NewTaskOptions {
     /// The values of the machines that cannot take a new task. Their labels say why, and they are
     /// dimmed.
     pub cannot: Vec<String>,
+    /// The project's agents and reviewer: an agent that starts only here keeps the task here.
+    pub roles_config: RolesConfig,
 }
 
 /// What is being assembled now.
@@ -189,6 +191,7 @@ pub struct NewTaskDialog {
     /// Where a task can run, (value, label).
     machines: Vec<(String, String)>,
     cannot: Vec<String>,
+    roles_config: RolesConfig,
     /// Where this one runs: `local` or a machine's id; `None`: Auto.
     machine: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -297,6 +300,7 @@ impl NewTaskDialog {
             attachments: Vec::new(),
             machines: options.machines,
             cannot: options.cannot,
+            roles_config: options.roles_config,
             machine: None,
             _subscriptions: subscriptions,
         }
@@ -1027,6 +1031,26 @@ impl NewTaskDialog {
         }))
     }
 
+    /// The choices of Where, (value, label, whether it can take the task): a machine that cannot
+    /// says why in its label. An agent that starts only here counts as it is chosen.
+    pub fn where_choices(&self, locale: Locale) -> Vec<(String, String, bool)> {
+        let agent =
+            places::needed_of_here(self.stage, &self.roles_config, |role| self.role_agent(role));
+        let choice = |(value, label): &(String, String)| {
+            if self.cannot.contains(value) {
+                return (value.clone(), label.clone(), false);
+            }
+            match &agent {
+                Some(agent) if value != "auto" && value != "local" => {
+                    let why = places::CannotTake::Agent(agent.clone()).text(locale);
+                    (value.clone(), format!("{label} · {why}"), false)
+                }
+                _ => (value.clone(), label.clone(), true),
+            }
+        };
+        self.machines.iter().map(choice).collect()
+    }
+
     /// The Where select, with any other machine set up.
     fn render_where(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         if self.machines.is_empty() {
@@ -1034,8 +1058,8 @@ impl NewTaskDialog {
         }
         let locale = glint_ui::locale(cx);
         let picked = self.machine.clone().unwrap_or_else(|| "auto".into());
-        let machines = self.machines.clone();
-        let selected = machines.iter().position(|(value, _)| *value == picked);
+        let machines = self.where_choices(locale);
+        let selected = machines.iter().position(|(value, ..)| *value == picked);
         let name = selected.map_or_else(|| picked.clone(), |ix| machines[ix].1.clone());
         let shown = tr!(locale, "Where: {machine}", machine = name);
         Some(
@@ -1043,12 +1067,14 @@ impl NewTaskDialog {
                 .size(SelectSize::Sm)
                 .accessibility_label(shown.clone())
                 .value(shown)
-                .options(machines.iter().map(|(value, label)| {
-                    SelectOption::new(label.clone()).disabled(self.cannot.contains(value))
-                }))
+                .options(
+                    machines
+                        .iter()
+                        .map(|(_, label, can)| SelectOption::new(label.clone()).disabled(!can)),
+                )
                 .selected(selected)
                 .on_change(cx.listener(move |this, ix: &usize, _, cx| {
-                    if let Some((value, _)) = machines.get(*ix) {
+                    if let Some((value, ..)) = machines.get(*ix) {
                         this.set_machine(Some(value.clone()), cx);
                     }
                 })),

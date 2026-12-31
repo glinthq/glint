@@ -715,6 +715,8 @@ fn auto_takes_a_new_task_there(cx: &mut TestAppContext) {
     let sent = Sent::new("json-auto", "stage: in-progress");
     let old = Pc::new(&sent.root).entry("old", "Old laptop", 2, &sent.fakes.program());
     super::work_runner::json_task(&sent.root, "002-old", 2, "stage: plan\nmachine: old");
+    let cursor = "stage: in-progress\nmachine: pc\nagent: cursor";
+    super::work_runner::json_task(&sent.root, "003-cursor", 3, cursor);
     sent.fakes.chat(NEW, 1, true, None);
     let machines = [old, sent.entry.clone()];
     let text = settings(
@@ -731,11 +733,18 @@ fn auto_takes_a_new_task_there(cx: &mut TestAppContext) {
     until(cx, "002 says why", |cx| {
         note(cx, &ws, 2) == Some(RunNote::HereOnly(why.into()))
     });
+    until(
+        cx,
+        "003 says why",
+        |cx| matches!(note(cx, &ws, 3), Some(RunNote::HereOnly(why)) if why.starts_with("Home PC: Cursor runs only on this")),
+    );
     until(cx, "001 on the PC", |cx| {
         on_machine(cx, &ws, 1).as_deref() == Some("pc") && chat_count(cx, &ws)
     });
     assert!(sent.worktree_there().is_dir());
-    assert!(!cx.update(|cx| ws.read(cx).runner_chats(2).is_some()));
+    for number in [2, 3] {
+        assert!(!cx.update(|cx| ws.read(cx).runner_chats(number).is_some()));
+    }
     sent.fakes.go(NEW, 1);
     sent.host.stop();
 }
@@ -1032,6 +1041,22 @@ fn a_task_that_cannot_be_read_says_so(cx: &mut TestAppContext) {
         matches!(note(cx, &ws, 1), Some(RunNote::NotRead { why, .. }) if why.contains("another machine"))
     };
     until(cx, "why it is not read", unread);
+    // That the owner stopped the task is said first: only they can start it.
+    let stop = |stopped: bool| {
+        glint_tasks::json::update(&sent.task, |document| {
+            document["autostart"] = (!stopped).into();
+            document["run"]["stopped"] = stopped.into();
+            Ok(())
+        })
+        .expect("stopped here");
+    };
+    stop(true);
+    until(cx, "stopped", |cx| {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        note(cx, &ws, 1) == Some(RunNote::Stopped)
+    });
+    stop(false);
+    until(cx, "not read again", unread);
 
     std::fs::write(&about, &ours).expect("ours again");
     until(cx, "read again", |cx| !unread(cx));

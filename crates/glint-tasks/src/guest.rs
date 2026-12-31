@@ -512,6 +512,30 @@ fn write_file(path: &Path, content: Option<&[u8]>) -> Result<()> {
     }
 }
 
+/// Empties a copy's folder of what another copy left: its documents, the links among them, its
+/// journal and its task.
+fn clear(dir: &Path) -> Result<()> {
+    fn links(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                out.push(entry.path());
+            } else if kind.is_dir() {
+                links(&entry.path(), out)?;
+            }
+        }
+        Ok(())
+    }
+    let mut old: Vec<PathBuf> = documents(dir)?.iter().map(|name| dir.join(name)).collect();
+    links(dir, &mut old).map_err(|e| Error::File(dir.to_path_buf(), e))?;
+    old.extend([JOURNAL, json::FILE].map(|file| dir.join(file)));
+    for path in old {
+        write_file(&path, None)?;
+    }
+    Ok(())
+}
+
 /// The path of `document` under `dir`, a task's folder, or `checkout`, the project's. A link may be
 /// there.
 fn path_of(document: &Document, dir: &Path, checkout: &Path) -> Result<PathBuf> {
@@ -579,11 +603,12 @@ pub fn receive_with(dir: &Path, bundle: &[u8], between: &dyn Fn() -> Result<()>)
     // A copy that was placed whole already: its answer was lost on the way, and the agent may work.
     let again = there.is_some_and(|there| there.guest == bundle.about.guest);
     if bundle.place && !again {
-        for name in documents(dir)? {
-            write_file(&dir.join(name), None)?;
-        }
-        for file in [JOURNAL, json::FILE] {
-            write_file(&dir.join(file), None)?;
+        clear(dir)?;
+        // A copy put there again goes on with its numbers: what the task has already of the one
+        // that is gone keeps its lines here, empty.
+        let had = usize::try_from(applied(&bundle.state)).unwrap_or(MAX_JOURNAL);
+        if had > 0 {
+            write_file(&dir.join(JOURNAL), Some(&vec![b'\n'; had.min(MAX_JOURNAL)]))?;
         }
         let about = serde_json::to_vec_pretty(&bundle.about)
             .map_err(|e| Error::Json(dir.join(ABOUT), e))?;
@@ -772,27 +797,51 @@ pub fn last_exchange(kept: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// Puts a new copy of the task on the machine and says in the task that it is there. `edit`
-/// changes the task in the same save (its branch). `replaces`: the copy that is gone there, when
-/// this one is put in its place; refused when something else did that already.
+/// changes the task in the same save (its branch).
 pub fn place(
     here: &Here,
     machine: &str,
     far: &dyn Far,
-    replaces: Option<&str>,
     edit: impl FnOnce(&mut Value) -> Result<()>,
 ) -> Result<()> {
     let _alone = here.alone()?;
-    if let Some(gone) = replaces
-        && away(&json::read(&here.dir)?).is_none_or(|(_, id)| id != gone)
-    {
+    let away = json!({"machine": machine, "guest": here.about.guest, "applied": 0});
+    put(here, machine, far, &away)?;
+    json::update(&here.dir, |document| {
+        edit(document)?;
+        document["away"] = away;
+        Ok(())
+    })
+}
+
+/// Puts the copy the task is in there again: somebody removed it. It keeps its id and the numbers of
+/// its journal, so nothing here changes, and when the answer is lost on its way the next exchange
+/// goes on with the copy that is there.
+pub fn place_again(here: &Here, far: &dyn Far) -> Result<()> {
+    let _alone = here.alone()?;
+    let document = json::read(&here.dir)?;
+    let Some((machine, _)) = away(&document).filter(|(_, id)| *id == here.about.guest) else {
         return Err(elsewhere(here));
+    };
+    let files = far.list().map_err(|source| Error::Machine {
+        machine: machine.to_owned(),
+        file: FOLDER.to_owned(),
+        source,
+    })?;
+    // Another exchange did it first.
+    if files.iter().any(|file| file.name == ABOUT) {
+        return Ok(());
     }
+    put(here, machine, far, &document["away"])
+}
+
+/// Sends the whole task as a new copy that says `away`, and remembers what was sent.
+fn put(here: &Here, machine: &str, far: &dyn Far, away: &Value) -> Result<()> {
     // What an earlier copy left would be compared with this one's documents.
     if here.kept.exists() {
         fs::remove_dir_all(&here.kept).map_err(|e| Error::File(here.kept.clone(), e))?;
     }
     fs::create_dir_all(&here.kept).map_err(|e| Error::File(here.kept.clone(), e))?;
-    let away = json!({"machine": machine, "guest": here.about.guest, "applied": 0});
     let mut state = json::read(&here.dir)?;
     // The copy says already that it is away: it is read there as it is here.
     state["away"] = away.clone();
@@ -815,7 +864,7 @@ pub fn place(
             })
             .collect(),
     };
-    send(here, machine, far, &bundle)?;
+    let answer = send(here, machine, far, &bundle)?;
     let kept = Kept {
         here,
         remembered: Remembered {
@@ -823,15 +872,13 @@ pub fn place(
             ..Remembered::default()
         },
     };
+    // What the copy has otherwise is no version of ours: the next exchange compares the two.
     for (document, data) in &contents {
-        kept.set_base(document, Some(data))?;
+        if !answer.kept.contains(document) {
+            kept.set_base(document, Some(data))?;
+        }
     }
-    kept.save()?;
-    json::update(&here.dir, |document| {
-        edit(document)?;
-        document["away"] = away;
-        Ok(())
-    })
+    kept.save()
 }
 
 /// Says in the task that its work began on `branch`, at the commit `start` there. `lacks`: what

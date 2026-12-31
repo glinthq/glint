@@ -653,6 +653,14 @@ pub(super) trait WorkMachinesParts: WorkWindow {
             if machine == LOCAL_MACHINE || entry.stage() == glint_tasks::Stage::Done {
                 continue;
             }
+            // What waits for the owner is said first, while the machine answers.
+            let theirs = matches!(
+                runs.get(&entry.number()),
+                Some(RunNote::Failed(_) | RunNote::Stopped | RunNote::OutOfRounds(_))
+            );
+            if theirs && !self.machine_lost(machine) {
+                continue;
+            }
             let as_of = || {
                 let exchanged = &self.work().runner.machines.exchanged;
                 exchanged.get(&entry.task.name).copied()
@@ -945,6 +953,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                 let Some(settings) = machines.iter().find(|m| m.id == task.machine) else {
                     continue;
                 };
+                let mut lost_here = false;
                 let result = if task.copy.is_some() {
                     let exchange = copies::Exchange {
                         project: &root,
@@ -970,6 +979,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                         }
                         Whereabouts::Unknown => {
                             log::warn!("machines: the folder of {} is not found here", task.task);
+                            lost_here = true;
                             Ok(false)
                         }
                     }
@@ -981,7 +991,7 @@ pub(super) trait WorkMachinesParts: WorkWindow {
                         &folder,
                     )
                 };
-                if result.is_ok() {
+                if result.is_ok() && !lost_here {
                     brought.insert(task.task.clone());
                 }
                 match result {

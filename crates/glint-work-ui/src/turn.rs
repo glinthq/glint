@@ -75,6 +75,13 @@ pub enum Waits {
     Stopped,
     /// Its machine does not answer: the machine's name.
     Machine(String),
+    /// Its machine answers, and what happened to the task there cannot be read.
+    Unread {
+        /// The machine's name.
+        machine: String,
+        /// Why.
+        why: String,
+    },
     /// Auto skipped the machine it would go to: busy past `glint.work.busyAt`, or someone uses it.
     /// The machine's name.
     Busy(String),
@@ -299,6 +306,12 @@ impl Turn {
         if let Some(RunNote::NoAnswer { machine, .. }) = run {
             return Turn::Queued(Waits::Machine(machine.clone()));
         }
+        if let Some(RunNote::NotRead { machine, why, .. }) = run {
+            return Turn::Queued(Waits::Unread {
+                machine: machine.clone(),
+                why: why.clone(),
+            });
+        }
         // Not started: in Inbox, or nothing was done for it (no chat, nothing on its branch).
         let touched = !chats.is_empty() || entry.branch.as_ref().is_some_and(|b| b.has_changes());
         if entry.stage() == Stage::Inbox || !touched {
@@ -442,7 +455,7 @@ impl Turn {
                 number = glint_tasks::format_number(*n)
             ),
             Turn::Queued(Waits::Stopped) => tr!(locale, "Stopped").to_string(),
-            Turn::Queued(Waits::Machine(machine)) => {
+            Turn::Queued(Waits::Machine(machine) | Waits::Unread { machine, .. }) => {
                 tr!(locale, "Waiting for {machine}", machine = machine)
             }
             Turn::Queued(Waits::Busy(machine)) => {

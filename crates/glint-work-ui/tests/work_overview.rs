@@ -164,6 +164,8 @@ fn next_step_first(cx: &mut TestAppContext) {
         (&build, &quiet, Turn::Queued(Waits::Stopped), "Stopped", "You stopped it.", "Start Now"),
         (&build, &quiet, Turn::Queued(Waits::Machine(pc())),
             "Waiting for Home PC", "Home PC does not answer. Glint tries again every minute.", ""),
+        (&build, &quiet, Turn::Queued(Waits::Unread { machine: pc(), why: "disk full".into() }),
+            "Waiting for Home PC", "What happened on Home PC cannot be read: disk full", ""),
         (&build, &quiet, Turn::Queued(Waits::Busy(pc())),
             "Home PC busy", "Home PC is busy or someone is using it", "Start Now"),
         (&review, &quiet, Turn::Queued(Waits::Merging), "Merging", "Glint merges the branch now.", "Merging"),

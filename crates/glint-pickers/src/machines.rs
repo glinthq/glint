@@ -556,11 +556,23 @@ fn take_steps(take: &Take) -> Result<(Placed, PathBuf), Refusal> {
     let dir = task_dir(&take.data, &take.project, &name);
     if keeps_folder {
         // The take before this one failed at the setup: what its fixer did in the copy comes here
-        // first.
+        // first, and that copy stays.
+        let mut made = None;
         if let Some((before, dir)) = placed_task(&take.data, &take.project, &name)
             && before.copy.is_some()
         {
             copies::exchange(&take.exchange(), &before, &dir)?;
+            made = copies::made_before(&take.exchange(), &before, &dir, &take.settings.id);
+        }
+        if let Some(copy) = made {
+            let mut placed = Placed {
+                copy: Some(copy),
+                ..placed
+            };
+            run_setup(take, &machine, &worktree)?;
+            placed.unfinished = false;
+            write_record(&dir, &placed).map_err(|error| Refusal::Failed(error.to_string()))?;
+            return Ok((placed, dir));
         }
         let start = copies::head_there(&machine, &worktree)?;
         let lacks = copies::unpushed(&take.project, &take.config.git);

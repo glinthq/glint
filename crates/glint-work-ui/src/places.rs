@@ -63,15 +63,26 @@ pub fn cannot_take(entry: &TaskEntry, has_glint: bool, config: &RolesConfig) -> 
 /// The name of the first agent of a role the task still needs that Glint starts only on this machine.
 pub fn agent_of_here(entry: &TaskEntry, config: &RolesConfig) -> Option<String> {
     let fields = &entry.task.file.fields;
+    needed_of_here(fields.stage, config, |role| {
+        glint_tasks::roles::agent_for(fields, role, &config.defaults)
+    })
+}
+
+/// [`agent_of_here`] for a task in `stage` whose role has the agent `agent` says.
+pub fn needed_of_here(
+    stage: Stage,
+    config: &RolesConfig,
+    agent: impl Fn(Role) -> String,
+) -> Option<String> {
     Role::ALL
         .into_iter()
         .filter(|role| match role {
-            Role::Plan => matches!(fields.stage, Stage::Inbox | Stage::Plan),
+            Role::Plan => matches!(stage, Stage::Inbox | Stage::Plan),
             Role::Build => true,
             Role::Review => config.reviewer,
         })
         .find_map(|role| {
-            let id = glint_tasks::roles::agent_for(fields, role, &config.defaults);
+            let id = agent(role);
             let id = if config.knows(&id) {
                 id.as_str()
             } else {

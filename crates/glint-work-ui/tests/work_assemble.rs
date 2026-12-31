@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use common::*;
 use glint_agent::one_shot::Failure;
-use glint_tasks::roles::RoleDefaults;
+use glint_tasks::roles::{Role, RoleDefaults};
 use glint_tasks::{Config, Stage};
 use glint_work_ui::assemble::{Form, PROMPT};
 use glint_work_ui::new_task::{NewTaskDialog, NewTaskEvent, NewTaskOptions, Step};
@@ -38,6 +38,7 @@ fn options() -> NewTaskOptions {
         assembler: "Claude Code".into(),
         machines: Vec::new(),
         cannot: Vec::new(),
+        roles_config: Default::default(),
     }
 }
 
@@ -308,4 +309,39 @@ fn text_names_the_machine(cx: &mut TestAppContext) {
         let runs_on = cx.update(|cx| dialog.read(cx).fields(cx).machine);
         assert_eq!(runs_on.as_deref(), machine, "{named}");
     }
+}
+
+/// Where says at once that an agent which starts only here cannot go to another machine, as the
+/// agents are chosen.
+#[gpui_kit::test]
+fn where_follows_the_chosen_agents(cx: &mut TestAppContext) {
+    let machines = [("auto", "Auto"), ("local", "This Mac"), ("pc", "Home PC")];
+    let options = NewTaskOptions {
+        machines: machines.map(|(id, name)| (id.into(), name.into())).to_vec(),
+        roles_config: glint_work_ui::RolesConfig {
+            agents: [("claude", "Claude"), ("cursor", "Cursor")]
+                .map(|(id, name)| (id.into(), name.into()))
+                .to_vec(),
+            only_here: vec!["cursor".into()],
+            ..Default::default()
+        },
+        ..options()
+    };
+    let (_, dialog) = shown(cx, options);
+    let choices = |cx: &mut TestAppContext| {
+        cx.update(|cx| dialog.read(cx).where_choices(glint_l10n::Locale::En))
+    };
+    assert!(choices(cx).iter().all(|(.., can)| *can));
+    cx.update(|cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.set_role(Role::Build, Some("cursor".into()), cx);
+        });
+    });
+    let cannot: Vec<_> = choices(cx).into_iter().filter(|(.., can)| !can).collect();
+    assert_eq!(cannot.len(), 1);
+    assert!(
+        cannot[0]
+            .1
+            .starts_with("Home PC · Cursor runs only on this")
+    );
 }

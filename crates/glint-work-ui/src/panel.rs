@@ -1078,7 +1078,10 @@ impl TaskPanel {
         .map(|mut row| {
             // Nothing here says that its agent stopped.
             if row.state == RoleState::Idle
-                && matches!(self.run, Some(super::RunNote::NoAnswer { .. }))
+                && matches!(
+                    self.run,
+                    Some(super::RunNote::NoAnswer { .. } | super::RunNote::NotRead { .. })
+                )
             {
                 row.state = RoleState::Unseen;
             }

@@ -1092,6 +1092,7 @@ pub trait WorkTasks: WorkWindow {
                 .filter(|row| row.cannot)
                 .map(|row| row.value.clone())
                 .collect(),
+            roles_config: Self::roles_config(&settings.glint),
             machines: machines
                 .into_iter()
                 .map(|row| {
@@ -2695,7 +2696,7 @@ fn agents_of_here(settings: &GlintSettings) -> Vec<String> {
         .filter(|agent| agent.speaks_acp())
         .map(|agent| agent.as_str().to_owned())
         .collect();
-    out.extend(settings.agent_servers.iter().map(|(id, _)| id.clone()));
+    out.extend(settings.agent_servers.keys().cloned());
     out
 }
 

@@ -64,7 +64,7 @@ impl Two {
             left: Cell::new(-1),
             asked: Cell::default(),
         };
-        guest::place(&two.here, "pc", &two, None, |_| Ok(())).unwrap();
+        guest::place(&two.here, "pc", &two, |_| Ok(())).unwrap();
         two
     }
 
@@ -540,25 +540,65 @@ fn a_windows_path_is_a_path_here() {
     assert_eq!(fs::read_to_string(mirrored).unwrap(), "Spec\n");
 }
 
-/// Two that find the copy gone put one new copy there, not one each.
+/// A copy that is gone is put there once, whoever finds it gone, and wherever that stops: the next
+/// exchange goes on with it, and what the agent does in it comes here.
 #[test]
-fn a_gone_copy_is_replaced_once() {
-    let two = Two::new("guest-replaced");
-    let place = |guest: &str| {
-        let here = Here {
-            about: About {
-                guest: guest.into(),
-                ..two.here.about.clone()
-            },
-            ..two.here.clone()
-        };
-        guest::place(&here, "pc", &two, Some("g-1"), |_| Ok(()))
+fn a_gone_copy_is_put_there_again() {
+    for stop in 0.. {
+        let two = Two::new("guest-again");
+        two.there(&["step", "add", "Three"]).unwrap();
+        two.exchange();
+        fs::remove_dir_all(&two.copy).unwrap();
+        two.left.set(stop);
+        let whole = guest::place_again(&two.here, &two).is_ok();
+        two.left.set(-1);
+        if let Err(gone) = guest::exchange(&two.here, &two) {
+            assert!(matches!(gone, Error::CopyGone { .. }), "{stop}: {gone}");
+            guest::place_again(&two.here, &two).unwrap();
+        }
+        two.there(&["step", "add", "Four"]).unwrap();
+        // One that found it gone too, and comes second, changes nothing.
+        guest::place_again(&two.here, &two).unwrap();
+        two.exchange();
+        let steps = two.task()["steps"].clone();
+        let steps: Vec<_> = steps
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| &s["text"])
+            .collect();
+        assert_eq!(steps, ["One", "Two", "Three", "Four"], "stopped at {stop}");
+        two.assert_equal();
+        if whole {
+            assert!(stop > 3, "it was stopped nowhere");
+            break;
+        }
+    }
+}
+
+/// What an earlier copy left under the same name, a linked document too, is not taken for the new
+/// one's.
+#[test]
+#[cfg(unix)]
+fn a_new_copy_has_nothing_of_the_old_one() {
+    let two = Two::new("guest-leftover");
+    let old = two.checkout.join("old.md");
+    fs::write(&old, "Old\n").unwrap();
+    fs::remove_file(two.copy.join("spec.md")).ok();
+    std::os::unix::fs::symlink(&old, two.copy.join("spec.md")).unwrap();
+    fs::write(two.here.dir.join("spec.md"), "Ours\n").unwrap();
+    let here = Here {
+        about: About {
+            guest: "g-2".into(),
+            ..two.here.about.clone()
+        },
+        ..two.here.clone()
     };
-    fs::remove_dir_all(&two.copy).unwrap();
-    place("g-2").unwrap();
-    assert!(place("g-3").is_err());
-    assert_eq!(two.task()["away"]["guest"], "g-2");
-    assert_eq!(guest::about(&two.copy).unwrap().guest, "g-2");
+    guest::place(&here, "pc", &two, |_| Ok(())).unwrap();
+    guest::exchange(&here, &two).unwrap();
+    assert_eq!(two.doc("spec.md"), "Ours\n");
+    assert_eq!(two.doc_there("spec.md"), "Ours\n");
+    assert_eq!(fs::read_to_string(&old).unwrap(), "Old\n");
 }
 
 #[test]
