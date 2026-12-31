@@ -11,7 +11,7 @@ use glint_kit::code_block::{CodeBlock, CodeBlockContent};
 use glint_kit::input::Input;
 use glint_l10n::{Locale, tr};
 use glint_platform::Platform;
-use glint_ui::{DialogCard, IconName, icon};
+use glint_ui::{DialogCard, IconButton, IconName, icon};
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -724,13 +724,11 @@ impl Render for SetupCard {
                 !rows.is_empty() && matches!(setup.report.left(), Left::Things(1..)),
                 |card| {
                     card.button(
-                        Self::button(
-                            "machine-setup-check",
-                            tr!(locale, "Check Again"),
-                            SetupAct::Check,
-                            cx,
-                        )
-                        .ghost(),
+                        IconButton::new("machine-setup-check", IconName::RefreshCw)
+                            .tooltip(tr!(locale, "Check Again"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.act(SetupAct::Check, window, cx)
+                            })),
                     )
                 },
             )

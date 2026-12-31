@@ -28,8 +28,8 @@ use glint_l10n::tr;
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, ElementId, FocusHandle, InteractiveElement, Interactivity,
-    IntoElement, MouseButton, ParentElement, Pixels, RenderOnce, SharedString, Styled as _, Window,
-    anchored, deferred, div, point, px,
+    IntoElement, MouseButton, ParentElement, Pixels, Rems, RenderOnce, SharedString, Styled as _,
+    Window, anchored, deferred, div, point, px,
 };
 
 /// What stays clear between the card and the window's edges, on every side.
@@ -40,6 +40,12 @@ const ROW_GAP: Pixels = px(12.);
 
 /// What the title leaves to the × at the end of its line.
 const CROSS: Pixels = px(24.);
+
+/// The title's line, whatever stands at its end: a switch is taller.
+const TITLE_LINE: Rems = Rems(1.);
+
+/// How far the middle of the × is above the middle of the title's line.
+const ABOVE_TITLE: Pixels = px(2.);
 
 /// Room for a field's focus ring, which is painted outside its border: the scrolled body
 /// clips what leaves it.
@@ -207,8 +213,11 @@ impl RenderOnce for DialogCard {
                                     .items_center()
                                     .justify_between()
                                     .gap(ROW_GAP)
+                                    .h(TITLE_LINE)
                                     .child(div().min_w_0().child(words))
-                                    .child(div().flex_none().child(end)),
+                                    .child(
+                                        div().flex_none().relative().top(-ABOVE_TITLE).child(end),
+                                    ),
                             ),
                         }
                     }))

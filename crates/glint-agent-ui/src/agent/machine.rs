@@ -95,19 +95,6 @@ impl AgentView {
         self.session.carry_history(history);
     }
 
-    /// Signs this blank chat's profile in on another machine: the sign-in runs there, its page
-    /// opens here. `false` when the chat holds something already.
-    pub fn sign_in_there(&mut self, remote: Remote, cx: &mut Context<Self>) -> bool {
-        if !self.holds_nothing() {
-            return false;
-        }
-        self.session.set_remote(Some(remote));
-        // An agent there cannot reach Glint's own MCP server here.
-        self.refresh_mcp_now(cx);
-        self.start_sign_in(glint_agent::auth::LoginMethod::Claude, cx);
-        true
-    }
-
     /// Sets this chat to run its agent on another machine without starting it: the first message
     /// starts the agent there.
     pub fn set_machine(&mut self, remote: Remote, cx: &mut Context<Self>) {

@@ -23,7 +23,7 @@ use glint_ui::{HighlightedLabel, IconName, icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled as _, Task, Window, div, px,
+    ParentElement as _, Pixels, SharedString, Styled as _, Task, Window, div, px,
 };
 
 use crate::machine_setup::{Found, Left, Program, Reach, Report, Who, ours_is_older, system_name};
@@ -567,6 +567,9 @@ pub(crate) fn auto_locked(by_project: bool, last: bool, locale: Locale) -> Optio
 /// The most agents at once that the list offers; a larger number of the settings is listed too.
 const MOST: usize = 8;
 
+/// The height of a line of what is said of a machine.
+const LINE: Pixels = px(28.);
+
 impl MachinesPicker {
     /// The parts under the list, for `machine`.
     fn render_machine(&self, machine: &MachineEntry, cx: &mut Context<Picker<Self>>) -> AnyElement {
@@ -575,17 +578,27 @@ impl MachinesPicker {
         let line = |label: &str, value: AnyElement| {
             div()
                 .flex()
-                .items_center()
-                .min_h(px(28.))
                 .gap(px(8.))
                 .child(
+                    // Beside the first of several accounts, not beside their middle.
                     div()
                         .w(px(112.))
+                        .h(LINE)
                         .flex_none()
+                        .flex()
+                        .items_center()
                         .text_color(t.text.faint)
                         .child(label.to_owned()),
                 )
-                .child(div().flex_1().min_w_0().child(value))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .min_h(LINE)
+                        .flex()
+                        .items_center()
+                        .child(value),
+                )
         };
         div()
             .debug_selector(|| "machines-detail".into())
@@ -749,12 +762,7 @@ impl MachinesPicker {
                 .child(nobody)
                 .into_any_element();
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .children(rows)
-            .into_any_element()
+        div().flex().flex_col().children(rows).into_any_element()
     }
 
     fn render_account(
@@ -777,7 +785,7 @@ impl MachinesPicker {
         div()
             .flex()
             .items_center()
-            .min_h(px(24.))
+            .min_h(LINE)
             .gap(px(8.))
             .child(mark(who.agent, t))
             .children(

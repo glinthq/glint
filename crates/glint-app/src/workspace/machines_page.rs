@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use glint_l10n::{Locale, tr};
-use glint_link::find::Found as Host;
+use glint_link::find::{Found as Host, Via};
 use glint_settings::settings::{GlintSettings, LOCAL_MACHINE, MachineKind, MachineSettings};
 use glint_ui::picker::{Picker, PickerOverlay};
 use gpui_kit::{
@@ -296,12 +296,20 @@ impl Workspace {
             .map(|(picker, ..)| picker.clone())
     }
 
-    /// A scene's page: the machines answered `reports`, `nearby` show a code, and nothing is asked
-    /// or looked for (glint-shot).
-    pub fn stand_in_machines(&mut self, reports: HashMap<String, Report>, nearby: Vec<Host>) {
+    /// A scene's page: the machines answered `reports`, the computers named `nearby` show a code on
+    /// this network, and nothing is asked or looked for (glint-shot).
+    pub fn stand_in_machines(&mut self, reports: HashMap<String, Report>, nearby: &[&str]) {
         self.machines.stood_in = true;
         self.machines.reports = reports;
-        self.machines.nearby = nearby;
+        self.machines.nearby = nearby
+            .iter()
+            .map(|name| Host {
+                name: (*name).to_owned(),
+                addresses: Vec::new(),
+                key: None,
+                via: Via::Local,
+            })
+            .collect();
     }
 
     /// `hosts` are the computers with Glint on the network, in place of a search (tests).
