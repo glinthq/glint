@@ -12,11 +12,15 @@
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use glint_extensions::store::index::{self, Index};
 use glint_extensions::store::{PUBLIC_KEY, PublicKey};
-use glint_previews::{icons, pack, store};
+use glint_previews::{icons, pack, said, store};
+
+/// How long one pack may take. A pack of the store takes a few hundredths of a second.
+const PACK_TIME: Duration = Duration::from_secs(20);
 
 const USAGE: &str = "\
 glint-previews: colors of themes and samples of icon packs, for the website
@@ -39,7 +43,7 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("glint-previews: {error:#}");
+            eprintln!("glint-previews: {}", said(&error));
             ExitCode::FAILURE
         }
     }
@@ -59,15 +63,27 @@ fn run(args: &[String]) -> Result<()> {
         "make" => {
             let options = Options::parse(rest, &["index", "key", "archives", "out"], 0)?;
             let (out, archives) = (options.need("out")?, options.need("archives")?);
-            let (previews, left_out) = store::make(&options.index()?, Path::new(archives))?;
-            write(Path::new(out), &serde_json::to_vec(&previews)?)?;
+            let painter = store::Painter {
+                program: &std::env::current_exe()?,
+                time: PACK_TIME,
+            };
+            let (previews, left_out) =
+                store::make(&options.index()?, Path::new(archives), painter)?;
+            let written = previews
+                .to_json()
+                .and_then(|bytes| write(Path::new(out), &bytes));
             if !left_out.is_empty() {
                 let packs: Vec<String> = left_out
                     .iter()
                     .map(|pack| format!("  {}: {}", pack.archive, pack.reason))
                     .collect();
-                bail!("not in the file:\n{}", packs.join("\n"));
+                let left_out = format!("not in the file:\n{}", packs.join("\n"));
+                return Err(match written {
+                    Ok(()) => anyhow!(left_out),
+                    Err(error) => error.context(left_out),
+                });
             }
+            written?;
         }
         "folder" => {
             let options = Options::parse(rest, &["out"], 1)?;
@@ -92,8 +108,12 @@ fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Writes the file whole or not at all: the job uploads whatever file it finds.
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    std::fs::write(path, bytes).with_context(|| path.display().to_string())
+    let part = path.with_added_extension("part");
+    std::fs::write(&part, bytes)
+        .and_then(|()| std::fs::rename(&part, path))
+        .with_context(|| path.display().to_string())
 }
 
 /// What follows a command: `--name value` pairs and plain arguments.

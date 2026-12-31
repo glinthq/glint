@@ -3,17 +3,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Error, Result, ensure};
 use base64::Engine as _;
 use glint_extensions::glint::manifest::{self as glint_manifest, Host};
 use glint_extensions::store::publish::{host_at, sha256_hex};
 use glint_extensions::{
     IconTheme, IconThemeContribution, Manifest, ThemeContribution, color_theme, json, resolve,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{colors, icons, inside};
+use crate::{colors, icons, inside, no_links, on_one_line, said};
 
 /// How many files deep a theme's `include` is followed for the check: one more than Glint follows,
 /// which refuses what is deeper.
@@ -23,20 +23,20 @@ const MAX_INCLUDES: usize = 9;
 pub type Pictures = BTreeMap<String, String>;
 
 /// An extension in the file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     /// Its version.
     pub version: String,
     /// Its color themes, in the manifest's order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub themes: Vec<ThemeColors>,
     /// Its file icon themes, in the manifest's order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub icons: Vec<IconSamples>,
 }
 
 /// A color theme in the file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeColors {
     /// Its name.
     pub label: String,
@@ -47,7 +47,7 @@ pub struct ThemeColors {
 }
 
 /// A file icon theme in the file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IconSamples {
     /// Its id.
     pub id: String,
@@ -62,13 +62,13 @@ pub struct IconSamples {
 }
 
 /// One extension alone: its entry, and the pictures that the entry names.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pack {
     /// Its entry.
     #[serde(flatten)]
     pub entry: Entry,
     /// Its pictures.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pictures: Pictures,
 }
 
@@ -86,24 +86,28 @@ pub fn host(value: &Value) -> Host {
 }
 
 /// The extension unpacked in `folder`: one of Glint's, or one of VS Code's.
+///
+/// It may keep its process busy or end it (see [`crate::store::make`]).
 pub fn folder(folder: &Path) -> Result<Pack> {
-    let root = std::fs::canonicalize(folder).with_context(|| folder.display().to_string())?;
-    let glints = root.join(glint_manifest::FILE);
-    let pack = if glints.exists() {
-        json::read(&glints)
-            .map_err(anyhow::Error::from)
-            .and_then(|value| Ok(glint_manifest::Manifest::read(&root, &host(&value))?))
-            .and_then(|m| draw(&root, m.version, &m.themes, &m.icon_themes))
-    } else {
-        Manifest::read(&root)
-            .map_err(anyhow::Error::from)
-            .and_then(|m| draw(&root, m.version, &m.themes, &m.icon_themes))
-    };
+    let root = std::fs::canonicalize(folder)?;
     // A reason names the files as the pack does, and not where it lies on this machine.
-    pack.map_err(|error| {
+    read(&root).map_err(|error| {
         let here = root.join("").display().to_string();
-        anyhow::Error::msg(format!("{error:#}").replace(&here, ""))
+        Error::msg(on_one_line(&said(&error).replace(&here, "")))
     })
+}
+
+fn read(root: &Path) -> Result<Pack> {
+    no_links(root)?;
+    let glints = root.join(glint_manifest::FILE);
+    if glints.exists() {
+        let value = json::read(&glints)?;
+        let read = glint_manifest::Manifest::read(root, &host(&value))?;
+        draw(root, read.version, &read.themes, &read.icon_themes)
+    } else {
+        let read = Manifest::read(root)?;
+        draw(root, read.version, &read.themes, &read.icon_themes)
+    }
 }
 
 fn draw(

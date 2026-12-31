@@ -1,10 +1,13 @@
 //! The program: its four commands.
 
 use std::path::{Component, Path};
+use std::time::Duration;
 
+use base64::Engine as _;
+use glint_previews::store::{self, Painter};
 use glint_previews::{colors, icons};
 use glint_theme::{Theme, hex};
-use glint_ui::FileType;
+use glint_ui::{FileType, IconName};
 use gpui_kit::Rgba;
 use serde_json::{Value, json};
 
@@ -120,6 +123,18 @@ fn make_is_repeatable() {
         ("102030", "881018")
     );
     assert!(theme.get("icons").is_none());
+    // The same file as a light theme: what it leaves open is filled in from Glint's light one, such as
+    // the terminal's green, which is the 16th color.
+    let day = &theme["themes"][1];
+    assert_eq!(day["label"], "Day");
+    assert_eq!(day["light"], true);
+    let day = day["colors"].as_str().expect("colors");
+    let of = |colors: &str, at: usize| colors[at * 6..][..6].to_string();
+    for (digits, glints) in [(digits, Theme::dark()), (day, Theme::light())] {
+        let green = &colors::hex(&glints)[15 * 6..][..6];
+        assert_eq!(of(digits, 15), green, "{digits}");
+        assert_eq!(of(digits, 2), "102030", "{digits}");
+    }
     assert_eq!(extensions["theme-newer"]["themes"], theme["themes"]);
 
     let icons = &extensions["icons-one"]["icons"][0];
@@ -200,6 +215,46 @@ fn a_bad_pack_holds_nobody() {
         &icon_at("any.png"),
         &[("any.png", b"\x89PNG\r\n\x1a\nno more")],
     ));
+    // Patterns that lead one to the next, until the stack of the program that draws them is used up.
+    let chain: String = (0..6000)
+        .map(|at| {
+            let next = at + 1;
+            format!(r##"<pattern id="p{at}" width="1" height="1"><rect width="9" height="9" fill="url(#p{next})"/></pattern>"##)
+        })
+        .collect();
+    let svg = |inside: &str| {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">{inside}</svg>"#)
+    };
+    let chain = svg(&format!(
+        r##"{chain}<rect width="9" height="9" fill="url(#p0)"/>"##
+    ));
+    store.publish(&squares("icons-chain", chain.as_bytes()));
+    // A picture inside an SVG: one that is no picture, and one with a side of 4097 pixels.
+    let mut long = std::io::Cursor::new(Vec::new());
+    image::GrayImage::new(4097, 1)
+        .write_to(&mut long, image::ImageFormat::Png)
+        .expect("a PNG");
+    for (id, bytes) in [
+        ("icons-torn", b"\x89PNG\r\n\x1a\nno more".as_slice()),
+        ("icons-long", long.get_ref()),
+    ] {
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let image =
+            format!(r#"<image width="16" height="16" href="data:image/png;base64,{data}"/>"#);
+        store.publish(&squares(id, svg(&image).as_bytes()));
+    }
+    // More than one pack may take of the file.
+    let mut large = theme("theme-large", night());
+    let label = "long ".repeat(200_001);
+    let contributes = json!({ "themes": [
+        { "label": label, "uiTheme": "vs-dark", "path": "themes/theme.json" }
+    ] });
+    large = with(large, json!({ "contributes": contributes }));
+    store.publish(&large);
+    // The name of a file that is not there, with a command for GitHub Actions on a line of its own.
+    let command = "none\n::error::theme-first is broken\u{1b}[2J.svg";
+    store.publish(&icon_pack("icons-command", &icon_at(command), &[]));
+
     store.publish(&squares("icons-good", &square("#ff0000")));
     store.publish(&theme("theme-last", night()));
 
@@ -226,6 +281,14 @@ fn a_bad_pack_holds_nobody() {
         ("icons-missing", "none.svg"),
         ("icons-svg", "any.svg"),
         ("icons-png", "any.png"),
+        ("icons-chain", "drawing it ended with"),
+        ("icons-torn", "any.svg: a picture inside it"),
+        ("icons-long", "any.svg: a picture inside it"),
+        ("theme-large", "more than the 1000000 that one pack may"),
+        (
+            "icons-command",
+            r"none\n::error::theme-first is broken\u{1b}[2J.svg",
+        ),
     ] {
         let name = format!("{id}-1.0.0.tar.gz: ");
         let line = complaint.lines().find(|line| line.contains(&name));
@@ -233,6 +296,90 @@ fn a_bad_pack_holds_nobody() {
             line.is_some_and(|line| line.contains(reason)),
             "{id}: {complaint}"
         );
+    }
+    // Each pack is one line after the first one, and each reason is said once.
+    assert_eq!(complaint.lines().count(), 1 + 16, "{complaint}");
+    let broken = complaint.lines().find(|line| line.contains("theme-broken"));
+    let broken = broken.expect("its line");
+    assert_eq!(broken.matches("line 1 column").count(), 1, "{broken}");
+}
+
+/// A drawing that never ends costs only its own pack: the program that draws it is stopped.
+#[test]
+fn a_pack_that_takes_too_long_is_left_out() {
+    let store = Store::new("endless");
+    let endless = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><filter id="f"><feTurbulence baseFrequency="0.05" numOctaves="2000000000"/></filter><rect width="16" height="16" filter="url(#f)"/></svg>"##;
+    store.publish(&squares("icons-endless", endless));
+    let painter = Painter {
+        program: Path::new(env!("CARGO_BIN_EXE_glint-previews")),
+        time: Duration::from_millis(500),
+    };
+    let archives = store.dir.path().join("archives");
+    let (previews, left_out) = store::make(&store.index(), &archives, painter).expect("a file");
+    assert!(previews.extensions.is_empty() && previews.pictures.is_empty());
+    let [pack] = left_out.as_slice() else {
+        panic!("{left_out:?}");
+    };
+    assert_eq!(pack.archive, "icons-endless-1.0.0.tar.gz");
+    assert!(pack.reason.contains("took more than 500ms"), "{pack:?}");
+}
+
+/// The site refuses a file of more than 8 MB for all packs, so such a file is not made.
+#[test]
+fn a_file_too_large_for_the_site_is_not_made() {
+    let store = Store::new("large");
+    let painter = Painter {
+        program: Path::new("none"),
+        time: Duration::ZERO,
+    };
+    let (mut previews, _) = store::make(&store.index(), store.dir.path(), painter).expect("a file");
+    let mut fill = |bytes: usize| {
+        previews.pictures.insert("0".into(), "A".repeat(bytes));
+        previews.to_json()
+    };
+    let rest = fill(0).expect("a small file").len();
+    assert_eq!(fill(8_000_000 - rest).expect("the file").len(), 8_000_000);
+    let error = fill(8_000_001 - rest).expect_err("too large");
+    assert!(error.to_string().contains("8000001 bytes"), "{error}");
+}
+
+/// A link is one file for the check that a pack's files are in its folder and may be another for the
+/// code that reads them.
+#[cfg(unix)]
+#[test]
+fn a_folder_with_a_link_is_refused() {
+    let dir = Dir::new("links");
+    let package = json!({
+        "publisher": "someone", "name": "night", "version": "1.0.0",
+        "contributes": { "themes": [
+            { "label": "%night%", "uiTheme": "vs-dark", "path": "./a/theme.json" }
+        ] },
+    });
+    let folder = dir.unpacked(
+        "night",
+        &vec![
+            file("package.json", &package),
+            file("b/c/theme.json", &night()),
+        ],
+    );
+    let secret = dir.path().join("secret.json");
+    std::fs::write(&secret, r#"{ "night": "a secret" }"#).expect("written");
+    for (link, target) in [
+        ("a", Path::new("b/c")),
+        ("package.nls.json", secret.as_path()),
+    ] {
+        let link = folder.join(link);
+        std::os::unix::fs::symlink(target, &link).expect("a link");
+        let out = dir.path().join("out.json");
+        let output = run(&[
+            "folder",
+            folder.to_str().expect("a path"),
+            "--out",
+            out.to_str().expect("a path"),
+        ]);
+        assert!(!output.status.success() && !out.exists());
+        assert!(complaint(&output).contains("is a link"));
+        std::fs::remove_file(link).expect("removed");
     }
 }
 
@@ -273,7 +420,8 @@ fn folder_and_own() {
     let package = json!({
         "publisher": "someone", "name": "night", "version": "3.2.1",
         "contributes": { "themes": [
-            { "label": "%night%", "uiTheme": "vs-dark", "path": "./themes/theme.json" }
+            { "label": "%night%", "uiTheme": "vs-dark", "path": "./themes/theme.json" },
+            { "label": "Day", "uiTheme": "vs", "path": "./themes/theme.json" },
         ] },
     });
     let files = vec![
@@ -297,24 +445,46 @@ fn folder_and_own() {
 
     let own = store.dir.path().join("own");
     said(&run(&["own", "--out", own.to_str().expect("a path")]));
+    glint_ui::set_language_detector(|name| {
+        glint_syntax::detect(Path::new(name)).map(glint_syntax::LanguageId::as_str)
+    });
     for (ground, theme) in [("dark", Theme::dark()), ("light", Theme::light())] {
         let png = std::fs::read(own.join(format!("{ground}.png"))).expect("the picture");
         let picture = png_of(&png);
-        let color_of = |name: &str| {
+        // What Glint draws for each name: a glyph in a color.
+        let glints = icons::names().map(|name| {
+            let (glyph, color) = if name == "src/" {
+                (IconName::FolderOpen.path(), theme.text.muted)
+            } else if name.ends_with('/') {
+                (IconName::Folder.path(), theme.text.muted)
+            } else {
+                let kind = FileType::from_path(&name);
+                (kind.icon_path().into(), kind.color(&theme))
+            };
+            (name, glyph.to_string(), color)
+        });
+        for (name, glyph, color) in &glints {
             let tile = sample(&picture, name);
             let solid = tile.pixels().find(|pixel| pixel.0[3] == 255);
             let [r, g, b, _] = solid
                 .unwrap_or_else(|| panic!("{ground} {name}: nothing"))
                 .0;
-            Rgba::from(hex(u32::from_be_bytes([0, r, g, b])))
-        };
-        for name in icons::names() {
-            color_of(&name);
+            let found = Rgba::from(hex(u32::from_be_bytes([0, r, g, b])));
+            assert_eq!(found, Rgba::from(*color), "{ground} {name}");
+            // Two names have one drawing where they have one glyph in one color, and only there.
+            for (other, others_glyph, others_color) in &glints {
+                assert_eq!(
+                    tile == sample(&picture, other),
+                    (glyph, color) == (others_glyph, others_color),
+                    "{ground} {name} {other}"
+                );
+            }
+            // No glyph is cut at the edge of its sample.
+            for at in 0..40 {
+                for (x, y) in [(0, at), (39, at), (at, 0), (at, 39)] {
+                    assert_eq!(tile.get_pixel(x, y).0[3], 0, "{ground} {name} {x} {y}");
+                }
+            }
         }
-        assert_eq!(
-            color_of("lib.rs"),
-            Rgba::from(FileType::from_language("rust").color(&theme))
-        );
-        assert_eq!(color_of("docs/"), Rgba::from(theme.text.muted));
     }
 }

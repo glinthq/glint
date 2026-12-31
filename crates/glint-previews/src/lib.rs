@@ -17,12 +17,67 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Error, Result, bail, ensure};
 
 pub mod colors;
 pub mod icons;
 pub mod pack;
 pub mod store;
+
+/// The longest reason that is printed.
+const MAX_REASON: usize = 1000;
+
+/// `error` with its causes, each said once: the text of a typed error has its source's in it.
+pub fn said(error: &Error) -> String {
+    let mut text = String::new();
+    for cause in error.chain() {
+        let words = cause.to_string();
+        if text.is_empty() {
+            text = words;
+        } else if !text.contains(&words) {
+            text = format!("{text}: {words}");
+        }
+    }
+    text
+}
+
+/// `reason` on one line and not longer than a person reads. It may have words of a pack in it, such
+/// as a path with line breaks, and a line of its own in a log of GitHub Actions can be a command.
+fn on_one_line(reason: &str) -> String {
+    let mut line = String::new();
+    for c in reason.trim().chars() {
+        if line.len() > MAX_REASON {
+            line.push('…');
+            break;
+        }
+        if c.is_control() {
+            line.extend(c.escape_default());
+        } else {
+            line.push(c);
+        }
+    }
+    line
+}
+
+/// Refuses a folder that has a link in it, as the store does. A path through a link is one file for
+/// a check and may be another for the code that reads it.
+fn no_links(root: &Path) -> Result<()> {
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let name = || folder.display().to_string();
+        for entry in std::fs::read_dir(&folder).with_context(name)? {
+            let entry = entry.with_context(name)?;
+            let kind = entry.file_type().with_context(name)?;
+            if kind.is_symlink() {
+                bail!("{} is a link", entry.path().display());
+            }
+            if kind.is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The file at `path` with every `..` and link followed, when it is in the folder `root` (a path
 /// without them). A pack that names a file elsewhere is refused: what is read here gets published.

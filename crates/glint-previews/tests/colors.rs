@@ -38,7 +38,7 @@ fn colors_are_glints_own() {
     theme.syntax.r#type = half(0xffff00);
     theme.syntax.number = half(0x00ffff);
     theme.syntax.comment = half(0xff00ff);
-    theme.syntax.property = hex(0x123456);
+    theme.syntax.property = half(0x123456);
 
     let expected = [
         ("canvas", "101112"),
@@ -69,7 +69,7 @@ fn colors_are_glints_own() {
         ("type", "888808"),
         ("number", "088888"),
         ("comment", "880888"),
-        ("property", "123456"),
+        ("property", "112233"),
     ];
     let hex = colors::hex(&theme);
     let digits: Vec<&str> = (0..hex.len() / 6)

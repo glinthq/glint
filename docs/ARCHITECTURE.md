@@ -806,7 +806,9 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   `previews.json`, the colors of themes and the samples of icon packs that the website shows. It takes
   Glint's own mapping of a VS Code theme (`glint_theme::vscode`), icon themes (`glint_extensions`) and
   icons (`glint_ui`), draws SVGs with the fonts it carries and asks the network for nothing, so the same
-  packs give the same bytes. The site refuses a file of another format (`store::Previews`): a change of
+  packs give the same bytes. Each pack is drawn in a process of its own with a time limit
+  (`store::Painter`): a drawing that ends the program or never ends costs that pack its picture and
+  nobody else theirs. The site refuses a file of another format (`store::Previews`): a change of
   it goes to the site first. `store-tool.yml` builds the program; no other crate depends on it.
 - **glint-shot** — draws scenes of the whole app into PNGs, headless. The only crate that depends on
   glint-app, with its `test-support`, so no other crate and no release may depend on it. A build of

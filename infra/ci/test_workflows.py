@@ -192,6 +192,12 @@ class Workflows(unittest.TestCase):
         for job in [*jobs.values(), *self.workflows["store-tool.yml"]["jobs"].values()]:
             self.assertEqual([step["uses"] for step in job["steps"]
                               if "cache" in step.get("uses", "") or step.get("uses") == RUST_ACTION], [])
+        # Building them takes no secret and no right to write, so neither job has any.
+        tool = self.workflows["store-tool.yml"]
+        self.assertEqual(tool["permissions"], {"contents": "read"})
+        self.assertNotRegex(json.dumps(tool), r"secrets|github\.token|GITHUB_TOKEN")
+        for job in tool["jobs"].values():
+            self.assertEqual({"environment", "permissions"} & set(job), set())
         # Nor is it built where the other program of the store, with all of GPUI under it, was.
         built = {job_id: re.findall(r"--bin (\S+)", commands(job))
                  for job_id, job in self.workflows["store-tool.yml"]["jobs"].items()}

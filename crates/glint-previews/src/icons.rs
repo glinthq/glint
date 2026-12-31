@@ -3,7 +3,8 @@
 //! They lie side by side in one PNG, once for a dark window and once for a light one. Where a pack
 //! has no icon for a sample, Glint shows its own, and so does the sample. The proportions are those
 //! of `glint_ui::FileIcon`: a pack's icon fills the slot, Glint's own glyph is a little larger than
-//! the slot and its folder a little smaller.
+//! the slot and its folder a little smaller. In Glint a glyph may reach out of its slot. Here another
+//! sample is beside it, so one whose drawing would be cut is moved, and made smaller if it has to be.
 //!
 //! GPUI draws an SVG with the machine's fonts. Here the drawing has to come out the same on every
 //! machine, so this is a renderer beside it, on the same library: it knows only the fonts that Glint
@@ -11,6 +12,7 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context as _, Result, bail, ensure};
@@ -33,7 +35,8 @@ const SIDE: u32 = 40;
 const SIDE_F: f32 = 40.;
 /// The largest icon file read, as in Glint.
 const MAX_ICON_BYTES: u64 = 1024 * 1024;
-/// The longest side of a raster icon that is decoded: a small file can unpack into gigabytes.
+/// The longest side of a raster picture that is decoded, be it an icon or a picture inside an SVG: a
+/// small file can unpack into gigabytes.
 const MAX_ICON_SIDE: u32 = 4096;
 /// The largest picture the site takes. It refuses the whole file for one that is larger, so a pack
 /// that would make one is left out here.
@@ -205,7 +208,29 @@ fn tinted(path: &str, size: Pixels, color: Hsla) -> Result<Pixmap> {
     let svg = glint_ui::Assets
         .load(path)?
         .with_context(|| format!("Glint has no icon {path}"))?;
-    let mut tile = drawn(&svg, size / sizes::FILE_ICON * SIDE_F)?;
+    let tree = tree(&svg)?;
+    let (width, height) = (tree.size().width(), tree.size().height());
+    let shape = tree.root().abs_stroke_bounding_box();
+    // A pixel stays free on each side.
+    let room = SIDE_F - 2.;
+    let scale = (size / sizes::FILE_ICON * SIDE_F / width.max(height))
+        .min(room / shape.width())
+        .min(room / shape.height());
+    // In the middle by its own size, then moved by what the shape sticks out.
+    let start = |length: f32, from: f32, to: f32| {
+        let start = (SIDE_F - length * scale) / 2.;
+        // Not `clamp`: for a shape that fills the room the two ends differ by a rounding error.
+        start.min(1. + room - to * scale).max(1. - from * scale)
+    };
+    let mut tile = pixmap(SIDE, SIDE)?;
+    resvg::render(
+        &tree,
+        Transform::from_scale(scale, scale).post_translate(
+            start(width, shape.left(), shape.right()),
+            start(height, shape.top(), shape.bottom()),
+        ),
+        &mut tile.as_mut(),
+    );
     let color = Rgba::from(color);
     let [r, g, b, a] = [color.r, color.g, color.b, color.a];
     let byte = |value: f32| saturate::<u8>((value * 255.).round());
@@ -231,16 +256,16 @@ fn read(root: &Path, path: &Path) -> Result<Pixmap> {
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"));
     if is_svg {
-        drawn(&bytes, SIDE_F)
+        drawn(&bytes)
     } else {
         decoded(&bytes)
     }
     .with_context(name)
 }
 
-/// How an SVG is read: with the fonts Glint carries for whatever font it names, and without the files
-/// it names. Only a picture written into the SVG itself is drawn.
-static OPTIONS: LazyLock<usvg::Options<'static>> = LazyLock::new(|| {
+/// The fonts Glint carries, which stand for whatever font an icon names: the machine's own are never
+/// asked for, so that a text is the same picture everywhere.
+static FONTS: LazyLock<Arc<Database>> = LazyLock::new(|| {
     const FAMILY: &str = "JetBrains Mono";
     let mut fonts = Database::new();
     for font in [
@@ -259,34 +284,85 @@ static OPTIONS: LazyLock<usvg::Options<'static>> = LazyLock::new(|| {
     fonts.set_monospace_family(FAMILY);
     fonts.set_cursive_family(FAMILY);
     fonts.set_fantasy_family(FAMILY);
-    usvg::Options {
-        fontdb: Arc::new(fonts),
+    Arc::new(fonts)
+});
+
+/// Reads an SVG. Of the files that it names none is opened: only a picture written into the SVG
+/// itself is drawn, and that one within the limits of a raster icon.
+fn tree(svg: &[u8]) -> Result<usvg::Tree> {
+    let refused = AtomicBool::new(false);
+    let by_default = usvg::ImageHrefResolver::default_data_resolver();
+    let options = usvg::Options {
+        fontdb: FONTS.clone(),
         image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+            resolve_data: Box::new(|kind, data, options| {
+                let picture = by_default(kind, data, options)?;
+                let fits = match &picture {
+                    usvg::ImageKind::SVG(_) => true,
+                    usvg::ImageKind::PNG(bytes)
+                    | usvg::ImageKind::JPEG(bytes)
+                    | usvg::ImageKind::GIF(bytes)
+                    | usvg::ImageKind::WEBP(bytes) => {
+                        let size = raster(bytes).and_then(|raster| Ok(raster.into_dimensions()?));
+                        size.is_ok_and(|(width, height)| width.max(height) <= MAX_ICON_SIDE)
+                    }
+                };
+                if !fits {
+                    refused.store(true, Ordering::Relaxed);
+                }
+                fits.then_some(picture)
+            }),
             resolve_string: Box::new(|_, _| None),
         },
         ..usvg::Options::default()
-    }
-});
+    };
+    let tree = usvg::Tree::from_data(svg, &options)?;
+    ensure!(
+        !refused.load(Ordering::Relaxed),
+        "a picture inside it is broken, or larger than {MAX_ICON_SIDE} pixels"
+    );
+    Ok(tree)
+}
 
-/// An SVG drawn in the middle of a sample, its longer side `side` pixels.
-fn drawn(svg: &[u8], side: f32) -> Result<Pixmap> {
-    let tree = usvg::Tree::from_data(svg, &OPTIONS)?;
+/// An SVG in the middle of a sample and as large as it. What it draws outside its own bounds is cut,
+/// as in Glint.
+fn drawn(svg: &[u8]) -> Result<Pixmap> {
+    let tree = tree(svg)?;
     let (width, height) = (tree.size().width(), tree.size().height());
-    let scale = side / width.max(height);
-    let start = |length: f32| (SIDE_F - length * scale) / 2.;
-    let mut tile = pixmap(SIDE, SIDE)?;
+    let scale = SIDE_F / width.max(height);
+    let side = |length: f32| saturate::<u32>((length * scale).ceil()).clamp(1, SIDE);
+    let mut picture = pixmap(side(width), side(height))?;
     resvg::render(
         &tree,
-        Transform::from_scale(scale, scale).post_translate(start(width), start(height)),
-        &mut tile.as_mut(),
+        Transform::from_scale(scale, scale),
+        &mut picture.as_mut(),
+    );
+    centered(&picture)
+}
+
+/// `bytes` as a picture in one of the formats GPUI reads, which is not decoded yet.
+fn raster(bytes: &[u8]) -> Result<image::ImageReader<Cursor<&[u8]>>> {
+    Ok(image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?)
+}
+
+/// `picture`, which is not larger than a sample, in the middle of one.
+fn centered(picture: &Pixmap) -> Result<Pixmap> {
+    let start = |length: u32| saturate::<i32>((SIDE - length) / 2);
+    let mut tile = pixmap(SIDE, SIDE)?;
+    tile.draw_pixmap(
+        start(picture.width()),
+        start(picture.height()),
+        picture.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
     );
     Ok(tile)
 }
 
 /// A PNG, or another picture GPUI reads, in the middle of a sample and as large as it.
 fn decoded(bytes: &[u8]) -> Result<Pixmap> {
-    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut reader = raster(bytes)?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_ICON_SIDE);
     limits.max_image_height = Some(MAX_ICON_SIDE);
@@ -310,15 +386,5 @@ fn decoded(bytes: &[u8]) -> Result<Pixmap> {
     let small = IntSize::from_wh(width, height)
         .and_then(|size| Pixmap::from_vec(small.into_raw(), size))
         .context("the picture could not be made smaller")?;
-    let start = |length: u32| saturate::<i32>((SIDE - length) / 2);
-    let mut tile = pixmap(SIDE, SIDE)?;
-    tile.draw_pixmap(
-        start(width),
-        start(height),
-        small.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
-    );
-    Ok(tile)
+    centered(&small)
 }

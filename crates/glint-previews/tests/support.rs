@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use base64::Engine as _;
+use glint_extensions::store::index::{self, Index};
 use glint_extensions::store::publish;
 use glint_extensions::store::stand_in::StoreStandIn;
 use glint_platform::process::Spawn as _;
@@ -59,10 +60,11 @@ pub fn file(path: &str, value: &Value) -> (String, Vec<u8>) {
     (path.into(), value.to_string().into_bytes())
 }
 
-/// A pack with one dark theme, which `theme` is, in `themes/theme.json`.
+/// A pack with one theme, which `theme` is, in `themes/theme.json`: as a dark and as a light one.
 pub fn theme_pack(id: &str, version: &str, theme: &Value) -> Files {
     let contributes = json!({ "themes": [
-        { "label": "Night", "uiTheme": "vs-dark", "path": "themes/theme.json" }
+        { "label": "Night", "uiTheme": "vs-dark", "path": "themes/theme.json" },
+        { "label": "Day", "uiTheme": "vs", "path": "themes/theme.json" },
     ] });
     vec![
         file("glint-extension.json", &manifest(id, version, contributes)),
@@ -140,6 +142,15 @@ impl Store {
     pub fn archive(&self, id: &str, version: &str) -> PathBuf {
         let name = publish::archive_name(id, version);
         self.dir.path().join("archives").join(name)
+    }
+
+    /// The store's index.
+    pub fn index(&self) -> Index {
+        index::verify(
+            &self.stand_in.index_text(),
+            &self.stand_in.key().public_key(),
+        )
+        .expect("the index")
     }
 
     /// Runs a command over the store's index, with its key unless `strange`.

@@ -30,19 +30,34 @@ fn samples_follow_the_pack_and_fall_back() {
         "iconDefinitions": {
             "red": { "iconPath": "./red.svg" }, "green": { "iconPath": "./green.svg" },
             "blue": { "iconPath": "./blue.svg" }, "white": { "iconPath": "./white.svg" },
-            "wide": { "iconPath": "./wide.svg" }, "words": { "iconPath": "./words.svg" },
+            "wide": { "iconPath": "./wide.svg" }, "low": { "iconPath": "./low.svg" },
+            "words": { "iconPath": "./words.svg" }, "words-2": { "iconPath": "./words-2.svg" },
+            "words-3": { "iconPath": "./words-3.svg" },
             "half": { "iconPath": "./half.png" }, "named": { "iconPath": "./named.svg" },
         },
         "folderNames": { "src": "blue", "tests": "green" },
         "folderNamesExpanded": { "src": "red" },
         "fileNames": { "package.json": "red", "Dockerfile": "wide" },
-        "fileExtensions": { "json": "blue", "ts": "blue", "test.ts": "green", "js": "words", "png": "half", "mp4": "named" },
+        "fileExtensions": { "json": "blue", "ts": "blue", "test.ts": "green", "js": "words", "py": "words-2", "go": "words-3", "html": "low", "png": "half", "mp4": "named" },
         "languageIds": { "rust": "red", "typescript": "red" },
         "light": { "folderNames": { "tests": "white" }, "fileExtensions": { "ts": "white" }, "languageIds": { "rust": "blue" } },
     });
     // It draws far outside its own bounds.
     let wide = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="-99" width="299" height="16" fill="#ff0000"/></svg>"##;
-    let words = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><text x="1" y="12" font-family="No Such Font" font-size="12" fill="#ff0000">JS</text></svg>"##;
+    // The same letters in a font that Glint carries, one that most machines have, and one that none has.
+    let words = |font: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><text x="1" y="12" font-family="{font}" font-size="12" fill="#ff0000">JS</text></svg>"##
+        )
+    };
+    let words = [
+        "JetBrains Mono",
+        "Arial, DejaVu Sans, sans-serif",
+        "No Such Font",
+    ]
+    .map(words);
+    // Twice as wide as high, and it draws above and below its bounds.
+    let low = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 16"><rect y="-99" width="32" height="299" fill="#ff0000"/></svg>"##;
     let dir = Dir::new("samples");
     let outside = dir.path().join("half.png");
     std::fs::write(&outside, half_png([255; 4])).expect("a picture");
@@ -59,13 +74,16 @@ fn samples_follow_the_pack_and_fall_back() {
             ("blue.svg", &square("#0000ff")),
             ("white.svg", &square("#ffffff")),
             ("wide.svg", wide),
-            ("words.svg", words),
+            ("low.svg", low),
+            ("words.svg", words[0].as_bytes()),
+            ("words-2.svg", words[1].as_bytes()),
+            ("words-3.svg", words[2].as_bytes()),
             ("half.png", &half_png([255; 4])),
             ("named.svg", named.as_bytes()),
         ],
     );
     let pack = glint_previews::pack::folder(&dir.unpacked("squares", &files)).expect("the pack");
-    assert_eq!(pack.entry.icons[0].count, 8);
+    assert_eq!(pack.entry.icons[0].count, 11);
     let pack = serde_json::to_value(pack).expect("JSON");
     let entry = &pack["icons"][0];
 
@@ -100,8 +118,17 @@ fn samples_follow_the_pack_and_fall_back() {
             let (tile, glints) = (sample(&picture, name), sample(&own, name));
             assert!(tile == glints, "{side} {name}: a gap shows Glint's own");
         }
-        // The letters are there, whatever font the icon names.
-        assert!(has_a_drawing(&sample(&picture, "server.js")), "{side}");
+        // The letters are there, and the same, whatever font the icon names.
+        let letters = sample(&picture, "server.js");
+        assert!(has_a_drawing(&letters), "{side}");
+        for name in ["main.py", "main.go"] {
+            assert!(sample(&picture, name) == letters, "{side} {name}");
+        }
+        // What an icon draws outside its bounds is cut at them, not at the sample's.
+        let tile = sample(&picture, "index.html");
+        for (y, there) in [(9, false), (10, true), (29, true), (30, false)] {
+            assert_eq!(tile.get_pixel(20, y).0[3] > 0, there, "{side} {y}");
+        }
         // A picture that the icon names by its path is not opened.
         assert!(!has_a_drawing(&sample(&picture, "teaser.mp4")), "{side}");
         // Twice as wide as high: in the middle, with no dark edge where it ends.
