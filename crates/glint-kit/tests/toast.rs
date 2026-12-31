@@ -221,16 +221,36 @@ fn a_button_that_leaves_a_line_no_room_stands_under_the_words(cx: &mut TestAppCo
         ToastOptions::new(long),
         ToastOptions::new(long).description(long),
     ] {
-        let (_, alone, _) = lay(options.clone());
+        let (card, alone, _) = lay(options.clone());
+        let over_alone = (alone.top() - card.top()).as_f32();
         let (card, words, button) = lay(options.action(undo));
         let button = button.expect("a button");
         assert_eq!(words.size, alone.size, "the words have all of the width");
         assert_eq!(button.left(), words.left());
         let near = |a: Pixels, b: f32| (a - px(b)).abs() <= px(0.51);
+        assert!(near(words.top() - card.top(), over_alone), "{words:?}");
         // As far as several buttons are from the words, and then the toast's own padding.
         assert!(near(button.top() - words.bottom(), 7.), "{button:?}");
         assert!(near(card.bottom() - button.bottom(), 15.), "{button:?}");
     }
+}
+
+#[gpui_kit::test]
+fn a_button_under_words_that_change_keeps_its_place(cx: &mut TestAppContext) {
+    let mut stack = Stack::new(cx, false);
+    let places = ["Counting: 5%", "Compressing the objects: 100%"].map(|step| {
+        let cancel = |_: &mut Window, _: &mut App| toast_action("cancel").child("Cancel");
+        let clone = ToastOptions::new("Cloning").description(step);
+        stack.say(1, clone.clone().action(cancel));
+        let by_room = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
+        stack.say(1, clone.action(cancel).actions_under());
+        let under = stack.window.debug_bounds("toast-buttons").map(|b| b.origin);
+        (by_room, under)
+    });
+    let [(short, first), (long, last)] = places;
+    assert_ne!(short, long, "only the longer one leaves it no room");
+    assert_eq!(first, last);
+    assert_eq!(long, last, "it stands where a long line sends it");
 }
 
 #[gpui_kit::test]

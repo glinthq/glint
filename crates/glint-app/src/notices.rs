@@ -268,6 +268,9 @@ fn toast<T: ShowsNotifications>(id: u64, n: &Notification, view: &WeakEntity<T>)
     if n.action.is_some() {
         toast = toast.timeout(None);
     }
+    if n.changes {
+        toast = toast.actions_under();
+    }
     for (key, action) in actions(n, TOAST_KEYS) {
         let view = view.clone();
         toast = toast.action(move |_, _| button(id, key, &action, true, &view));

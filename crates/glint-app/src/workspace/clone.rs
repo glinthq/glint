@@ -237,6 +237,7 @@ pub(crate) trait CloneWindow: Sized + 'static {
                 Notification::info(format!("Cloning {name}…"))
                     .message(message)
                     .action_with("Cancel", CANCEL_CLONE_COMMAND, id.to_string())
+                    .changing()
             }
         };
         self.clone_replace_notice(id, running(glint_base::item::tilde_path(&dest)), cx);

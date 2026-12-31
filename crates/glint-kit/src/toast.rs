@@ -146,6 +146,7 @@ pub struct ToastOptions {
     pub(crate) title: SharedString,
     pub(crate) description: Option<SharedString>,
     actions: SmallVec<[Action; 1]>,
+    actions_under: bool,
     timeout: Option<Duration>,
 }
 
@@ -157,6 +158,7 @@ impl ToastOptions {
             title: title.into(),
             description: None,
             actions: SmallVec::new(),
+            actions_under: false,
             timeout: Some(TIMEOUT),
         }
     }
@@ -174,7 +176,8 @@ impl ToastOptions {
     }
 
     /// A button, [`toast_action`]. One stands beside the words, if each of their lines has room
-    /// there; else it stands under them, as several do, for which the original has no place.
+    /// there; else it stands under them, as several do, for which the original has no place, and
+    /// as one does with [`Self::actions_under`].
     pub fn action<E: IntoElement>(
         mut self,
         action: impl Fn(&mut Window, &mut App) -> E + 'static,
@@ -182,6 +185,14 @@ impl ToastOptions {
         self.actions.push(Rc::new(move |window, cx| {
             action(window, cx).into_any_element()
         }));
+        self
+    }
+
+    /// Its button stands under the words, however short they are. For words that change while the
+    /// toast stands: a button beside them would go under the first ones that are too long for it,
+    /// and away from the pointer that is about to press it.
+    pub fn actions_under(mut self) -> Self {
+        self.actions_under = true;
         self
     }
 
@@ -270,6 +281,8 @@ struct Shown {
     leaving: Option<(Leaves, Instant)>,
     /// How high its own words make it, known after it was laid out once.
     own_height: Rc<Cell<Option<Pixels>>>,
+    /// Whether the button of a title by itself had no room beside it when it was laid out last.
+    button_went_under: Rc<Cell<bool>>,
     /// None until its height is known.
     pose: Option<Pose>,
     swipe: Option<Swipe>,
@@ -363,6 +376,7 @@ impl Toaster {
                 left,
                 leaving: None,
                 own_height: Rc::default(),
+                button_went_under: Rc::default(),
                 pose: None,
                 swipe: None,
             }),
@@ -698,12 +712,17 @@ impl Toaster {
         let height = of(|pose| &pose.height, 0.);
         let measure = {
             let own = toast.own_height.clone();
+            let went_under = toast.button_went_under.clone();
+            let laid_for = went_under.get();
             let toaster = cx.weak_entity();
             move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
                 // The words without the border. The original measures with `offsetHeight`, a whole
                 // number.
                 let height = (bounds.size.height + px(2.)).round();
-                if own.replace(Some(height)) != Some(height) {
+                // A button that turned out to stand elsewhere has other space around the words, and
+                // the toast its height in the next frame.
+                let settled = went_under.get() == laid_for;
+                if !settled || own.replace(Some(height)) != Some(height) {
                     let toaster = toaster.clone();
                     // Drawn already: where it goes is for the next frame.
                     cx.defer(move |cx| {
@@ -794,10 +813,12 @@ impl Toaster {
             .iter()
             .map(|action| action(window, cx))
             .collect();
+        let under = options.actions_under || actions.len() > 1;
         // The row is as high as the words, and what is beside them stands out over it. Only a title
         // by itself may be lower than the button beside it, and there the row is as high as the
         // button.
-        let over = if actions.len() == 1 && options.description.is_none() {
+        let may_be_lower = actions.len() == 1 && !under && options.description.is_none();
+        let over = if may_be_lower && !toast.button_went_under.get() {
             px(0.)
         } else {
             OVER_LINE
@@ -831,8 +852,8 @@ impl Toaster {
                 .flex_wrap()
                 .gap(rem(0.375))
                 .mt(over)
-                // Several have a line of their own.
-                .when(actions.len() > 1, |buttons| buttons.w_full())
+                // A line of their own.
+                .when(under, |buttons| buttons.w_full())
                 .children(actions)
         });
         let icon = options.kind.map(|kind| {
@@ -868,6 +889,14 @@ impl Toaster {
                         .items_start()
                         .gap_x(rem(0.75))
                         .gap_y(UNDER_WORDS - around - over)
+                        .when(may_be_lower, |row| {
+                            let went_under = toast.button_went_under.clone();
+                            row.on_children_prepainted(move |parts, _, _| {
+                                if let [words, button] = parts[..] {
+                                    went_under.set(button.top() >= words.bottom());
+                                }
+                            })
+                        })
                         .child(words)
                         .children(buttons),
                 )
