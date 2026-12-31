@@ -8,6 +8,7 @@ use glint_work::host::work_asks::WorkTasks as _;
 use serde_json::json;
 use std::time::Duration;
 
+mod folders;
 mod safeguards;
 
 fn question() -> Vec<Step> {

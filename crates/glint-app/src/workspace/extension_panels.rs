@@ -104,6 +104,7 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Workspace>) -> Subscri
     cx.observe_global::<StatusChanged>(|_, cx| cx.notify())
         .detach();
     cx.observe_global_in::<Panels>(window, |this, window, cx| {
+        this.follow_worktree_files(cx);
         this.panel_settings_changed(window, cx)
     })
 }

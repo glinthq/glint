@@ -43,11 +43,17 @@ impl ChatChanges {
 }
 
 /// Only views whose workspace both trusts the folder and allows this
-/// extension may contribute sources or display the result.
+/// extension may contribute sources or display the result. Cached access
+/// drives drawing. An action or data transfer also checks the current
+/// file, including during the file watcher's debounce interval.
 pub(super) fn allowed(ws: &Workspace, extension: &str, cx: &App) -> bool {
     ws.host().read(cx).folder_trusted()
         && ws.tooling.panel_extensions.contains(extension)
         && !glint_project_host::extension_host::is_off(extension, cx)
+        && ws
+            .root(cx)
+            .and_then(|root| glint_base::config::panel_exclusions(&root, cx))
+            .is_some_and(|disabled| !disabled.iter().any(|id| id == extension))
 }
 
 #[derive(Clone)]
@@ -57,6 +63,7 @@ pub(super) enum Owner {
         window: AnyWindowHandle,
         workspace: WeakEntity<Workspace>,
         host: u64,
+        folder: PathBuf,
         number: u32,
     },
 }
@@ -84,12 +91,18 @@ impl Endpoint {
             }
             (
                 Owner::Task {
-                    host: a, number: x, ..
+                    host: a,
+                    folder: f,
+                    number: x,
+                    ..
                 },
                 Owner::Task {
-                    host: b, number: y, ..
+                    host: b,
+                    folder: g,
+                    number: y,
+                    ..
                 },
-            ) => a == b && x == y,
+            ) => a == b && f == g && x == y,
             _ => false,
         }
     }
@@ -133,8 +146,8 @@ pub(super) fn milliseconds(t: SystemTime) -> u64 {
     u64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
 }
 
-fn task_id(root: &Path, n: u32) -> String {
-    format!("task-{}-{n}", key(root))
+fn task_id(root: &Path, folder: &Path, n: u32) -> String {
+    format!("task-{}-{n}", key((root, folder)))
 }
 
 impl Sources {
@@ -145,9 +158,14 @@ impl Sources {
         let read_tasks = panel.access.contains(&PanelAccess::Tasks);
         let read_chats = panel.access.contains(&PanelAccess::Chats);
         let mut windows = windows::open_windows(cx);
-        // Prefer the window which has read the folder over another view
-        // which has not started Work yet.
-        windows.sort_by_key(|(_, ws)| ws.read(cx).work.panel_snapshot().is_none());
+        // Only a running board knows the live review and queue. Prefer it
+        // over a passive read, then over a window still reading the folder.
+        if read_tasks {
+            windows.sort_by_key(|(_, ws)| {
+                let work = &ws.read(cx).work;
+                (work.tasks_read().is_none(), work.panel_snapshot().is_none())
+            });
+        }
         for (window, ws) in windows {
             let workspace = ws.read(cx);
             if !allowed(workspace, extension, cx) {
@@ -160,17 +178,17 @@ impl Sources {
             if !projects.insert(root.clone()) || !read_tasks {
                 continue;
             }
-            let task_links = workspace.chat_links();
             if let Some(snapshot) = workspace
                 .work
                 .panel_snapshot()
                 .filter(|s| s.project.as_deref() == Some(root.as_path()))
             {
+                let task_links = workspace.work.panel_chat_links();
                 let rows = workspace.work_chats(cx);
                 out.partial |= snapshot.problem.is_some();
                 for task in snapshot.tasks.iter().take(512) {
                     let number = task.number();
-                    let id = task_id(&root, number);
+                    let id = task_id(&root, &snapshot.folder, number);
                     let title = label(&task.task.title);
                     let title = if title.is_empty() {
                         format!("#{number}")
@@ -210,6 +228,7 @@ impl Sources {
                                 window,
                                 workspace: ws.downgrade(),
                                 host: workspace.work.id(),
+                                folder: snapshot.folder.clone(),
                                 number,
                             },
                             project: root.clone(),
@@ -222,12 +241,12 @@ impl Sources {
                     );
                 }
                 out.partial |= snapshot.tasks.len() > 512;
+                if read_chats {
+                    links.insert(root, (snapshot.folder.clone(), task_links));
+                }
             } else {
                 out.loading = true;
                 out.partial = true;
-            }
-            if read_chats {
-                links.insert(root, task_links);
             }
         }
         if read_chats && let Some(registry) = chats_list::chats_read(cx) {
@@ -253,10 +272,11 @@ impl Sources {
                     continue;
                 }
                 let parent = snapshot.child.as_ref().and_then(|(f, _)| families.get(f));
-                let task = links
-                    .get(root)
-                    .and_then(|known| known.task_of_row(&registry.row(&chat, snapshot)))
-                    .map(|n| task_id(root, n));
+                let task = links.get(root).and_then(|(folder, known)| {
+                    known
+                        .task_of_row(&registry.row(&chat, snapshot))
+                        .map(|n| task_id(root, folder, n))
+                });
                 let data = chat.read(cx);
                 let agent = snapshot.agent;
                 let name = snapshot
@@ -328,6 +348,20 @@ impl Sources {
             }
         }
         out
+    }
+
+    pub fn still_allowed(&self, extension: &str, cx: &App) -> bool {
+        let mut count = 0;
+        for (handle, ws) in windows::open_windows(cx) {
+            if let Some(host) = self.windows.get(&handle) {
+                let workspace = ws.read(cx);
+                if workspace.work.id() != *host || !allowed(workspace, extension, cx) {
+                    return false;
+                }
+                count += 1;
+            }
+        }
+        count == self.windows.len()
     }
 
     fn room(&mut self, source: &Value) -> bool {

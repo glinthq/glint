@@ -592,8 +592,9 @@ is limited to 4 MiB.
   no protocol request ids, tool arguments, form contents or submitted answers.
 - A task also has `number`, `stage`, `ready`, `reviewed`, `template` and `created`
   (the date as written). Its status is `waiting`, `working`, `queued`, `idle` or
-  `done`. Its pull request can include `checks`. Use the task id across folders,
-  since the same number can occur in several projects.
+  `done`. Its pull request can include `checks`. Use the task id across folders.
+  A number belongs to one task directory in one project. Changing
+  `glint.work.folder` can give a new task the same number and a different id.
 
 Glint calls the panel when its sources change. Repeated source updates coalesce.
 Each gesture arrives with the latest snapshot. Read `event.type` to tell them apart.

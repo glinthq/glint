@@ -219,16 +219,16 @@ impl Session {
         if self.runtime_stopped(cx) || !self.active {
             return;
         }
-        if self.panel.access.contains(&PanelAccess::Tasks) {
-            for ws in windows::open_workspaces(cx) {
-                if super::sources::allowed(ws.read(cx), &self.extension, cx)
+        let sources = Sources::collect(&self.extension, &self.panel, cx);
+        if sources.loading {
+            for (handle, ws) in windows::open_windows(cx) {
+                if sources.windows.contains_key(&handle)
                     && ws.read(cx).work.panel_snapshot().is_none()
                 {
                     ws.update(cx, |ws, cx| ws.read_panel_tasks(cx));
                 }
             }
         }
-        let sources = Sources::collect(&self.extension, &self.panel, cx);
         let changed = self
             .seen
             .as_ref()
@@ -327,7 +327,15 @@ impl Session {
         cx.spawn(async move |this, cx| {
             let request = load.await;
             let result = this.update(cx, |this, cx| {
-                if this.stopped || this.display.read(cx).revision != revision {
+                // Loading state can outlive a project's permission. The
+                // guest must not receive a snapshot from before the edit.
+                if this.stopped
+                    || this.display.read(cx).revision != revision
+                    || this
+                        .seen
+                        .as_ref()
+                        .is_none_or(|sources| !sources.still_allowed(&this.extension, cx))
+                {
                     this.busy = false;
                     this.schedule(cx);
                     return None;
@@ -564,8 +572,8 @@ impl Session {
                 if event["type"] == "refresh" {
                     self.send_failed = false;
                     if self.panel.access.contains(&PanelAccess::Tasks) {
-                        for ws in windows::open_workspaces(cx) {
-                            if super::sources::allowed(ws.read(cx), &self.extension, cx) {
+                        for (handle, ws) in windows::open_windows(cx) {
+                            if fresh.windows.contains_key(&handle) {
                                 ws.update(cx, |ws, _| ws.work.clear_panel_snapshot());
                             }
                         }
@@ -592,8 +600,10 @@ impl Session {
                         window,
                         workspace,
                         host,
+                        folder,
                         number,
                     } => {
+                        let folder = folder.clone();
                         let (handle, ws, host, number) =
                             (*window, workspace.clone(), *host, *number);
                         let extension = self.extension.clone();
@@ -603,10 +613,9 @@ impl Session {
                                     ws.update(cx, |ws, cx| {
                                         if super::sources::allowed(ws, &extension, cx)
                                             && ws.work.id() == host
-                                            && ws
-                                                .work
-                                                .panel_snapshot()
-                                                .is_some_and(|s| s.task(number).is_some())
+                                            && ws.work.panel_snapshot().is_some_and(|s| {
+                                                s.folder == folder && s.task(number).is_some()
+                                            })
                                         {
                                             window.activate_window();
                                             ws.start_work(cx);

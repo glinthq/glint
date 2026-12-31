@@ -48,6 +48,9 @@ impl Installed {
         common::settle(cx);
     }
     fn add_clock(&self) {
+        self.add_probe(&["chats"]);
+    }
+    fn add_probe(&self, sources: &[&str]) {
         let source = self.0.join("probe");
         std::fs::create_dir_all(&source).expect("a source folder");
         let manifest = serde_json::json!({
@@ -58,7 +61,7 @@ impl Installed {
             "contributes":{"panels":[
                 {"id":"probe.clock","title":"Clock","access":["storage","notifications"]},
                 {"id":"probe.error","title":"Failure"},
-                {"id":"probe.sources","title":"Sources","access":["chats"]},
+                {"id":"probe.sources","title":"Sources","access":sources},
                 {"id":"probe.counter","title":"Counter","statusBar":true},
                 {"id":"probe.crash","title":"Trap"},
                 {"id":"probe.answers","title":"Questions","access":["chats","reply"]}

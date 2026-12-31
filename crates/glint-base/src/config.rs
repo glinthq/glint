@@ -787,28 +787,14 @@ pub fn project_layer_value(root: &Path, key: &str, cx: &App) -> Option<serde_jso
     store.layer_value(LayerKind::Project, key).cloned()
 }
 
-/// The project's disabled extensions when panels may run. This is read
-/// on folder and settings changes, never once per chat or frame. A bad
-/// local layer cannot silently lift an earlier restriction.
+/// Check the current project file before sharing sources or sending a
+/// reply. The settings watcher may still be reporting an earlier edit.
 pub fn panel_exclusions(root: &Path, cx: &App) -> Option<Vec<String>> {
-    let mut project = SettingsStore::new();
-    let report = project.set_project_root(Some(root));
-    if report.kept_last_good
-        || report.diagnostics.iter().any(|d| {
-            matches!(
-                d.key.as_deref(),
-                Some("glint.smartMode" | "glint.extensions.disabled")
-            )
-        })
-    {
-        return None;
-    }
-    let smart = project
-        .layer_value(LayerKind::Project, "glint.smartMode")
-        .and_then(serde_json::Value::as_bool)
-        .or_else(|| layer_value(LayerKind::User, "glint.smartMode", cx).and_then(|v| v.as_bool()))
-        .unwrap_or(project.settings().glint.smart_mode);
-    smart.then(|| project.settings().glint.extensions_disabled.clone())
+    cx.try_global::<AppConfig>()?
+        .settings
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .project_panel_exclusions(root)
 }
 
 /// Writes one key of the project settings of `root`, its

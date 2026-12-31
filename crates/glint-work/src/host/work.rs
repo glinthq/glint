@@ -150,7 +150,27 @@ pub(super) fn role_defaults(
 struct PanelSnapshot {
     folder: PathBuf,
     result: Option<Snapshot>,
+    links: ChatLinks,
     _read: Task<()>,
+}
+
+fn read_document_links(links: &mut Links, root: &Path, snapshot: &Snapshot) {
+    links.use_documents(
+        root.join(&snapshot.folder),
+        snapshot
+            .tasks
+            .iter()
+            .filter_map(|e| Some((e.number(), e.task.file.document.clone()?))),
+    );
+}
+
+fn chat_links(links: Option<&Links>) -> ChatLinks {
+    ChatLinks::new(
+        links
+            .into_iter()
+            .flat_map(Links::all)
+            .map(|l| (l.agent.clone(), l.session.clone(), l.task)),
+    )
 }
 
 impl WorkHost {
@@ -159,6 +179,15 @@ impl WorkHost {
     pub fn panel_snapshot(&self) -> Option<&Snapshot> {
         self.tasks_read()
             .or_else(|| self.panel.as_ref()?.result.as_ref())
+    }
+
+    /// The links belonging to the same read as the panel's tasks. A
+    /// passive read must never take the place of the runner's writable links.
+    pub fn panel_chat_links(&self) -> ChatLinks {
+        if let Some(panel) = &self.panel {
+            return panel.links.clone();
+        }
+        chat_links(self.links.as_ref())
     }
 
     /// Stop an outstanding passive read and forget its result.
@@ -219,10 +248,25 @@ pub trait WorkTasks: WorkWindow {
         let folder = root.join(&config.folder);
         let read = cx.background_spawn(async move {
             let (config, _) = glint_tasks::place::resolve(&root, config);
-            read_snapshot(&root, config)
+            let mut snapshot = read_snapshot(&root, config);
+            let mut links =
+                glint_settings::paths::data_dir().map(|data| Links::legacy(&data, &root));
+            if let Some(links) = &mut links {
+                read_document_links(links, &root, &snapshot);
+            }
+            for task in &snapshot.tasks {
+                if let Some(pull) = super::work_runner::saved_pull_request(task) {
+                    snapshot
+                        .reviews
+                        .entry(task.number())
+                        .or_default()
+                        .pull_request = Some(pull);
+                }
+            }
+            (snapshot, chat_links(links.as_ref()))
         });
         let task = cx.spawn(async move |this, cx| {
-            let snapshot = read.await;
+            let (snapshot, links) = read.await;
             this.update(cx, |this, cx| {
                 if this.work().id == id
                     && let Some(panel) = this.work_mut().panel.as_mut()
@@ -231,6 +275,7 @@ pub trait WorkTasks: WorkWindow {
                         panel.folder = project.join(&snapshot.folder);
                     }
                     panel.result = Some(snapshot);
+                    panel.links = links;
                     glint_base::panel::sources_changed(cx);
                 }
             })
@@ -239,6 +284,7 @@ pub trait WorkTasks: WorkWindow {
         self.work_mut().panel = Some(PanelSnapshot {
             folder,
             result: None,
+            links: ChatLinks::default(),
             _read: task,
         });
     }
@@ -479,15 +525,7 @@ pub trait WorkTasks: WorkWindow {
 
     /// Which chat belongs to which task.
     fn chat_links(&self) -> ChatLinks {
-        match &self.work().links {
-            Some(links) => ChatLinks::new(
-                links
-                    .all()
-                    .iter()
-                    .map(|l| (l.agent.clone(), l.session.clone(), l.task)),
-            ),
-            None => ChatLinks::default(),
-        }
+        chat_links(self.work().links.as_ref())
     }
 
     /// Hands the lists the project's chats and the links, and the panel its task again.
@@ -1428,13 +1466,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
             let mut links = links_path.map(Links::at);
             let mut sessions = Vec::new();
             if let Some(links) = &mut links {
-                links.use_documents(
-                    root.join(&snapshot.folder),
-                    snapshot
-                        .tasks
-                        .iter()
-                        .filter_map(|e| Some((e.number(), e.task.file.document.clone()?))),
-                );
+                read_document_links(links, &root, &snapshot);
                 let legacy = snapshot
                     .tasks
                     .iter()

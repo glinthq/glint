@@ -112,6 +112,9 @@ impl Workspace {
 
     /// The project's repository handle changed (`git init`, trust): gutters follow it.
     pub(super) fn repository_replaced(&mut self, cx: &mut Context<Self>) {
+        // Trust changes the shared repository even in a window that did
+        // not run Trust Folder itself.
+        self.refresh_panel_access(cx);
         let repo = self
             .project
             .as_ref()

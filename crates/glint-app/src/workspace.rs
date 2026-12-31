@@ -983,6 +983,9 @@ impl Workspace {
         // What the last folder's main chat asked is not answered with this one's tasks.
         self.main_chat_asks.clear();
         self.work_project_changed(cx);
+        if glint_base::panel::active(cx) {
+            self.follow_worktree_files(cx);
+        }
         self.refresh_panel_access(cx);
         // Another folder: its own linters and servers, its own trust. A host another window
         // already works with (the Agents window's) keeps its servers and findings.
