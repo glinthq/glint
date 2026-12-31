@@ -499,7 +499,7 @@ fn a_running_merge_holds_removals_and_says_how_it_ended(cx: &mut TestAppContext)
 }
 
 /// Another commit on the project's branch changes `src/lib.rs`.
-fn main_moves_on(project: &Project) {
+pub(super) fn main_moves_on(project: &Project) {
     project.write("src/lib.rs", "pub fn main_side() {}\n");
     project.git(&["commit", "-q", "-am", "main moves on"]);
 }

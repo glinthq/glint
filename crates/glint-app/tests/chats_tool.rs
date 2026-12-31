@@ -101,14 +101,14 @@ impl App<'_> {
     }
 
     /// Types `text` into the search of the list, in place of what it holds.
-    fn searches(&mut self, text: &str) {
+    pub(super) fn searches(&mut self, text: &str) {
         self.run("glint.agents.findChats");
         keys("cmd-a", self.cx);
         typed(text, self.cx);
     }
 
     /// The titles it shows, in order.
-    fn listed(&mut self) -> Vec<String> {
+    pub(super) fn listed(&mut self) -> Vec<String> {
         let rows = self.list().update(self.cx, |list, cx| list.rows(cx));
         rows.into_iter().map(|row| row.title).collect()
     }
