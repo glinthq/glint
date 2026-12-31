@@ -76,6 +76,36 @@ pub enum Stop {
     },
 }
 
+/// An unusable guest response. Keep the parser's original location and
+/// error category alongside the sentence shown to the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unusable {
+    message: String,
+    source: Option<glint_platform::error::Shared<serde_json::Error>>,
+}
+
+impl From<String> for Unusable {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            source: None,
+        }
+    }
+}
+
+impl From<&str> for Unusable {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+impl std::ops::Deref for Unusable {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.message
+    }
+}
+
 /// Why a call into an extension gave no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallError {
@@ -96,12 +126,23 @@ pub enum CallError {
     Failed(String),
     /// It answered with something Glint cannot use: a hook's options that are not JSON,
     /// a program that was not found. A whole sentence that names the hook.
-    Unusable(String),
+    Unusable(Unusable),
     /// Glint refused the call, or what the extension asked for in its answer.
     Refused(String),
 }
 
 impl CallError {
+    pub(crate) fn unusable(message: String) -> Self {
+        Self::Unusable(message.into())
+    }
+
+    pub(crate) fn invalid_json(message: String, error: serde_json::Error) -> Self {
+        Self::Unusable(Unusable {
+            message,
+            source: Some(error.into()),
+        })
+    }
+
     /// What Glint says about it in a notification, for the extension named `name`
     /// (`Lua Tools`): "The Lua Tools extension stopped: it ran past its time."
     pub fn sentence(&self, name: &str) -> String {
@@ -132,7 +173,8 @@ impl CallError {
                  ten minutes."
             ),
             CallError::Failed(message) => format!("The {name} extension failed: {message}"),
-            CallError::Refused(message) | CallError::Unusable(message) => message.clone(),
+            CallError::Refused(message) => message.clone(),
+            CallError::Unusable(reason) => reason.message.clone(),
         }
     }
 }
@@ -147,14 +189,21 @@ impl fmt::Display for CallError {
                 Stop::Trap { message } => write!(f, "stopped: {message}"),
             },
             CallError::Off => f.write_str("off until Glint restarts"),
-            CallError::Failed(message)
-            | CallError::Refused(message)
-            | CallError::Unusable(message) => f.write_str(message),
+            CallError::Failed(message) | CallError::Refused(message) => f.write_str(message),
+            CallError::Unusable(reason) => f.write_str(reason),
         }
     }
 }
 
-impl std::error::Error for CallError {}
+impl std::error::Error for CallError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Load(error) => Some(error),
+            Self::Unusable(reason) => reason.source.as_deref().map(|e| e as _),
+            _ => None,
+        }
+    }
+}
 
 impl From<LoadError> for CallError {
     fn from(error: LoadError) -> Self {

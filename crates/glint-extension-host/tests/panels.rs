@@ -83,6 +83,44 @@ fn the_panel_contract_matches_the_sdk() {
 }
 
 #[test]
+fn panel_updates_never_read_another_projects_merged_settings() {
+    let folders = common::folders("panel_setting", "panel");
+    let app = common::App::new();
+    app.settings
+        .lock()
+        .expect("settings")
+        .insert("probe.style".into(), "private".into());
+    let host = common::host(&app, &folders);
+    let mut info = common::views(&folders);
+    info.panels = vec!["probe.activity".into()];
+    let extension = host.extension(info);
+    let result = extension
+        .update_panel("probe.activity", &json!({"test":"setting"}))
+        .wait()
+        .expect("answer");
+    assert!(
+        result["value"].is_null(),
+        "a setting from the last project crossed into the panel"
+    );
+}
+
+#[test]
+fn panel_response_errors_keep_the_original_parser_error() {
+    use std::error::Error as _;
+    let folders = common::folders("panel_error", "panel");
+    let app = common::App::new();
+    let host = common::host(&app, &folders);
+    let mut info = common::views(&folders);
+    info.panels = vec!["probe.activity".into()];
+    let result = host
+        .extension(info)
+        .update_panel("probe.activity", &json!({"test":"bad"}))
+        .wait()
+        .expect_err("bad");
+    assert!(result.source().is_some_and(|e| e.is::<serde_json::Error>()));
+}
+
+#[test]
 fn the_panel_example_localizes_the_state_but_keeps_user_text() {
     let folders = common::folders("panel_locale", "example-panel");
     let app = common::App::new();

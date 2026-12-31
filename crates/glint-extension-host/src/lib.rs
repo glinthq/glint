@@ -106,7 +106,7 @@ use wasmtime::{Config, Engine};
 
 pub use api::Api;
 pub use clock::ManualClock;
-pub use error::{CallError, LoadError, Stop};
+pub use error::{CallError, LoadError, Stop, Unusable};
 pub use info::{
     Document, ExtensionInfo, Hook, Level, Origin, Permissions, PickItem, Picture, ServerCommand,
     ServerHooks, TextEdit, ViewFile,

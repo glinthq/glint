@@ -389,6 +389,13 @@ impl host::Host for State {
                 .refuse(&format!("not permitted: setting {key}"));
             return None;
         }
+        if self.kind() == Kind::Panel {
+            return self
+                .context
+                .host
+                .services
+                .panel_setting(&self.context.info.id, &key);
+        }
         self.context
             .host
             .services

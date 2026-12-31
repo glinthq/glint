@@ -200,6 +200,10 @@ impl Runner {
         let off = stops.len() >= limits.stops;
         if off {
             self.shared.off.store(true, Ordering::SeqCst);
+            self.context()
+                .host
+                .services
+                .stopped(&self.context().info.id);
             self.context().log(
                 Level::Error,
                 "stopped three times in ten minutes: off until Glint restarts",
@@ -260,10 +264,13 @@ impl Runner {
             .map_err(CallError::Failed)?
             .map(|json| {
                 serde_json::from_str(&json).map_err(|error| {
-                    CallError::Unusable(format!(
-                        "The {} hook gave {what} that are not JSON: {error}",
-                        hooks.name
-                    ))
+                    CallError::invalid_json(
+                        format!(
+                            "The {} hook gave {what} that are not JSON: {error}",
+                            hooks.name
+                        ),
+                        error,
+                    )
                 })
             })
             .transpose()
@@ -321,16 +328,16 @@ impl Runner {
                 if why.len() <= 4096 {
                     CallError::Failed(why)
                 } else {
-                    CallError::Unusable(format!("Panel {id} returned an oversized error."))
+                    CallError::unusable(format!("Panel {id} returned an oversized error."))
                 }
             })?;
         if text.len() > 1024 * 1024 {
-            return Err(CallError::Unusable(format!(
+            return Err(CallError::unusable(format!(
                 "Panel {id} returned more than 1 MB."
             )));
         }
         serde_json::from_str(&text).map_err(|error| {
-            CallError::Unusable(format!("Panel {id} returned invalid JSON: {error}"))
+            CallError::invalid_json(format!("Panel {id} returned invalid JSON: {error}"), error)
         })
     }
 
@@ -349,7 +356,7 @@ impl Runner {
             .ok_or_else(no_view)?
             .map_err(CallError::Failed)?;
         if picture.svg.len() > LARGEST_PICTURE {
-            return Err(CallError::Unusable(format!(
+            return Err(CallError::unusable(format!(
                 "The {name} extension gave a picture larger than {} MB, the most Glint shows.",
                 LARGEST_PICTURE / (1024 * 1024)
             )));
@@ -391,7 +398,7 @@ impl Runner {
             }
         }
         if let Some(argument) = command.args.iter().find(|arg| arg.contains('\0')) {
-            return Err(CallError::Unusable(format!(
+            return Err(CallError::unusable(format!(
                 "The {} hook gave an argument Glint cannot pass on: {argument:?}",
                 server.name
             )));
@@ -407,7 +414,7 @@ impl Runner {
                 return Err(refused());
             }
             services.which(project, &command.program).ok_or_else(|| {
-                CallError::Unusable(format!(
+                CallError::unusable(format!(
                     "The {} hook asked to run {}, which was not found.",
                     server.name, command.program
                 ))

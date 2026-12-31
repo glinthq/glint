@@ -132,6 +132,21 @@ fn panel_shortcuts_and_action_owners_are_unambiguous() {
 }
 
 #[test]
+fn panel_objects_have_names_even_when_all_fields_have_defaults() {
+    for raw in [
+        json!([]),
+        json!(["title"]),
+        json!({"status":["label","warning","tooltip"]}),
+        json!({"filters":[["one","First",false,null]]}),
+        json!({"actions":[["run","Run",null,[]]]}),
+        json!({"sections":[["id","Title",null,false,[],[]]]}),
+    ] {
+        read(raw, &panel()).expect_err("positional JSON cannot silently reset saved state");
+    }
+    read(json!({"state":[1,2]}), &panel()).expect("state itself may be an array");
+}
+
+#[test]
 fn random_panel_events_preserve_gestures_and_coalesce_source_changes() {
     use glint_platform::seeds::{self, DEFAULT_ITERATIONS};
     seeds::run(

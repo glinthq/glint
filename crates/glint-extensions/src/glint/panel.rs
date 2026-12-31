@@ -240,6 +240,21 @@ fn actions(items: &[Action]) -> bool {
                     .all(|c| id(&c.id) && choices.insert(&c.id) && label(&c.label))
         })
 }
+// Serde also accepts a struct as a positional array, even an empty one
+// for a defaulted struct. The protocol has named objects only. State and
+// memory are opaque JSON and may themselves contain arrays.
+fn named_objects(value: &Value) -> bool {
+    value.as_object().is_some_and(|fields| {
+        fields.iter().all(|(name, value)| match name.as_str() {
+            "status" | "badge" | "reply" => value.is_null() || value.is_object(),
+            "sections" | "rows" | "actions" | "options" | "details" | "filters" => value
+                .as_array()
+                .is_some_and(|items| items.iter().all(named_objects)),
+            _ => true,
+        })
+    })
+}
+
 impl View {
     /// Checks the response as a whole before any state, timer or control is
     /// accepted. A source is absent, navigable, or an answerable question.
@@ -253,6 +268,9 @@ impl View {
             reason,
             source: None,
         };
+        if !named_objects(&value) {
+            return Err(bad("the view and its controls must be JSON objects"));
+        }
         let view: Self = serde_json::from_value(value).map_err(|source| Invalid {
             source: Some(source),
             ..bad("invalid view")

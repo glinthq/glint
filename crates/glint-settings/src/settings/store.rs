@@ -165,6 +165,17 @@ impl SettingsStore {
         self.merged_values.get(key)
     }
 
+    /// A declared extension setting outside a project. A shared panel must
+    /// not inherit overrides from whichever project was opened last.
+    pub fn extension_user_value(&self, key: &str) -> Option<&Value> {
+        let schema = self.extensions.schema(key)?;
+        self.user
+            .values
+            .get(key)
+            .filter(|value| self.extensions.validate(key, value).is_ok())
+            .or_else(|| schema.get("default"))
+    }
+
     /// Raw value of `key` as written in one layer (not merged).
     pub fn layer_value(&self, layer: LayerKind, key: &str) -> Option<&Value> {
         self.layer(layer).values.get(key)
