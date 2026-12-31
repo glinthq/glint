@@ -3354,26 +3354,29 @@ runner places a new task ("local" and machine ids); a machine whose chats fill i
   Under it: **Computers nearby** that show a code now (the heading is absent when there is none), **Your
   machines** with this computer first, and **Add over SSH**. A row has the name, "Windows · by code" or
   "over SSH" in faint, then at the right its state behind a dot and "0 of 4 agents". A click on a machine
-  selects it and does nothing more; ↵ and Check ask it everything and open what is left on it.
+  selects it and does nothing more; ↵ and Check ask it everything and open what is left on it. A click on a
+  computer nearby asks for its code, which then goes to that computer only.
 - **Under the list, the selected machine**: State ("Ready for tasks", or what is wrong, with Set Up…,
-  Update or, for a program this computer lacks, Install beside it, which runs in the terminal here), Agents at once, New tasks, Signed in (a line per account that an agent there can use,
-  with Sign In where there is none), then Check, Rename… and Forget…. A name is typed in the page's own
-  field. Forget… asks in the place of the buttons, and names the tasks that work there.
+  Update or, for a program this computer lacks, Install beside it, which runs in the terminal here), Agents
+  at once, New tasks, Signed in (a line per account that an agent there can use, with Sign In where there is
+  none), then Check, Rename… and Forget…. A name is typed in the page's own field. Forget… asks in the place
+  of the buttons, and names the tasks that work there. Esc gives up the name or the question first, then
+  closes the page.
 - **New tasks** says who may start a task there: "Only when I choose it" (a new machine's) or "Auto may
   start them here". The last machine of Auto cannot leave it, and what a project's own settings choose is
   dimmed; both say why in the tooltip.
 - **What is left on a machine** takes the place of the page after pairing and on Check, and Done or Esc
-  brings the page back. It is a card with the machine's name and "2 things left" or "Ready for tasks" at the end of its title. A row each for Git, Claude Code,
-  the Claude accounts, GitHub and Codex: a green tick, an amber mark for what is left, an empty ring for
-  Codex, which is optional and never counted. The rows fill as the answers come, and none waits for the one
-  before it. A row's button mends it from here: **Install** shows its command first, then its last lines
+  brings the page back. It is a card with a computer's icon, the machine's name, and "2 things left" in amber
+  or "Ready for tasks" at the end of its title. A row each for Git, Claude Code, the Claude accounts, GitHub
+  and Codex: a green tick, an amber mark for what is left, an empty ring for Codex, which is optional and
+  never counted. The rows fill as the answers come, and none waits for the one before it. A row's button mends it from here: **Install** shows its command first, then its last lines
   under the row; **Sign In** opens the page in this computer's browser and takes or shows the code; **How to
   Fix** opens what to do about GitHub. The ring of arrows in the footer asks everything again, Done closes
   the card at any time.
 - **Nothing secret is sent there.** A sign-in is made on that machine; what goes over is the code the page
   gave.
 - **Auto** takes the machine with the smallest share of its agents busy (0 of 4 before 1 of 3), a tie by the
-  order of `glint.work.runOn`. New Task names the one it would be now.
+  order of `glint.work.runOn`. New Task names the one it would be now, also when that changes while it is open.
 
 ## A PC paired by code
 
