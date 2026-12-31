@@ -26,6 +26,7 @@ mod crash_notice;
 mod dialogs;
 mod edge_cases;
 mod escape;
+mod extension_panels;
 mod extension_views;
 mod file_history;
 mod follow;

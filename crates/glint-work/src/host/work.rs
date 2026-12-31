@@ -1590,6 +1590,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
         if !self.work().read_once {
             return;
         }
+        glint_base::panel::sources_changed(cx);
         let snapshot = self.work().snapshot.clone();
         let loose = settings.work_loose_chats;
         for item in self.items_of::<WorkItem>(cx) {
@@ -1613,6 +1614,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
     }
 
     fn push_work_chats_with(&mut self, settings: &GlintSettings, cx: &mut Context<Self>) {
+        glint_base::panel::sources_changed(cx);
         let chats = self.work_chats(cx);
         let links = self.chat_links();
         for item in self.items_of::<WorkItem>(cx) {

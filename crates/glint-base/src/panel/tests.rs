@@ -114,6 +114,23 @@ fn bounded_payloads_do_not_smuggle_an_action_or_large_state() {
 }
 
 #[test]
+fn panel_shortcuts_and_action_owners_are_unambiguous() {
+    for value in [
+        json!({"sections":[{"id":"shared","title":"Group","rows":[{"id":"shared","title":"Entry"}]}]}),
+        json!({"actions":[{"id":"help","label":"Help","key":"J"}]}),
+        json!({"actions":[{"id":"more","label":"More","key":"t","options":[{"id":"now","label":"Now"}]}]}),
+        json!({"sections":[{"id":"first","title":"Group","actions":[{"id":"next","label":"More","key":"m"}]}]}),
+    ] {
+        read(value, &panel()).expect_err("the action must be reachable as declared");
+    }
+    read(
+        json!({"actions":[{"id":"start","label":"Start","key":"s"}]}),
+        &panel(),
+    )
+    .expect("a panel shortcut");
+}
+
+#[test]
 fn random_panel_events_preserve_gestures_and_coalesce_source_changes() {
     use glint_platform::seeds::{self, DEFAULT_ITERATIONS};
     seeds::run(

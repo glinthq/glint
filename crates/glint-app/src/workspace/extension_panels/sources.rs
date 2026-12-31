@@ -1,0 +1,365 @@
+//! Build bounded snapshots from live, trusted sources. Keep native identities
+//! on this side of the boundary. Display names never identify an action.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::super::{Workspace, windows};
+use glint_agent_ui::agent::{Activity, AgentView, chats_list, panel::Question};
+use glint_base::{config, extensions};
+use glint_extensions::glint::manifest::{PanelAccess, PanelContribution};
+use glint_tabs::items::extension_panel::Target;
+use glint_work::host::work_asks::WorkTasks as _;
+use glint_work_ui::{Turn, TurnGroup, list::chats_of};
+use gpui_kit::{AnyWindowHandle, App, Entity, WeakEntity};
+use serde_json::{Value, json};
+
+/// The chat list already tracks title, agent, family and activity. These
+/// remaining changes may leave a badge unchanged. Watching just them keeps
+/// streaming text and caret updates out of the panel's event queue.
+#[derive(PartialEq)]
+pub(super) struct ChatChanges {
+    tickets: Vec<u64>,
+    forms: usize,
+    offline: bool,
+    pull: Option<(u64, glint_github::PullState)>,
+}
+
+impl ChatChanges {
+    pub fn of(chat: &AgentView) -> Self {
+        let thread = chat.session().thread();
+        Self {
+            tickets: thread
+                .pending_permissions()
+                .iter()
+                .map(|p| p.ticket())
+                .collect(),
+            forms: thread.pending_mcp_questions().len(),
+            offline: chat.lost_machine(),
+            pull: chat.pull_request().map(|pr| (pr.number, pr.state)),
+        }
+    }
+}
+
+/// Only views whose workspace both trusts the folder and allows this
+/// extension may contribute sources or display the result.
+pub(super) fn allowed(ws: &Workspace, extension: &str, cx: &App) -> bool {
+    let Some(root) = ws.root(cx) else {
+        return false;
+    };
+    ws.host().read(cx).folder_trusted()
+        && config::settings_for_project(&root, cx).glint.smart_mode
+        && !extensions::disabled_for(Some(&root), cx).contains(extension)
+}
+
+#[derive(Clone)]
+pub(super) enum Owner {
+    Chat(WeakEntity<AgentView>),
+    Task {
+        window: AnyWindowHandle,
+        workspace: WeakEntity<Workspace>,
+        host: u64,
+        number: u32,
+    },
+}
+
+#[derive(Clone)]
+pub(super) struct Endpoint {
+    pub owner: Owner,
+    pub target: Target,
+    pub project: PathBuf,
+}
+
+impl Endpoint {
+    pub fn same(&self, other: &Self) -> bool {
+        if self.project != other.project {
+            return false;
+        }
+        match (&self.owner, &other.owner) {
+            (Owner::Chat(a), Owner::Chat(b)) => {
+                a == b
+                    && match (&self.target.question, &other.target.question) {
+                        (Some(a), Some(b)) => a.same_request(b),
+                        (None, None) => true,
+                        _ => false,
+                    }
+            }
+            (
+                Owner::Task {
+                    host: a, number: x, ..
+                },
+                Owner::Task {
+                    host: b, number: y, ..
+                },
+            ) => a == b && x == y,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Sources {
+    pub chats: Vec<Value>,
+    pub tasks: Vec<Value>,
+    pub targets: HashMap<String, Endpoint>,
+    // A window can change its folder while a question from the old one
+    // remains open in a second window. A new Work host means a new folder.
+    pub windows: HashMap<AnyWindowHandle, u64>,
+    pub partial: bool,
+    bytes: usize,
+}
+
+/// A label has to fit in one Glint row. Discard control characters before
+/// passing it to a component so it can also use it verbatim in the result.
+fn label(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(120).collect()
+}
+
+fn project_name(root: &Path) -> String {
+    root.file_name()
+        .and_then(|f| f.to_str())
+        .map(label)
+        .unwrap_or_default()
+}
+
+/// A non-authoritative key for preferences across launches. Delivery always
+/// uses the live entity and the host-issued request ticket, never this hash.
+fn key(value: impl Hash) -> String {
+    let mut hash = DefaultHasher::new();
+    value.hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+
+pub(super) fn milliseconds(t: SystemTime) -> u64 {
+    u64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn task_id(root: &Path, n: u32) -> String {
+    format!("task-{}-{n}", key(root))
+}
+
+impl Sources {
+    pub fn collect(extension: &str, panel: &PanelContribution, cx: &App) -> Self {
+        let mut out = Self::default();
+        let mut projects = HashSet::new();
+        let mut links = HashMap::new();
+        let read_tasks = panel.access.contains(&PanelAccess::Tasks);
+        let read_chats = panel.access.contains(&PanelAccess::Chats);
+        let mut windows = windows::open_windows(cx);
+        // Prefer the window which has read the folder over another view
+        // which has not started Work yet.
+        windows.sort_by_key(|(_, ws)| ws.read(cx).work.tasks_read().is_none());
+        for (window, ws) in windows {
+            let workspace = ws.read(cx);
+            if !allowed(workspace, extension, cx) {
+                continue;
+            }
+            out.windows.insert(window, workspace.work.id());
+            let Some(root) = workspace.root(cx) else {
+                continue;
+            };
+            if !projects.insert(root.clone()) || !read_tasks {
+                continue;
+            }
+            let task_links = workspace.chat_links();
+            if let Some(snapshot) = workspace
+                .work
+                .tasks_read()
+                .filter(|s| s.project.as_deref() == Some(root.as_path()))
+            {
+                let rows = workspace.work_chats(cx);
+                out.partial |= snapshot.problem.is_some();
+                for task in snapshot.tasks.iter().take(512) {
+                    let number = task.number();
+                    let id = task_id(&root, number);
+                    let title = label(&task.task.title);
+                    let title = if title.is_empty() {
+                        format!("#{number}")
+                    } else {
+                        title
+                    };
+                    let turn = Turn::of(task, &chats_of(number, &rows, &task_links), snapshot);
+                    let status = match turn.group() {
+                        TurnGroup::Waiting => "waiting",
+                        TurnGroup::Working => "working",
+                        TurnGroup::Queued => "queued",
+                        TurnGroup::NotStarted => "idle",
+                        TurnGroup::Done => "done",
+                    };
+                    let pr = snapshot
+                        .reviews
+                        .get(&number)
+                        .and_then(|review| review.pull_request.as_ref());
+                    let check = task.branch.as_ref().and_then(|branch| branch.checks);
+                    let source = json!({
+                        "id":id, "number":number, "project":project_name(&root), "projectId":key(&root),
+                        "title":title,
+                        "status":status,"stage":task.stage().as_str(),"ready":task.task.file.fields.ready,
+                        "reviewed":task.task.file.fields.reviewed,"template":task.is_template(),
+                        "created":task.task.file.fields.created.as_deref().map(label),"updatedAt":task.updated.map(milliseconds),
+                        "machine":task.machine().map(key),
+                        "pullRequest":pr.map(|pr|json!({"number":pr.number,"state":pr.state,"checks":check}))
+                    });
+                    if !out.room(&source) {
+                        break;
+                    }
+                    out.tasks.push(source);
+                    out.targets.insert(
+                        id,
+                        Endpoint {
+                            owner: Owner::Task {
+                                window,
+                                workspace: ws.downgrade(),
+                                host: workspace.work.id(),
+                                number,
+                            },
+                            project: root.clone(),
+                            target: Target {
+                                title,
+                                agent: None,
+                                question: None,
+                            },
+                        },
+                    );
+                }
+                out.partial |= snapshot.tasks.len() > 512;
+            }
+            if read_chats {
+                links.insert(root, task_links);
+            }
+        }
+        if read_chats && let Some(registry) = chats_list::chats_read(cx) {
+            let live = registry.live();
+            let mut families = HashMap::new();
+            for chat in &live {
+                if let Some(snap) = registry.snapshot(chat)
+                    && let Some(project) = &snap.project
+                    && projects.contains(project)
+                    && let Some(family) = &snap.family
+                {
+                    families.insert(family.clone(), chat_id(chat));
+                }
+            }
+            for chat in live {
+                let Some(snapshot) = registry.snapshot(&chat) else {
+                    continue;
+                };
+                let Some(root) = &snapshot.project else {
+                    continue;
+                };
+                if snapshot.blank || !projects.contains(root) {
+                    continue;
+                }
+                let parent = snapshot.child.as_ref().and_then(|(f, _)| families.get(f));
+                let task = links
+                    .get(root)
+                    .and_then(|known| known.task_of_row(&registry.row(&chat, snapshot)))
+                    .map(|n| task_id(root, n));
+                let data = chat.read(cx);
+                let agent = snapshot.agent;
+                let name = snapshot
+                    .title
+                    .as_deref()
+                    .map(label)
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| agent.label().to_string());
+                let title = format!("{} / {name}", agent.label());
+                let endpoint = Endpoint {
+                    owner: Owner::Chat(chat.downgrade()),
+                    project: root.clone(),
+                    target: Target {
+                        title,
+                        agent: Some(agent),
+                        question: None,
+                    },
+                };
+                let id = chat_id(&chat);
+                let thread = data.session().thread();
+                let forms = thread.pending_mcp_questions().len();
+                let requests = thread.pending_permissions();
+                let state = match snapshot.activity {
+                    _ if forms > 0 || !requests.is_empty() => "waiting",
+                    Activity::Waiting => "waiting",
+                    Activity::Working => "working",
+                    Activity::Finished => "finished",
+                    Activity::Idle => "idle",
+                };
+                let mut questions = Vec::new();
+                let mut targets = Vec::new();
+                if !requests.is_empty() && !data.lost_machine() {
+                    let offered = data.panel_questions();
+                    out.partial |= offered.len() > 16;
+                    for q in offered.into_iter().take(16) {
+                        let qid = format!("{}-{}", id, key(q.ticket()));
+                        questions
+                            .push(json!({"id":qid,"items":q.items,"acceptsText":q.accepts_text}));
+                        targets.push((qid, q));
+                    }
+                }
+                let remote = data.remote().map(|r| key(&r.id));
+                let pr = data.pull_request().map(
+                    |p| json!({"number":p.number,"state":format!("{:?}",p.state).to_lowercase()}),
+                );
+                let source = json!({
+                    "id":id,"session":snapshot.session.as_ref().map(|s|key((root,agent.as_str(),s,&remote))),
+                    "project":project_name(root),"projectId":key(root),"agent":agent.as_str(),
+                    "title":name,"status":state,"task":task.filter(|k|out.targets.contains_key(k)),
+                    "parent":parent,"main":snapshot.main.is_some(),"terminal":snapshot.terminal.is_some(),
+                    "machine":remote,"offline":data.lost_machine(),
+                    "startedAt":snapshot.working_since.map(milliseconds),
+                    "updatedAt":registry.place(&chat).map(milliseconds),
+                    "questions":questions,"permissionCount":requests.iter().filter(|p|!p.is_question()).count(),
+                    "formCount":forms,"pullRequest":pr
+                });
+                if !out.room(&source) {
+                    break;
+                }
+                for (key, q) in targets {
+                    let mut question = endpoint.clone();
+                    if panel.access.contains(&PanelAccess::Reply) {
+                        question.target.question = Some(q)
+                    }
+                    out.targets.insert(key, question);
+                }
+                out.chats.push(source);
+                out.targets.insert(id, endpoint);
+            }
+        }
+        out
+    }
+
+    fn room(&mut self, source: &Value) -> bool {
+        self.bytes += source.to_string().len();
+        if self.bytes > 3 * 1024 * 1024 || self.chats.len() + self.tasks.len() >= 1024 {
+            self.partial = true;
+            false
+        } else {
+            true
+        }
+    }
+
+    pub fn matches(&self, other: &Self) -> bool {
+        self.chats == other.chats
+            && self.tasks == other.tasks
+            && self.partial == other.partial
+            && self.windows == other.windows
+            && self.targets.len() == other.targets.len()
+            && self
+                .targets
+                .iter()
+                .all(|(key, t)| other.targets.get(key).is_some_and(|v| v.same(t)))
+    }
+
+    pub fn may_answer(&self, target: &str, question: &Question) -> bool {
+        self.targets
+            .get(target)
+            .and_then(|x| x.target.question.as_ref())
+            .is_some_and(|now| now.same_request(question))
+    }
+}
+
+fn chat_id(chat: &Entity<AgentView>) -> String {
+    format!("chat-{}", chat.entity_id().as_u64())
+}

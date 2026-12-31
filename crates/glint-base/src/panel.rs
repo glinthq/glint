@@ -12,6 +12,23 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 mod tests;
 
+/// A signal for extensions which subscribe to task and window changes.
+pub struct SourcesChanged;
+impl gpui_kit::Global for SourcesChanged {}
+
+/// Whether any installed extension is contributing panels.
+pub fn active(cx: &gpui_kit::App) -> bool {
+    cx.has_global::<SourcesChanged>()
+}
+
+/// Work can update without a change to the title bar's count. A panel
+/// observes the signal and reads only after the update has settled.
+pub fn sources_changed(cx: &mut gpui_kit::App) {
+    if cx.has_global::<SourcesChanged>() {
+        cx.set_global(SourcesChanged)
+    }
+}
+
 /// The most JSON an extension can retain for one panel.
 pub const STATE_BYTES: usize = 64 * 1024;
 
@@ -235,7 +252,10 @@ fn actions(items: &[Action]) -> bool {
                 && label(&a.label)
                 && a.options.len() <= 24
                 && a.key.is_none_or(|k| {
-                    (k.is_ascii_alphabetic() || k == '?') && keys.insert(k.to_ascii_lowercase())
+                    a.options.is_empty()
+                        && (k.is_ascii_alphabetic() || k == '?')
+                        && !matches!(k.to_ascii_lowercase(), 'j' | 'k')
+                        && keys.insert(k.to_ascii_lowercase())
                 })
                 && a.options
                     .iter()
@@ -303,8 +323,10 @@ impl View {
         for s in &view.sections {
             if !id(&s.id)
                 || !groups.insert(&s.id)
+                || rows.contains(&s.id)
                 || !label(&s.title)
                 || !actions(&s.actions)
+                || s.actions.iter().any(|action| action.key.is_some())
                 || s.count
                     .is_some_and(|n| u64::from(n) < u64::try_from(s.rows.len()).unwrap_or(u64::MAX))
             {
@@ -313,6 +335,7 @@ impl View {
             for r in &s.rows {
                 if !id(&r.id)
                     || !rows.insert(&r.id)
+                    || groups.contains(&r.id)
                     || rows.len() > 256
                     || !label(&r.title)
                     || !plain(&r.detail, 2048)
@@ -354,6 +377,11 @@ pub struct Mailbox {
 }
 
 impl Mailbox {
+    /// Whether a completed call has a successor to run.
+    pub fn has_work(&self) -> bool {
+        self.changed || !self.pending.is_empty()
+    }
+
     /// Request the latest source snapshot.
     pub fn changed(&mut self) {
         self.changed = true;

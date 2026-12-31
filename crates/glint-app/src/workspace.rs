@@ -19,6 +19,7 @@ pub mod dev_tools;
 pub(crate) mod editor_menu;
 mod extension_code;
 pub mod extension_commands;
+pub(crate) mod extension_panels;
 pub mod format;
 pub(crate) mod front;
 mod git_prompt;
@@ -280,6 +281,9 @@ pub struct Workspace {
     focus: FocusHandle,
     config_version: u64,
     pane_subscriptions: HashMap<PaneId, Vec<Subscription>>,
+    /// Cached on settings and folder changes. Drawing the status bar must
+    /// never open a different project's settings file.
+    panel_extensions: HashSet<String>,
     /// Panels hidden by ⇧⌘Esc (restored by the next ⇧⌘Esc).
     hidden_panels: Option<[bool; 3]>,
     /// Shows a folder in the system's file manager (a stand-in in tests, whose platform
@@ -477,7 +481,10 @@ impl Workspace {
             },
         );
         let config_sub = cx.observe_global_in::<config::AppConfig>(window, |this, window, cx| {
-            this.on_config_changed(window, cx)
+            this.on_config_changed(window, cx);
+            if glint_base::panel::active(cx) {
+                this.panel_settings_changed(window, cx);
+            }
         });
         // Esc closes the menus this window draws over everything, wherever the
         // keyboard is (glint_ui::escape).
@@ -502,6 +509,9 @@ impl Workspace {
         let activation_sub = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.check_documents_on_disk(cx);
+                if glint_base::panel::active(cx) {
+                    this.panel_settings_changed(window, cx);
+                }
                 // The project window used last: where the Agents window opens the app's own pages.
                 glint_base::windows::note_used(window.window_handle(), cx);
             }
@@ -627,6 +637,7 @@ impl Workspace {
             focus: cx.focus_handle(),
             config_version: 0,
             pane_subscriptions: HashMap::new(),
+            panel_extensions: HashSet::new(),
             hidden_panels: None,
             reveal: std::rc::Rc::new(|path, cx| cx.reveal_path(path)),
             empty_outline: std::sync::Arc::from(Vec::new()),
@@ -637,6 +648,7 @@ impl Workspace {
                 zoom_sub,
                 wrap_sub,
                 usage_sub,
+                extension_panels::watch(window, cx),
                 activation_sub,
                 toasts_sub,
                 lost_sub,
@@ -973,6 +985,7 @@ impl Workspace {
         // What the last folder's main chat asked is not answered with this one's tasks.
         self.main_chat_asks.clear();
         self.work_project_changed(cx);
+        self.refresh_panel_access(cx);
         // Another folder: its own linters and servers, its own trust. A host another window
         // already works with (the Agents window's) keeps its servers and findings.
         if !self.folder.host.read(cx).serves_documents() {

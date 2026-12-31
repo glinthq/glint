@@ -724,6 +724,40 @@ pub fn draw(
     })
 }
 
+/// Asks an installed extension to project one snapshot into a native panel.
+/// Do not wait on the executor. The extension's thread might still be in
+/// a foreground command which is waiting for the person.
+pub fn update_panel(
+    extension: &str,
+    name: &str,
+    panel: &str,
+    input: Value,
+    snapshot: std::sync::Weak<()>,
+    cx: &mut App,
+) -> Task<anyhow::Result<Value>> {
+    let shared = state(cx).shared.clone();
+    let offered = lock(&shared.infos).get(extension).cloned();
+    let (extension, name, panel) = (extension.to_owned(), name.to_owned(), panel.to_owned());
+    let (done, reply) = futures_channel::oneshot::channel();
+    let started = std::thread::Builder::new()
+        .name(format!("panel of {extension}"))
+        .spawn(move || {
+            let result = shared.call(&extension, &name, |it| {
+                let same = offered.as_ref() == Some(it.info());
+                // A command may hold this extension's thread while the
+                // project closes, the registration changes or access ends.
+                it.update_panel_while(&panel, input, move || same && snapshot.strong_count() > 0)
+            });
+            if done.send(result).is_err() {
+                log::debug!("extensions: this panel is no longer active");
+            }
+        });
+    cx.background_spawn(async move {
+        started?;
+        reply.await?
+    })
+}
+
 /// What a project's language servers ask extensions through.
 pub fn hooks(cx: &mut App) -> Arc<dyn Hooks> {
     Arc::new(ServerQuestions(state(cx).shared.clone()))

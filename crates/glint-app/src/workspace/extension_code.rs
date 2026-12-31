@@ -161,6 +161,9 @@ impl Workspace {
             );
             return;
         }
+        if self.open_extension_panel(&action.command, window, cx) {
+            return;
+        }
         let asker = Rc::new(WorkspaceWindow(cx.weak_entity()));
         extension_host::run_command(&action.command, action.args.clone(), asker, window, cx);
     }

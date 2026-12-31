@@ -1048,6 +1048,30 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Войдите в {name} один раз, и им будут пользоваться все агенты: Claude Code, Codex, Cursor и каждый профиль.",
     ),
     // Native extension panels.
+    ("", "Allow panel access", "Разрешить доступ панели"),
+    ("", "Open Task", "Открыть задачу"),
+    ("", "Nothing to show", "Пока ничего нет"),
+    ("", "Your answer", "Ваш ответ"),
+    (
+        "",
+        "This request is no longer available.",
+        "Этот запрос больше не доступен.",
+    ),
+    (
+        "",
+        "Reply to {name} pending",
+        "Ответ для {name} ожидает отправки",
+    ),
+    (
+        "",
+        "The panel is busy. Try again.",
+        "Панель занята. Попробуйте ещё раз.",
+    ),
+    (
+        "",
+        "Some sources are unavailable.",
+        "Часть источников недоступна.",
+    ),
     ("", "Adds the {name} panel", "Добавляет панель «{name}»"),
     ("", "Add the {name} panel", "добавить панель «{name}»"),
     (
