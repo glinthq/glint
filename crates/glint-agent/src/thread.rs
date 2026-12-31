@@ -155,18 +155,20 @@ pub struct PendingPermission {
     pub request: PermissionRequest,
     // A protocol may reuse an id after resolution or reconnection. Its
     // earlier card must never resolve the new request, even for identical
-    // words. A clone shares this identity only while the request lives.
-    ticket: std::sync::Arc<()>,
+    // words. A clone keeps this identity for the life of the request.
+    ticket: u64,
     question: bool,
 }
 
 impl PendingPermission {
     fn new(request_id: String, request: PermissionRequest, question: bool) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Self {
             request_id,
             request,
             question,
-            ticket: std::sync::Arc::new(()),
+            ticket: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -177,7 +179,13 @@ impl PendingPermission {
 
     /// Whether this is still the request that a control was built for.
     pub fn same_request(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.ticket, &other.ticket)
+        self.ticket == other.ticket
+    }
+
+    /// This request's identity within Glint, independent of the agent's RPC id.
+    /// A subscriber can compare tickets without retaining the tool arguments.
+    pub fn ticket(&self) -> u64 {
+        self.ticket
     }
 }
 

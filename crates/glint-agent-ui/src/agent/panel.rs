@@ -26,7 +26,8 @@ pub struct Prompt {
 /// A pending group of questions. Kept by native code until the person answers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Question {
-    pending: PendingPermission,
+    request_id: String,
+    ticket: u64,
     /// The questions as Glint received them.
     pub items: Vec<Prompt>,
     /// A custom reply is possible for agents which take text rather than option ids.
@@ -47,14 +48,14 @@ pub enum Answer {
 impl Question {
     /// A key to associate this snapshot with the corresponding pending request.
     /// This is for host-side matching only.
-    pub fn request_id(&self) -> &str {
-        &self.pending.request_id
+    pub fn ticket(&self) -> u64 {
+        self.ticket
     }
 
     /// True even if the same session is shown in two windows, false if the
     /// agent has since asked another question under the same protocol id.
     pub fn same_request(&self, other: &Self) -> bool {
-        self.pending.same_request(&other.pending)
+        self.ticket == other.ticket
     }
 
     fn from_request(pending: &PendingPermission, accepts_text: bool) -> Option<Self> {
@@ -116,13 +117,14 @@ impl Question {
             });
         }
         Some(Self {
-            pending: pending.clone(),
+            request_id: pending.request_id.clone(),
+            ticket: pending.ticket(),
             items,
             accepts_text,
         })
     }
 
-    fn decision(&self, answers: &[Answer]) -> Option<Decision> {
+    fn decision(&self, request: &PendingPermission, answers: &[Answer]) -> Option<Decision> {
         if answers.len() != self.items.len() || answers.iter().all(|v| matches!(v, Answer::Skip)) {
             return None;
         }
@@ -153,7 +155,7 @@ impl Question {
             };
             result.insert(q.text.clone(), Value::String(label));
         }
-        let questions = &self.pending.request.input["questions"];
+        let questions = &request.request.input["questions"];
         Some(Decision::Allow {
             input: json!({"questions":questions,"answers":result}),
             permissions: Vec::new(),
@@ -164,11 +166,15 @@ impl Question {
 impl AgentView {
     /// Which pending requests can safely be answered with the native panel controls.
     pub fn panel_questions(&self) -> Vec<Question> {
+        if self.lost_machine() {
+            return Vec::new();
+        }
         self.session
             .thread()
             .pending_permissions()
             .iter()
             .filter_map(|p| Question::from_request(p, !self.agent().speaks_acp()))
+            .take(17)
             .collect()
     }
 
@@ -180,26 +186,28 @@ impl AgentView {
         answers: &[Answer],
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.lost_machine() {
+            return false;
+        }
         let mut same_id = self
             .session
             .thread()
             .pending_permissions()
             .iter()
-            .filter(|p| p.request_id == question.request_id());
+            .filter(|p| p.request_id == question.request_id);
         let Some(live) = same_id.next() else {
             return false;
         };
-        if same_id.next().is_some() || !live.is_question() || !live.same_request(&question.pending)
-        {
+        if same_id.next().is_some() || !live.is_question() || live.ticket() != question.ticket {
             return false;
         }
         let Some(current) = Question::from_request(live, !self.agent().speaks_acp()) else {
             return false;
         };
-        let Some(decision) = current.decision(answers) else {
+        let Some(decision) = current.decision(live, answers) else {
             return false;
         };
-        self.decide(question.request_id(), decision, cx);
+        self.decide(&question.request_id, decision, cx);
         true
     }
 }
