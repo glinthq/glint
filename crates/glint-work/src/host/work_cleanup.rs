@@ -356,6 +356,12 @@ async fn remove_one<W: WorkWindow>(
     }
 }
 
+/// The host and the task that an Undo names.
+fn removal_of(argument: Option<&str>) -> Option<(u64, u32)> {
+    let (host, number) = argument?.split_once(':')?;
+    Some((host.parse().ok()?, number.parse().ok()?))
+}
+
 /// What the window asks of Work about the worktrees of done tasks.
 pub trait WorkCleanup: WorkWindow {
     // ----- when a task moves to Done, and back -----
@@ -364,12 +370,16 @@ pub trait WorkCleanup: WorkWindow {
 
     // ----- Undo and reopening -----
 
+    /// Whether the Undo of a removed worktree's notification can still bring it back.
+    fn can_undo_worktree_removal(&self, argument: Option<&str>) -> bool {
+        removal_of(argument).is_some_and(|(host, number)| {
+            self.work().id == host && self.work().runner.cleanup.removed.contains_key(&number)
+        })
+    }
+
     /// The Undo of a removed worktree's notification.
     fn undo_worktree_removal(&mut self, argument: Option<&str>, cx: &mut Context<Self>) {
-        let Some((host, number)) = argument
-            .and_then(|argument| argument.split_once(':'))
-            .and_then(|(host, number)| Some((host.parse().ok()?, number.parse().ok()?)))
-        else {
+        let Some((host, number)) = removal_of(argument) else {
             return;
         };
         self.with_work(host, cx, |this, cx| {
@@ -380,6 +390,12 @@ pub trait WorkCleanup: WorkWindow {
     }
 
     // ----- the backlog -----
+
+    /// Whether Show Kept, about the tasks of `host`, has any to show.
+    fn has_kept_worktrees(&self, host: Option<&str>) -> bool {
+        host.and_then(|host| host.parse().ok()) == Some(self.work().id)
+            && !self.work().runner.cleanup.kept.is_empty()
+    }
 
     /// Show Kept: the tasks the last "Remove Done Worktrees" kept, with why.
     fn show_kept_worktrees(

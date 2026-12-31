@@ -166,6 +166,14 @@ DESIGN.md asks (a size table, a platform as a value, Fleet's layout).
   pushes a toast itself. The stack is drawn inside the workspace: menus and pickers open above it,
   and Esc and the other keys work with the keyboard in a toast. New words (a clone's progress)
   change inside the toast that stands there.
+- **The bell's list** keeps what the toasts said, newest first, each with its toast's buttons under
+  the words (the owner, 2026-12-31): opening the bell takes the toasts away, and what they offered
+  must not go with them. A button is there only while it has something to do: Install goes once the
+  extension is installed or being installed, Trust Folder once the folder is trusted, and one that
+  can be pressed once (Undo, an extension's answer) once it is pressed, here or in the toast. Of
+  entries that offer the same, only the newest has the button. A press closes the list and does
+  what it says; the keyboard stays in the editor. Which button lasts how long is one `match`,
+  `glint-app/src/workspace/notice_buttons.rs`, and a command it does not name can be pressed once.
 - **Small pieces** are in `glint_ui::pieces`, each the kit's: `count_badge` (a count on an icon, for
   which shadcn has no component), `count_tag` (a count in a row: `Badge`), `separator` and
   `vertical_separator` (`Separator`), `avatar` (initials in place of a picture: `Avatar`, gray),

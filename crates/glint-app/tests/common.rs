@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Once};
 use std::time::{Duration, Instant};
 
-use glint_app::workspace::{Workspace, WorkspaceOptions};
+use glint_app::workspace::{Overlay, Workspace, WorkspaceOptions};
 use glint_base::item::{ItemHandle, OpenMode};
 use glint_base::notifications::Notification;
 use glint_base::tools::{ToolDescriptor, ToolId};
@@ -18,7 +18,8 @@ use glint_text::SelectionSet;
 use glint_tools::test_support::{self, TempDir};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AppContext as _, ElementId, Entity, Focusable as _, Global, TestAppContext, VisualTestContext,
+    AppContext as _, Bounds, ElementId, Entity, Focusable as _, Global, Modifiers, Pixels,
+    TestAppContext, VisualTestContext,
 };
 
 /// Makes this process's own folder the place of Glint's settings (`config` in it), of its data
@@ -403,6 +404,80 @@ pub fn notification(
         entry.map(|entry| entry.notification.clone())
     });
     found.unwrap_or_else(|| panic!("no {title:?} in {:?}", said(workspace, cx)))
+}
+
+/// Opens the bell's list, if it is closed, and draws it as it is now.
+pub fn open_bell(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) {
+    let list = Some(Overlay::Notifications);
+    cx.update(|_, cx| {
+        workspace.update(cx, |ws, cx| {
+            if ws.overlay() != list {
+                ws.toggle_overlay(Overlay::Notifications, cx);
+            }
+        })
+    });
+    settle(cx);
+    frame(cx);
+}
+
+/// The labels of the buttons in the row of the newest notification called `title` in the bell's
+/// list, which is open.
+pub fn row_buttons(
+    title: &str,
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<String> {
+    let id = notification_id(title, workspace, cx);
+    let said = notification(title, workspace, cx);
+    let buttons = ROW_KEYS.into_iter().zip(said.buttons());
+    row(id, cx);
+    cx.update(|window, _| {
+        buttons
+            .filter(|(key, _)| window.try_find((*key, id)).is_some())
+            .map(|(_, button)| button.label.to_string())
+            .collect()
+    })
+}
+
+/// What the row of the notification `id` covers in the bell's list.
+pub fn row(id: u64, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    let drawn = cx.debug_bounds(format!("notification-{id}").leak());
+    drawn.unwrap_or_else(|| panic!("notification {id} has a row"))
+}
+
+/// Clicks the button `label` in that row.
+pub fn click_in_row(
+    label: &str,
+    title: &str,
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) {
+    let id = notification_id(title, workspace, cx);
+    let said = notification(title, workspace, cx);
+    let mut buttons = ROW_KEYS.into_iter().zip(said.buttons());
+    let (key, _) = buttons
+        .find(|(_, button)| button.label == label)
+        .unwrap_or_else(|| panic!("{title:?} has no {label:?}"));
+    let at = cx.update(|window, _| window.find((key, id)).bounds().center());
+    cx.simulate_click(at, Modifiers::default());
+    settle(cx);
+    frame(cx);
+}
+
+/// The buttons of a row of the bell's list, from the first.
+const ROW_KEYS: [&str; 3] = [
+    "notification-action",
+    "notification-secondary",
+    "notification-tertiary",
+];
+
+fn notification_id(title: &str, workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> u64 {
+    let id = cx.update(|_, cx| {
+        let mut entries = workspace.read(cx).notifications().entries().iter();
+        let entry = entries.find(|entry| entry.notification.title == title);
+        entry.map(|entry| entry.id)
+    });
+    id.unwrap_or_else(|| panic!("no {title:?} in {:?}", said(workspace, cx)))
 }
 
 /// Presses the first button of the newest notification called `title`.

@@ -79,13 +79,25 @@ impl Workspace {
         self.trust_folder(None, cx);
     }
 
-    /// Trusts `folder`, one this window shows (its own or a guest's), or the folder in front
-    /// without one.
+    /// Trusts `folder`, or the folder in front without one.
     pub(crate) fn trust_folder(&mut self, folder: Option<&Path>, cx: &mut Context<Self>) {
         let host = match folder {
             Some(folder) => self.host_of_path(folder, cx),
             None => self.folder.host.clone(),
         };
+        // The last tab of a guest folder may have closed since its notification: then the host
+        // found is the window's own, whose folder nobody asked about.
+        if let Some(folder) = folder
+            && host.read(cx).root() != Some(folder)
+        {
+            let folder = folder.to_path_buf();
+            let name = folder
+                .file_name()
+                .map_or_else(|| folder.to_string_lossy(), |name| name.to_string_lossy());
+            self.notify(Notification::success(format!("Trusted {name}")), cx);
+            cx.defer(move |cx| super::windows::trust_folder(&folder, cx));
+            return;
+        }
         let Some(project) = host.read(cx).project().cloned() else {
             return;
         };

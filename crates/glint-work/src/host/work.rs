@@ -276,6 +276,12 @@ fn next_work_id() -> u64 {
 
 /// What the window asks of Work about the tasks as the window reads, shows and writes them.
 pub trait WorkTasks: WorkWindow {
+    /// Whether the project's tasks are still in the old default folder `tasks/`, and nobody chose
+    /// to keep them there.
+    fn has_tasks_to_move(&self) -> bool {
+        self.work().legacy
+    }
+
     /// Load the index for an authorized task panel, including in a
     /// workspace which has never shown Work. No agent starts here.
     fn read_panel_tasks(&mut self, cx: &mut Context<Self>) {

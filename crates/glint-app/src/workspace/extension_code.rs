@@ -237,7 +237,8 @@ impl Workspace {
             if asked.answer.try_send(Some(button)).is_err() {
                 log::debug!("extensions: nobody waits for this answer");
             }
-            self.keep_without_buttons(asked.notification);
+            // It stays in the bell's list as what was said: its buttons would do nothing now.
+            self.notices.notifications.take_buttons(asked.notification);
         }
         cx.notify();
     }
@@ -262,23 +263,12 @@ impl Workspace {
             .collect();
         for question in closed {
             if let Some(question) = self.tooling.extension_questions.asked.remove(&question) {
-                self.keep_without_buttons(question.notification);
+                self.notices
+                    .notifications
+                    .take_buttons(question.notification);
                 cx.notify();
             }
         }
-    }
-
-    /// An answered question stays in the bell's list as what was said: its buttons would do
-    /// nothing now.
-    fn keep_without_buttons(&mut self, id: u64) {
-        let Some(entry) = self.notices.notifications.get(id) else {
-            return;
-        };
-        let mut said = entry.notification.clone();
-        said.action = None;
-        said.secondary = None;
-        said.tertiary = None;
-        self.notices.notifications.replace(id, said);
     }
 
     /// Shows an extension's pick list, in place of another one.

@@ -2927,11 +2927,12 @@ mod extension_store_020 {
 
         // Install: from the store, with the title bar's progress.
         stand.registry.hold_downloads();
-        cx.update(|window, cx| {
-            workspace.update(cx, |ws, cx| {
-                ws.run_notification_action(INSTALL_COMMAND, Some("typescript"), window, cx)
-            })
-        });
+        let buttons = |cx: &mut VisualTestContext| {
+            common::open_bell(&workspace, cx);
+            common::row_buttons(OFFER, &workspace, cx)
+        };
+        assert_eq!(buttons(cx), ["Install", "Don't Show Again"]);
+        common::click_in_row("Install", OFFER, &workspace, cx);
         until(cx, "the install's progress in the title bar", |cx| {
             cx.update(|_, cx| workspace.read(cx).lsp_activity())
                 .is_some_and(|text| {
@@ -2940,6 +2941,7 @@ mod extension_store_020 {
                         && !text.starts_with("TypeScript · Downloading 0.0 ")
                 })
         });
+        assert!(buttons(cx).is_empty(), "it is being installed");
         stand.registry.release();
         until(cx, "the server runs for the open files", |cx| {
             server_line(&workspace, cx).as_deref()
@@ -2958,6 +2960,7 @@ mod extension_store_020 {
                 .any(|said| said.title == "TypeScript and JavaScript 1.0.0 is installed.")
         });
         assert_eq!(cx.update(|_, cx| workspace.read(cx).lsp_activity()), None);
+        assert!(buttons(cx).is_empty(), "it is installed");
         assert!(stand.downloads().join("7.0.2").is_dir());
         assert_eq!(
             stand.store.index_requests(),
@@ -7958,6 +7961,23 @@ mod extension_code_022 {
         cx.simulate_keystrokes("escape");
         until(cx, "it hears that both were closed", |_| {
             logged("probe: notify -> None pick -> None")
+        });
+
+        // The bell's list answers too.
+        run(&workspace, "probe.edit", cx);
+        until(cx, "it asks once more", |cx| {
+            said(&workspace, cx).len() == 5
+        });
+        common::open_bell(&workspace, cx);
+        let asks = common::notification("Probe", &workspace, cx);
+        let label = asks.action.expect("a question").label;
+        common::click_in_row(&label, "Probe", &workspace, cx);
+        until(cx, "its pick list", |cx| {
+            cx.update(|_, cx| workspace.read(cx).extension_pick().is_some())
+        });
+        cx.simulate_keystrokes("enter");
+        until(cx, "it hears the answer from the list", |_| {
+            logged("probe: notify -> Some(0) pick -> Some(0)")
         });
     }
 

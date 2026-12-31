@@ -18,7 +18,9 @@ use glint_l10n::tr;
 use glint_ui::{IconButton, IconButtonSize, IconName, icon};
 
 use crate::layout::GAP;
-use glint_base::notifications::{Level, Notification, NotificationAction, Notifications};
+use glint_base::notifications::{
+    DISMISS_COMMAND, Level, Notification, NotificationAction, Notifications,
+};
 
 /// A window that shows its notifications as toasts and in the bell's list.
 pub(crate) trait ShowsNotifications: Sized + 'static {
@@ -137,7 +139,7 @@ fn button<T: ShowsNotifications>(
                     this.notification_list().dismiss_toast(id);
                 }
                 // Dismiss removes the notification, from the bell's list too.
-                if action.command.as_ref() == glint_base::notifications::DISMISS_COMMAND {
+                if action.command.as_ref() == DISMISS_COMMAND {
                     this.notification_list().remove(id);
                 } else {
                     this.notification_button(id, &action, window, cx);
@@ -279,11 +281,14 @@ fn toast<T: ShowsNotifications>(id: u64, n: &Notification, view: &WeakEntity<T>)
 }
 
 /// The bell's list under the title bar at the right: its heading and Clear all, then the
-/// notifications, the newest first, each with its icon, title, message and age; with
-/// `with_buttons`, each with its buttons too (the Agents window's, whose toasts may be gone).
+/// notifications, the newest first, each with its icon, title, message, age and those of its
+/// buttons that it `offers`.
+///
+/// The same button in several notifications is only at the newest. Some commands act on what came
+/// last ("Retry"), and at an older one they would do something else than its words say.
 pub(crate) fn list<T: ShowsNotifications>(
     notifications: &Notifications,
-    with_buttons: bool,
+    offers: impl Fn(&NotificationAction, &App) -> bool,
     cx: &mut Context<T>,
 ) -> Div {
     let t = glint_theme::theme(cx).clone();
@@ -314,17 +319,21 @@ pub(crate) fn list<T: ShowsNotifications>(
                 ),
         );
     }
+    let mut offered: Vec<NotificationAction> = Vec::new();
     for entry in entries.iter().take(50) {
         let n = &entry.notification;
         let id = entry.id;
-        let actions = if with_buttons {
-            actions(n, ROW_KEYS)
-        } else {
-            Vec::new()
-        };
+        let mut actions = actions(n, ROW_KEYS);
+        actions.retain(|(_, action)| {
+            // Dismiss is about its own row.
+            action.command.as_ref() == DISMISS_COMMAND
+                || (offers(action, cx) && !offered.iter().any(|newer| newer.does_as(action)))
+        });
+        offered.extend(actions.iter().map(|(_, action)| action.clone()));
         rows = rows.child(
             div()
                 .id(("notification", id))
+                .debug_selector(move || format!("notification-{id}"))
                 .flex()
                 .gap(px(10.))
                 .px(px(8.))
