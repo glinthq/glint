@@ -180,10 +180,26 @@ pub struct View {
     pub notify: Option<String>,
 }
 
+/// How the panel response failed validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvalidKind {
+    /// The response or a control has the wrong shape.
+    Structure,
+    /// The panel has no access to this capability.
+    Access,
+    /// The host did not supply this target for this update.
+    Target,
+    /// A state value exceeds the per-panel budget.
+    StateSize,
+}
+
 /// An unusable answer from a particular panel.
 #[derive(Debug)]
 pub struct Invalid {
-    panel: String,
+    /// Which panel supplied the response.
+    pub panel: String,
+    /// What went wrong, independent of the displayed text.
+    pub kind: InvalidKind,
     reason: &'static str,
     source: Option<serde_json::Error>,
 }
@@ -263,11 +279,13 @@ impl View {
         panel: &PanelContribution,
         source: impl Fn(&str) -> Option<bool>,
     ) -> Result<Self, Invalid> {
-        let bad = |reason| Invalid {
+        let invalid = |kind, reason| Invalid {
             panel: panel.id.clone(),
+            kind,
             reason,
             source: None,
         };
+        let bad = |reason| invalid(InvalidKind::Structure, reason);
         if !named_objects(&value) {
             return Err(bad("the view and its controls must be JSON objects"));
         }
@@ -284,35 +302,40 @@ impl View {
         {
             return Err(bad("invalid heading, actions or section count"));
         }
-        if let Some(status) = &view.status
-            && (!panel.status_bar || !tag(status))
-        {
-            return Err(bad("unexpected or invalid status item"));
+        if view.status.is_some() && !panel.status_bar {
+            return Err(invalid(InvalidKind::Access, "unexpected status item"));
         }
-        if let Some(text) = &view.notify
-            && (!panel.access.contains(&PanelAccess::Notifications) || !label(text))
-        {
-            return Err(bad("unexpected or invalid notification"));
+        if view.notify.is_some() && !panel.access.contains(&PanelAccess::Notifications) {
+            return Err(invalid(InvalidKind::Access, "unexpected notification"));
         }
-        if !view.state.is_null()
-            && (!panel.access.contains(&PanelAccess::Storage)
-                || view.state.to_string().len() > STATE_BYTES)
+        if view.status.as_ref().is_some_and(|s| !tag(s))
+            || view.notify.as_deref().is_some_and(|s| !label(s))
         {
-            return Err(bad("unexpected or oversized saved state"));
+            return Err(bad("invalid status or notification"));
         }
-        if view.memory.to_string().len() > STATE_BYTES {
-            return Err(bad("oversized temporary state"));
+        if !view.state.is_null() && !panel.access.contains(&PanelAccess::Storage) {
+            return Err(invalid(InvalidKind::Access, "unexpected saved state"));
+        }
+        if view.memory.to_string().len() > STATE_BYTES || view.state.to_string().len() > STATE_BYTES
+        {
+            return Err(invalid(InvalidKind::StateSize, "oversized panel state"));
         }
         let mut filters = HashSet::new();
         if view.filters.iter().filter(|f| f.selected).count() > 1
-            || !view.filters.iter().all(|f| {
-                id(&f.id)
-                    && filters.insert(&f.id)
-                    && label(&f.label)
-                    && f.target.as_deref().is_none_or(|t| source(t).is_some())
-            })
+            || !view
+                .filters
+                .iter()
+                .all(|f| id(&f.id) && filters.insert(&f.id) && label(&f.label))
         {
             return Err(bad("invalid filters"));
+        }
+        if view
+            .filters
+            .iter()
+            .filter_map(|f| f.target.as_deref())
+            .any(|id| source(id).is_none())
+        {
+            return Err(invalid(InvalidKind::Target, "unknown filter target"));
         }
         let mut rows = HashSet::new();
         let mut groups = HashSet::new();
@@ -349,14 +372,21 @@ impl View {
                 }
                 let live = r.target.as_deref().and_then(&source);
                 if r.target.is_some() && live.is_none() {
-                    return Err(bad("unknown row target"));
+                    return Err(invalid(InvalidKind::Target, "unknown row target"));
                 }
-                if let Some(reply) = &r.reply
-                    && (live != Some(true)
-                        || reply.undo_ms > 60_000
-                        || !panel.access.contains(&PanelAccess::Reply))
-                {
-                    return Err(bad("a reply needs a current question and permission"));
+                if let Some(reply) = &r.reply {
+                    if !panel.access.contains(&PanelAccess::Reply) {
+                        return Err(invalid(InvalidKind::Access, "a reply needs permission"));
+                    }
+                    if live != Some(true) {
+                        return Err(invalid(
+                            InvalidKind::Target,
+                            "a reply needs a current question",
+                        ));
+                    }
+                    if reply.undo_ms > 60_000 {
+                        return Err(bad("the undo interval exceeds one minute"));
+                    }
                 }
             }
         }

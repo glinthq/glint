@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc, Mutex, OnceLock, PoisonError, Weak,
+    atomic::{AtomicU64, Ordering},
+};
 
 #[cfg(test)]
 mod tests;
@@ -66,8 +70,16 @@ impl Mailbox {
 
 /// The panel's data lives outside both the project and the installed extension.
 /// Construct paths from validated ids only, including on linked installs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StateFile(PathBuf);
+#[derive(Clone, Debug)]
+pub struct StateFile {
+    path: PathBuf,
+    writes: Arc<Mutex<u64>>,
+    generation: u64,
+}
+
+// Keep a path's lock alive through outstanding writes, even if the
+// extension was disabled and a new session has replaced the old one.
+type StateWriters = std::collections::HashMap<PathBuf, Weak<Mutex<u64>>>;
 
 impl StateFile {
     /// The store for this extension and panel under the application's data root.
@@ -86,13 +98,32 @@ impl StateFile {
             }
             dir.push(encoded);
         }
-        Some(Self(dir.join("state.json")))
+        static WRITERS: OnceLock<Mutex<StateWriters>> = OnceLock::new();
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let path = dir.join("state.json");
+        let mut writers = WRITERS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        writers.retain(|_, value| value.strong_count() > 0);
+        let writer = writers.entry(path.clone()).or_default();
+        let writes = writer.upgrade().unwrap_or_else(|| {
+            let lock = Arc::new(Mutex::new(0));
+            *writer = Arc::downgrade(&lock);
+            lock
+        });
+        Some(Self {
+            path,
+            writes,
+            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+        })
     }
 
     /// Reads the saved JSON on a background thread, with a hard size bound.
     pub fn read(&self) -> Result<Value, StateError> {
         use std::io::Read as _;
-        let file = match std::fs::File::open(&self.0) {
+        let _writer = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = match std::fs::File::open(&self.path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Value::Null),
             Err(e) => return Err(self.error(e)),
@@ -109,7 +140,13 @@ impl StateFile {
     pub fn save(&self, value: &Value) -> Result<(), StateError> {
         let text = value.to_string();
         self.check(text.len())?;
-        glint_settings::edit::write_atomic(&self.0, &text).map_err(|e| self.error(e))
+        let mut latest = self.writes.lock().unwrap_or_else(PoisonError::into_inner);
+        if *latest > self.generation {
+            return Ok(());
+        }
+        glint_settings::edit::write_atomic(&self.path, &text).map_err(|e| self.error(e))?;
+        *latest = self.generation;
+        Ok(())
     }
 
     fn check(&self, len: usize) -> Result<(), StateError> {
@@ -124,7 +161,7 @@ impl StateFile {
 
     fn error(&self, source: std::io::Error) -> StateError {
         StateError {
-            path: self.0.clone(),
+            path: self.path.clone(),
             source,
         }
     }

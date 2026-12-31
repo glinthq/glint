@@ -39,6 +39,18 @@ fn local_panel_state_is_scoped_bounded_and_survives_reopening() {
     assert_eq!(first.read().expect("after reset"), Value::Null);
 }
 
+#[test]
+fn a_retired_panel_cannot_save_over_its_replacement() {
+    let root = glint_platform::temp::run_dir("glint-base").join("panel_replace");
+    let old = StateFile::new(&root, "sample", "sample.one").expect("first");
+    old.save(&json!(1)).expect("first save");
+    let queued = old;
+    let new = StateFile::new(&root, "sample", "sample.one").expect("second");
+    new.save(&json!(2)).expect("new value");
+    queued.save(&json!(0)).expect("old write is superseded");
+    assert_eq!(new.read().expect("saved state"), json!(2));
+}
+
 fn view() -> Value {
     json!({"title":"Results","status":{"text":"2","tone":"warning"},
         "sections":[{"id":"first","title":"Live","rows":[
@@ -144,6 +156,26 @@ fn panel_objects_have_names_even_when_all_fields_have_defaults() {
         read(raw, &panel()).expect_err("positional JSON cannot silently reset saved state");
     }
     read(json!({"state":[1,2]}), &panel()).expect("state itself may be an array");
+}
+
+#[test]
+fn a_guest_error_names_its_panel_and_category() {
+    use glint_extensions::glint::panel::InvalidKind;
+    let mut p = panel();
+    p.access.retain(|a| a != &PanelAccess::Notifications);
+    for (value, kind) in [
+        (json!({"notify":"Message"}), InvalidKind::Access),
+        (json!({"memory":"x".repeat(65537)}), InvalidKind::StateSize),
+        (
+            json!({"filters":[{"id":"one","label":"One","target":"gone"}]}),
+            InvalidKind::Target,
+        ),
+        (json!([]), InvalidKind::Structure),
+    ] {
+        let error = read(value, &p).expect_err("invalid response");
+        assert_eq!(error.panel, p.id);
+        assert_eq!(error.kind, kind);
+    }
 }
 
 #[test]
