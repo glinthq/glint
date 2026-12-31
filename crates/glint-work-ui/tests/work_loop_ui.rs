@@ -14,7 +14,9 @@ use glint_tasks::Config;
 use glint_work_ui::{
     LoopNote, LoopSetup, Snapshot, TaskEntry, TaskPanel, WorkEvent, read_snapshot,
 };
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, px, size,
+};
 
 fn project(name: &str) -> PathBuf {
     let root = glint_platform::temp::run_dir(&format!("glint-work-ui-loop-{name}"));
@@ -71,6 +73,8 @@ fn the_loop_part(cx: &mut TestAppContext) {
     let root = project("part");
     let dir = task(&root, 70, "stage: in-progress");
     let (window, panel) = open(cx, TaskPanel::new);
+    // High enough for all eight rounds under what stands over them.
+    VisualTestContext::from_window(window, cx).simulate_resize(size(px(900.), px(900.)));
     let events = record::<TaskPanel, WorkEvent>(cx, &panel);
 
     // Off: one line, closed; opened, it wants a command.

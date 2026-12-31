@@ -89,6 +89,28 @@ pub fn choose(
     settle(cx, window);
 }
 
+/// Opens the list of the `Select` with this id and clicks its option called `label`.
+pub fn pick(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    id: impl Into<ElementId>,
+    label: &str,
+) {
+    click_id(cx, window, id);
+    cx.update_window(window, |_, window, cx| {
+        let mut list = window.within("select-list");
+        let called = |ix: &usize| {
+            let options = list.find_all(("select-option", *ix));
+            options.iter().any(|option| option.label() == Some(label))
+        };
+        let option = (0..60_usize).find(called);
+        let option = option.unwrap_or_else(|| panic!("the list has no {label:?}"));
+        list.click(("select-option", option), cx)
+    })
+    .expect("the window");
+    settle(cx, window);
+}
+
 /// Drags the element with the selector `from` onto the one with the selector `to`.
 pub fn drag(
     cx: &mut TestAppContext,

@@ -838,6 +838,8 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let mut working = 0;
         // The slots held on each machine: `local` is this one.
         let mut used: HashMap<String, usize> = HashMap::new();
+        // The tasks that hold them, with each task's machine.
+        let mut held_by: Vec<(u32, String)> = Vec::new();
         for stage in [Stage::Plan, Stage::InProgress] {
             let numbers: Vec<u32> = tasks
                 .iter()
@@ -879,7 +881,9 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 // The status bar counts what the queue counts: the slots held.
                 if holds_slot || (busy && !at_gate(number)) {
                     working += 1;
-                    *used.entry(self.machine_for(entry)).or_default() += 1;
+                    let machine = self.machine_for(entry);
+                    held_by.push((number, machine.clone()));
+                    *used.entry(machine).or_default() += 1;
                 }
                 candidates.push(Candidate {
                     number,
@@ -933,6 +937,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                 let machine = self.machine_for(entry);
                 if self.work().runner.opening_review.contains_key(&number) {
                     review_slots += 1;
+                    held_by.push((number, machine.clone()));
                     *used.entry(machine).or_default() += 1;
                     continue;
                 }
@@ -949,6 +954,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                             State::Working | State::NeedsYou
                         ) {
                             review_slots += 1;
+                            held_by.push((number, machine.clone()));
                             *used.entry(machine).or_default() += 1;
                         }
                     }
@@ -969,6 +975,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     && self.reviewer_slot(entry, &mut used, settings, cx)
                 {
                     review_slots += 1;
+                    held_by.push((number, self.machine_for(entry)));
                     self.open_review_chat(number, cx);
                 } else {
                     runs.insert(number, RunNote::Queued(Wait::Limit(limit)));
@@ -988,6 +995,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
                     };
                     if let Some(spot) = self.spot_for(entry, &mut used, &mut runs, settings, cx) {
                         self.take_task(number, spot, &project_settings, cx);
+                        held_by.push((number, self.machine_for(entry)));
                     }
                 }
                 // The reviewers' slots are part of the one limit the card names.
@@ -1045,6 +1053,7 @@ pub(super) trait WorkRunnerParts: WorkWindow {
         let roles_config = Self::roles_config(settings);
         // Where each task's agent is and how busy each machine is.
         self.work_mut().runner.machines.used = used;
+        self.work_mut().runner.machines.held_by = held_by;
         let machine_counts = self.machine_counts(settings, cx);
         let away = self.work().runner.machines.away.clone();
         let moves = self.work().runner.machines.moves_failed.clone();

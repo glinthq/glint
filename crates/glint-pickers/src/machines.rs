@@ -981,6 +981,23 @@ impl Checked {
     }
 }
 
+/// What `program --version` says on `machine`; `None` when it is not there. An error only when the
+/// machine itself does not answer. Blocking.
+pub fn version_there(machine: &Machine, program: &str) -> Result<Option<String>, Refusal> {
+    let output = match machine.run(&Command::new(program).arg("--version")) {
+        Ok(output) => output,
+        Err(
+            lost @ (remote::Error::Unreachable(_)
+            | remote::Error::VersionsDiffer(_)
+            | remote::Error::Start(_)),
+        ) => return Err(lost.into()),
+        Err(_) => return Ok(None),
+    };
+    let said = String::from_utf8_lossy(&output.stdout);
+    let first = said.lines().next().unwrap_or_default().trim();
+    Ok((!first.is_empty()).then(|| first.to_owned()))
+}
+
 /// Machines: Check — `ssh` to the machine, then `git --version` and each CLI's version
 /// there.
 pub fn check(settings: &MachineSettings, ssh: &Path, data: &Path) -> Checked {
@@ -1003,20 +1020,7 @@ pub fn check(settings: &MachineSettings, ssh: &Path, data: &Path) -> Checked {
             };
         }
     };
-    let version = |program: &str| -> Option<String> {
-        machine
-            .run(&Command::new(program).arg("--version"))
-            .ok()
-            .map(|output| {
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
-            })
-            .filter(|version| !version.is_empty())
-    };
+    let version = |program: &str| version_there(&machine, program).ok().flatten();
     let program = |configured: &str, name: &str| {
         if configured.trim().is_empty() {
             name.to_string()

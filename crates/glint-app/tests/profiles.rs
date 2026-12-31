@@ -368,6 +368,35 @@ fn the_page_lists_profiles(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| workspace.read(cx).profiles_picker().is_none()));
 }
 
+/// The page is about accounts: a machine of the settings is not on it, nothing there adds one, and
+/// no profile signs in on another machine.
+#[gpui_kit::test]
+fn has_only_accounts(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let claude = Claude::new(&[]);
+    let (workspace, mut cx) = claude.window(&project, &claude.profiles(), cx);
+    let cx = &mut cx;
+    let machines = json!([{"id": "pc", "name": "Home PC", "ssh": "pc", "folder": "/work"}]);
+    let settings = json!({
+        "glint.agent.claudePath": claude.0.path("claude"),
+        "glint.agent.codexPath": "/nonexistent/codex",
+        "glint.agent.profiles": claude.profiles(),
+        "glint.machines": machines,
+    });
+    common::settings(&settings.to_string(), cx);
+    let page = open_page(&workspace, cx);
+    let names: Vec<String> = rows(&page, cx).into_iter().map(|(name, ..)| name).collect();
+    assert_eq!(names, ["Claude Code", "Codex", "Claude · work", "home"]);
+    keys("down down", cx);
+    assert_eq!(buttons(cx), ["Sign In", "Pause", "Rename…", "Remove…"]);
+    let adds = cx.update(|window, _| {
+        let adds = (0..9_usize).map_while(|ix| window.try_find(("profiles-add", ix)));
+        let said = adds.map(|button| button.label().expect("its words").to_owned());
+        said.collect::<Vec<_>>()
+    });
+    assert_eq!(adds, ["Claude Profile", "Codex Profile"]);
+}
+
 /// Sign In opens a chat of that profile, which signs in there, and Sign Out acts on that profile's
 /// folder alone.
 #[gpui_kit::test]

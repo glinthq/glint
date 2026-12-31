@@ -199,6 +199,29 @@ pub fn pair(address: SocketAddr, code: &str, me: &PairInfo) -> Result<PairInfo, 
     pair_over(&mut stream, code, me)
 }
 
+/// Whether the host at `address` shows a code now, so that a code typed here would be asked of it.
+/// It begins a pairing and hangs up at the host's first answer: no code is guessed, so none of the
+/// host's tries is used up. Blocking.
+pub fn shows_code(address: SocketAddr, version: &str) -> bool {
+    fn ask(address: SocketAddr, version: &str) -> io::Result<Frame> {
+        let mut stream = TcpStream::connect_timeout(&address, STEP)?;
+        stream.set_read_timeout(Some(STEP))?;
+        stream.set_nodelay(true).ok();
+        let (_, outbound) = Spake2::<Ed25519Group>::start_a(
+            &Password::new(b""),
+            &SpakeIdentity::new(CLIENT_ID),
+            &SpakeIdentity::new(HOST_ID),
+        );
+        stream.write_all(MAGIC)?;
+        let version = version.to_string();
+        wire::write_frame(&mut stream, &Frame::Control(Msg::Pair { version }))?;
+        wire::write_frame(&mut stream, &Frame::Body(outbound))?;
+        wire::read_frame_up_to(&mut stream, wire::MAX_PAIRING_FRAME)
+    }
+    // A host with a code answers with its half of the exchange, one without says so.
+    matches!(ask(address, version), Ok(Frame::Body(_)))
+}
+
 /// [`pair`] over a stream already open.
 pub(crate) fn pair_over(
     stream: &mut TcpStream,

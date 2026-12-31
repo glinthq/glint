@@ -127,7 +127,7 @@ impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
     }
 
     fn is_disabled(&self, ix: usize) -> bool {
-        matches!(self.rows.get(ix), Some(Choice::Machine(row)) if row.cannot)
+        matches!(self.rows.get(ix), Some(Choice::Machine(row)) if row.cannot.is_some())
     }
 
     fn render_match(
@@ -159,7 +159,7 @@ impl<W: WorkWindow> PickerDelegate for WorkPicker<W> {
                 .flex()
                 .flex_1()
                 .min_w_0()
-                .when(machine.cannot, |row| row.opacity(0.5))
+                .when(machine.cannot.is_some(), |row| row.opacity(0.5))
                 .child(row.detail(machine.detail.clone()))
                 .into_any_element(),
             Choice::Kept(_, _, detail) => row.detail(detail.clone()).into_any_element(),

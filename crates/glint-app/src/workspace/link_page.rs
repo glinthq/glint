@@ -1,19 +1,20 @@
-//! The workspace's side of the pairing pages: **Let agents use this PC** (`glint.host.toggle`,
-//! `glint.host.pair`), **Connect by Code** (`glint.machines.connect`) and **Add Machine**
-//! (`glint.machines.add`). What the rows say comes from the settings, the host ([`crate::hosting`])
-//! and what was found or checked in the background; a chosen row's [`Act`] is done here.
+//! The workspace's side of two pages:
+//!
+//! - **Let agents use this PC** (`glint.host.toggle`, `glint.host.pair`): the card of a computer
+//!   that runs another Glint's agents ([`HostCard`]). What it shows comes from the settings and the
+//!   host ([`crate::hosting`]).
+//! - **Add over SSH**, which the Machines page leads to ([`SshPicker`]).
 
 use std::time::Duration;
 
 use glint_l10n::{Locale, tr, trn};
-use glint_link::find::{Found, Via};
 use glint_platform::Platform;
 use glint_settings::settings::GlintSettings;
 use glint_ui::IconName;
 use glint_ui::picker::{Picker, PickerOverlay};
 use gpui_kit::{
     AnyElement, AppContext as _, ClipboardItem, Context, DismissEvent, Entity, FocusHandle,
-    IntoElement, Subscription, Task, Window,
+    Focusable as _, IntoElement, Subscription, Task, Window,
 };
 
 use super::Workspace;
@@ -21,7 +22,8 @@ use crate::hosting::{self, HostState};
 use glint_base::config;
 use glint_base::notifications::Notification;
 use glint_pickers::add_machine::{self, Tried};
-use glint_pickers::link_picker::{Act, CodeShown, LinkPicker, Page, Row};
+use glint_pickers::host_card::{HostAct, HostCard, Hosting, PairedRow};
+use glint_pickers::ssh_picker::{Act, Row, SshPicker};
 
 gpui_kit::actions!(
     workspace,
@@ -30,8 +32,6 @@ gpui_kit::actions!(
         HostToggle,
         /// Host: Pair a Mac: the host page with a new code.
         HostPair,
-        /// Machines: Connect by Code.
-        MachinesConnect,
     ]
 );
 
@@ -40,41 +40,24 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn gpui_kit::Action>)> {
     vec![
         ("glint.host.toggle", Box::new(HostToggle)),
         ("glint.host.pair", Box::new(HostPair)),
-        ("glint.machines.connect", Box::new(MachinesConnect)),
     ]
 }
 
-/// How often an open page is drawn again (the code's countdown, the paired Glints).
+/// How often the open host page is drawn again (the code's countdown, the paired Glints).
 const REFILL_EVERY: Duration = Duration::from_secs(1);
-
-/// The machines key Connect by Code and Add Machine write.
-const MACHINES_KEY: &str = "glint.machines";
 
 /// The open page and what it found.
 #[derive(Default)]
 pub(crate) struct LinkPageState {
-    picker: Option<(
-        Entity<Picker<LinkPicker>>,
-        Option<FocusHandle>,
-        Subscription,
-    )>,
-    /// What is missing here for agents, once looked at.
-    missing: Option<Vec<&'static str>>,
-    /// The hosts found, while Connect by Code looks.
-    found: Vec<Found>,
-    /// Connect by Code is looking for hosts.
-    searching: bool,
-    /// Connect by Code is pairing.
-    pairing: bool,
-    /// What the last pairing said, when it failed.
-    connect_status: Option<String>,
+    host: Option<(Entity<HostCard>, Option<FocusHandle>)>,
+    ssh: Option<(Entity<Picker<SshPicker>>, Option<FocusHandle>, Subscription)>,
     /// The hosts of `~/.ssh/config`.
     ssh_hosts: Vec<String>,
-    /// The target Add Machine checks now.
+    /// The target Add over SSH checks now.
     checking: Option<String>,
     /// What the last check found.
     tried: Option<Tried>,
-    /// A scene's: nothing is looked for or checked (glint-shot).
+    /// A scene's: nothing is read or checked (glint-shot).
     stood_in: bool,
     _refill: Option<Task<()>>,
 }
@@ -85,49 +68,14 @@ pub(crate) fn link_listeners(
     cx: &mut Context<Workspace>,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     use gpui_kit::InteractiveElement as _;
-    root.on_action(
-        cx.listener(|this, _: &HostToggle, window, cx| this.open_link_page(Page::Host, window, cx)),
-    )
-    .on_action(cx.listener(|this, _: &HostPair, window, cx| {
-        this.open_link_page(Page::Host, window, cx);
-        this.link_act(Act::NewCode, window, cx);
-    }))
-    .on_action(cx.listener(|this, _: &MachinesConnect, window, cx| {
-        this.open_link_page(Page::Connect, window, cx)
-    }))
-}
-
-/// "Mac", "PC" or "computer": what the other side of a pairing is called from `here`.
-fn other_side(here: Platform, locale: Locale) -> String {
-    match here {
-        Platform::Windows => tr!(locale, "Mac").to_string(),
-        Platform::Mac | Platform::Linux => tr!(locale, "computer").to_string(),
-    }
-}
-
-/// The command that installs `program` here, as Glint offers it elsewhere.
-fn install_command(program: &str, platform: Platform) -> Option<String> {
-    match program {
-        "Claude Code" => Some(
-            glint_agent::Agent::Claude
-                .install_command_on(platform)
-                .to_string(),
-        ),
-        "Codex" => Some(
-            glint_agent::Agent::Codex
-                .install_command_on(platform)
-                .to_string(),
-        ),
-        "git" => Some(
-            match platform {
-                Platform::Mac => "xcode-select --install",
-                Platform::Windows => "winget install --id Git.Git -e",
-                Platform::Linux => "sudo apt install git",
+    root.on_action(cx.listener(|this, _: &HostToggle, window, cx| this.open_host_page(window, cx)))
+        .on_action(cx.listener(|this, _: &HostPair, window, cx| {
+            this.open_host_page(window, cx);
+            // With hosting off the page's switch is what to press.
+            if config::settings(cx).glint.host_enabled {
+                this.host_act(HostAct::NewCode, window, cx);
             }
-            .to_string(),
-        ),
-        _ => None,
-    }
+        }))
 }
 
 /// "5 minutes ago" for a moment `then` seconds since 1970, at `now`.
@@ -165,113 +113,31 @@ fn ago(then: u64, now: u64, locale: Locale) -> String {
     }
 }
 
-/// The host page: the switch, the folder, keeping running, what is missing, Pair, and the
-/// paired Glints. Its status line and the code shown.
-pub fn host_rows(
+/// What the host page shows, as the settings and the host say at `now`.
+fn hosting_shown(
     settings: &GlintSettings,
     state: &HostState,
-    missing: Option<&[&'static str]>,
     here: Platform,
     now: u64,
     locale: Locale,
-) -> (Vec<Row>, Option<String>, Option<CodeShown>) {
-    let on_off = |on: bool| {
-        if on {
-            tr!(locale, "On").to_string()
-        } else {
-            tr!(locale, "Off").to_string()
-        }
-    };
-    let mut rows = vec![
-        Row::new(
-            tr!(locale, "Let agents use this PC").to_string(),
-            IconName::Server,
-            Act::ToggleHost,
-        )
-        .detail(tr!(locale, "Another Glint you pair runs its tasks here").to_string())
-        .trailing(on_off(settings.host_enabled)),
-        Row::new(
-            tr!(locale, "Folder for projects").to_string(),
-            IconName::FolderOpen,
-            Act::ChooseFolder,
-        )
-        .detail(settings.host_folder.clone())
-        .trailing(tr!(locale, "Change…").to_string()),
-        Row::new(
-            tr!(locale, "Keep running after Glint is closed").to_string(),
-            IconName::Clock,
-            Act::ToggleBackground,
-        )
-        .detail(tr!(locale, "Starts when you sign in, with no window").to_string())
-        .trailing(on_off(settings.host_background)),
-        Row::new(
-            tr!(locale, "Only when nobody is using this PC").to_string(),
-            IconName::User,
-            Act::ToggleIdle,
-        )
-        .detail(
-            tr!(
+) -> Hosting {
+    let paired = state.paired.iter().map(|paired| {
+        let mut detail = ago(paired.last_seen, now, locale);
+        if paired.agents > 0 {
+            let agents = trn!(
                 locale,
-                "New tasks start after 10 minutes without keyboard or mouse"
-            )
-            .to_string(),
-        )
-        .trailing(on_off(settings.host_only_when_idle)),
-    ];
-    for program in missing.unwrap_or_default() {
-        if let Some(command) = install_command(program, here) {
-            rows.push(
-                Row::new(
-                    tr!(locale, "{program} is missing here", program = *program),
-                    IconName::TriangleAlert,
-                    Act::Install(command),
-                )
-                .trailing(tr!(locale, "Install").to_string()),
+                paired.agents,
+                "{n} agent here now",
+                "{n} agents here now"
             );
+            detail = format!("{detail} · {agents}");
         }
-    }
-    if settings.host_enabled {
-        let other = other_side(here, locale);
-        rows.push(
-            Row::new(
-                tr!(locale, "Pair a {other}", other = other),
-                IconName::Lock,
-                Act::NewCode,
-            )
-            .detail(tr!(locale, "Shows a code to type there").to_string())
-            .trailing(if state.code.is_some() {
-                tr!(locale, "New Code").to_string()
-            } else {
-                tr!(locale, "Show Code").to_string()
-            }),
-        );
-        if !state.paired.is_empty() {
-            rows.push(Row::heading(tr!(locale, "Paired machines").to_string()));
-            for paired in &state.paired {
-                let mut detail = ago(paired.last_seen, now, locale);
-                if paired.agents > 0 {
-                    detail = format!(
-                        "{detail} · {}",
-                        trn!(
-                            locale,
-                            paired.agents,
-                            "{n} agent here now",
-                            "{n} agents here now"
-                        )
-                    );
-                }
-                rows.push(
-                    Row::new(
-                        paired.name.clone(),
-                        IconName::Server,
-                        Act::Disconnect(paired.key.clone()),
-                    )
-                    .detail(detail)
-                    .trailing(tr!(locale, "Disconnect").to_string()),
-                );
-            }
+        PairedRow {
+            key: paired.key.clone(),
+            name: paired.name.clone(),
+            detail,
         }
-    }
+    });
     let status = if let Some(error) = &state.error {
         Some(error.clone())
     } else if let Some(theirs) = &state.other_version {
@@ -283,97 +149,26 @@ pub fn host_rows(
         ))
     } else if state.code_ran_out {
         Some(tr!(locale, "The code ran out. Press Show Code for a new one.").to_string())
-    } else if settings.host_enabled && state.listening {
-        Some(tr!(
-            locale,
-            "Listening on port {port}",
-            port = settings.host_port
-        ))
     } else {
         None
     };
-    let code = state.code.as_ref().map(|(code, left)| CodeShown {
-        code: code.clone(),
-        left: *left,
-        hint: tr!(
-            locale,
-            "Type this code in Glint on your {other}: Machines → Connect by Code",
-            other = other_side(here, locale)
-        ),
-    });
-    (rows, status, code)
+    Hosting {
+        for_a_mac: here.is_windows(),
+        on: settings.host_enabled,
+        background: settings.host_background,
+        idle: settings.host_only_when_idle,
+        folder: settings.host_folder.clone(),
+        code: state.code.clone(),
+        status,
+        paired: if settings.host_enabled {
+            paired.collect()
+        } else {
+            Vec::new()
+        },
+    }
 }
 
-/// Connect by Code: the hosts found, and the status line.
-pub fn connect_rows(
-    found: &[Found],
-    searching: bool,
-    pairing: bool,
-    failed: Option<&str>,
-    locale: Locale,
-) -> (Vec<Row>, Option<String>) {
-    let mut rows = Vec::new();
-    if !found.is_empty() {
-        rows.push(Row::heading(tr!(locale, "Found").to_string()));
-        for host in found {
-            let via = match host.via {
-                Via::Local => tr!(locale, "this network").to_string(),
-                Via::Tailscale => tr!(locale, "Tailscale").to_string(),
-            };
-            let address = host
-                .addresses
-                .first()
-                .map(|address| format!(" · {address}"))
-                .unwrap_or_default();
-            rows.push(
-                Row::new(host.name.clone(), IconName::Server, Act::Nothing)
-                    .detail(format!("{via}{address}")),
-            );
-        }
-    }
-    if !searching {
-        rows.push(
-            Row::new(
-                tr!(locale, "Look again").to_string(),
-                IconName::RotateCw,
-                Act::Search,
-            )
-            .detail(if found.is_empty() {
-                tr!(
-                    locale,
-                    "On the PC: Host: Let Agents Use This PC, then Pair a Mac"
-                )
-                .to_string()
-            } else {
-                String::new()
-            }),
-        );
-    }
-    let status = if pairing {
-        tr!(locale, "Pairing…").to_string()
-    } else if let Some(failed) = failed {
-        failed.to_string()
-    } else if searching {
-        tr!(locale, "Looking for computers with Glint…").to_string()
-    } else if found.is_empty() {
-        tr!(
-            locale,
-            "No computer with Glint was found on this network or on Tailscale."
-        )
-        .to_string()
-    } else {
-        trn!(
-            locale,
-            found.len(),
-            "{n} computer found. Type the code it shows.",
-            "{n} computers found. Type the code one of them shows."
-        )
-    };
-    (rows, Some(status))
-}
-
-/// Add Machine: Connect by Code first, the hosts of `~/.ssh/config`, the target typed, and
-/// what the last check found.
+/// Add over SSH: what the last check found, the target typed, and the hosts of `~/.ssh/config`.
 pub fn add_rows(
     ssh_hosts: &[String],
     query: &str,
@@ -405,14 +200,6 @@ pub fn add_rows(
             Act::Target(tried.settings.ssh.clone()),
         ));
     }
-    rows.push(
-        Row::new(
-            tr!(locale, "Connect by Code").to_string(),
-            IconName::Lock,
-            Act::ConnectByCode,
-        )
-        .detail(tr!(locale, "For a computer with Glint: no SSH to set up").to_string()),
-    );
     let typed = query.trim();
     if !typed.is_empty() && !ssh_hosts.iter().any(|host| host == typed) {
         rows.push(
@@ -438,24 +225,139 @@ pub fn add_rows(
 }
 
 impl Workspace {
-    /// Opens one of the pairing pages, in place of one open now.
-    pub fn open_link_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((picker, ..)) = &self.popups.link_page.picker
-            && picker.read(cx).delegate.page() == page
-        {
+    /// Opens "Let agents use this PC"; an open one stays.
+    pub fn open_host_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.popups.link_page.host.is_some() {
             return;
         }
-        self.close_link_page(window, cx);
-        self.close_popup(window, cx);
-        self.clear_overlay(window, cx);
+        self.close_for_page(window, cx);
         let workspace = cx.entity().downgrade();
-        let host: glint_pickers::link_picker::LinkHost =
+        let host: glint_pickers::host_card::HostCardHost =
             std::rc::Rc::new(move |act, window, cx| {
                 workspace
-                    .update(cx, |this, cx| this.link_act(act, window, cx))
+                    .update(cx, |this, cx| this.host_act(act, window, cx))
                     .ok();
             });
-        let delegate = LinkPicker::new(page, Some(host), glint_ui::locale(cx));
+        let shown = self.host_page_shown(cx);
+        let card = cx.new(|cx| HostCard::new(shown, host, window, cx));
+        let return_focus = window.focused(cx);
+        window.focus(&card.focus_handle(cx), cx);
+        self.popups.link_page.host = Some((card, return_focus));
+        if !self.popups.link_page.stood_in {
+            self.popups.link_page._refill = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(REFILL_EVERY).await;
+                    let refilled = this.update(cx, |this, cx| this.refill_host_page(cx));
+                    if refilled.is_err() {
+                        break;
+                    }
+                }
+            }));
+        }
+        cx.notify();
+    }
+
+    /// Closes what else is open over the window, for a page of machines.
+    pub(super) fn close_for_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_link_page(window, cx);
+        self.close_machines(window, cx);
+        self.close_profiles(window, cx);
+        self.close_popup(window, cx);
+        self.clear_overlay(window, cx);
+    }
+
+    /// Closes the host page or Add over SSH, giving the focus back.
+    pub fn close_link_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.popups.link_page;
+        state._refill = None;
+        let host = state.host.take().map(|(_, focus)| focus);
+        let ssh = state.ssh.take().map(|(_, focus, _)| focus);
+        if let Some(return_focus) = host.or(ssh) {
+            match return_focus {
+                Some(handle) => window.focus(&handle, cx),
+                None => self.focus_editor(window, cx),
+            }
+            cx.notify();
+        }
+    }
+
+    /// The open host page (to draw, and for tests).
+    pub fn host_page(&self) -> Option<&Entity<HostCard>> {
+        self.popups.link_page.host.as_ref().map(|(card, _)| card)
+    }
+
+    /// The open Add over SSH (tests and scenes).
+    pub fn ssh_page(&self) -> Option<&Entity<Picker<SshPicker>>> {
+        self.popups.link_page.ssh.as_ref().map(|(ssh, ..)| ssh)
+    }
+
+    fn host_page_shown(&self, cx: &Context<Self>) -> Hosting {
+        hosting_shown(
+            &config::settings(cx).glint,
+            &hosting::state(cx),
+            glint_theme::platform(cx),
+            seconds_now(),
+            glint_ui::locale(cx),
+        )
+    }
+
+    /// Draws the host page again from what is known now.
+    pub(super) fn refill_host_page(&mut self, cx: &mut Context<Self>) {
+        if let Some(card) = self.host_page().cloned() {
+            let shown = self.host_page_shown(cx);
+            card.update(cx, |card, cx| card.set(shown, cx));
+        }
+    }
+
+    /// Does what the host page was asked for.
+    pub(super) fn host_act(&mut self, act: HostAct, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            // One switch: Glint goes on after its window is closed, and a code is shown at once.
+            // `glint.host.enabled` is written while the other is on, so that the host starts once.
+            HostAct::Host(true) => {
+                self.write_link_setting("glint.host.background", true.into(), cx);
+                self.write_link_setting("glint.host.enabled", true.into(), cx);
+                hosting::sync(cx);
+                hosting::code_when_up(cx);
+            }
+            HostAct::Host(false) => {
+                self.write_link_setting("glint.host.enabled", false.into(), cx);
+                self.write_link_setting("glint.host.background", false.into(), cx);
+                hosting::sync(cx);
+            }
+            HostAct::Background(on) => {
+                self.write_link_setting("glint.host.background", on.into(), cx);
+            }
+            HostAct::Idle(on) => {
+                self.write_link_setting("glint.host.onlyWhenIdle", on.into(), cx);
+            }
+            HostAct::ChooseFolder => self.choose_host_folder(window, cx),
+            HostAct::NewCode => {
+                if let Err(why) = hosting::new_code(cx) {
+                    self.notify(Notification::error(why.to_string()), cx);
+                }
+            }
+            HostAct::Disconnect(key) => hosting::disconnect(&key, cx),
+            HostAct::Close => self.close_link_page(window, cx),
+        }
+        self.refill_host_page(cx);
+    }
+
+    /// Opens Add over SSH; `target`: one to check at once.
+    pub fn open_ssh_page(
+        &mut self,
+        target: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_for_page(window, cx);
+        let workspace = cx.entity().downgrade();
+        let host: glint_pickers::ssh_picker::SshHost = std::rc::Rc::new(move |act, window, cx| {
+            workspace
+                .update(cx, |this, cx| this.ssh_act(act, window, cx))
+                .ok();
+        });
+        let delegate = SshPicker::new(Some(host), glint_ui::locale(cx));
         let animate = self.options.animate;
         let picker = cx.new(|cx| {
             let picker = Picker::new(delegate, window, cx);
@@ -471,170 +373,88 @@ impl Workspace {
                 this.close_link_page(window, cx);
             });
         picker.update(cx, |picker, cx| picker.focus(window, cx));
-        self.popups.link_page.picker = Some((picker, return_focus, subscription));
-        self.popups.link_page.connect_status = None;
+        // The target typed is a row of its own.
+        cx.observe(&picker, |this, _, cx| this.refill_ssh_page(cx))
+            .detach();
+        self.popups.link_page.ssh = Some((picker, return_focus, subscription));
         self.popups.link_page.tried = None;
         if !self.popups.link_page.stood_in {
-            match page {
-                Page::Host => self.look_for_missing(window, cx),
-                Page::Connect => self.search_hosts(window, cx),
-                Page::Add => self.read_ssh_hosts(window, cx),
-            }
-            let refill = cx.spawn_in(window, async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(REFILL_EVERY).await;
-                    let open = this
-                        .update_in(cx, |this, window, cx| {
-                            this.refill_link_page(window, cx);
-                            this.popups.link_page.picker.is_some()
-                        })
-                        .unwrap_or(false);
-                    if !open {
-                        break;
-                    }
-                }
-            });
-            self.popups.link_page._refill = Some(refill);
+            self.read_ssh_hosts(cx);
         }
-        self.refill_link_page(window, cx);
+        if let Some(target) = target {
+            self.check_target(target, window, cx);
+        }
+        self.refill_ssh_page(cx);
         cx.notify();
     }
 
-    /// Closes the page, giving the focus back.
-    pub fn close_link_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.popups.link_page._refill = None;
-        if let Some((_, return_focus, _)) = self.popups.link_page.picker.take() {
-            match return_focus {
-                Some(handle) => window.focus(&handle, cx),
-                None => self.focus_editor(window, cx),
-            }
-            cx.notify();
-        }
-    }
-
-    /// The open page (tests and scenes).
-    pub fn link_page(&self) -> Option<&Entity<Picker<LinkPicker>>> {
-        self.popups
-            .link_page
-            .picker
-            .as_ref()
-            .map(|(picker, ..)| picker)
-    }
-
-    /// A scene's page: what was found and checked is `found`, `ssh_hosts`, `tried` and
-    /// `failed`, and nothing is looked for (glint-shot).
-    pub fn stand_in_link_page(
-        &mut self,
-        found: Vec<Found>,
-        ssh_hosts: Vec<String>,
-        tried: Option<Tried>,
-        failed: Option<String>,
-        missing: Vec<&'static str>,
-    ) {
-        self.popups.link_page.stood_in = true;
-        self.popups.link_page.found = found;
-        self.popups.link_page.ssh_hosts = ssh_hosts;
-        self.popups.link_page.tried = tried;
-        self.popups.link_page.connect_status = failed;
-        self.popups.link_page.missing = Some(missing);
-        self.popups.link_page.searching = false;
-    }
-
-    /// Draws the page's rows again from what is known now.
-    pub(super) fn refill_link_page(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(picker) = self.link_page().cloned() else {
+    /// Draws the rows of Add over SSH again from what is known now.
+    fn refill_ssh_page(&mut self, cx: &mut Context<Self>) {
+        let Some(picker) = self.ssh_page().cloned() else {
             return;
         };
-        let locale = glint_ui::locale(cx);
-        let page = picker.read(cx).delegate.page();
         let query = picker.read(cx).delegate.query().to_string();
-        let (rows, status, code) = match page {
-            Page::Host => host_rows(
-                &config::settings(cx).glint,
-                &hosting::state(cx),
-                self.popups.link_page.missing.as_deref(),
-                Platform::native(),
-                glint_link_now(),
-                locale,
-            ),
-            Page::Connect => {
-                let (rows, status) = connect_rows(
-                    &self.popups.link_page.found,
-                    self.popups.link_page.searching,
-                    self.popups.link_page.pairing,
-                    self.popups.link_page.connect_status.as_deref(),
-                    locale,
-                );
-                (rows, status, None)
-            }
-            Page::Add => {
-                let (rows, status) = add_rows(
-                    &self.popups.link_page.ssh_hosts,
-                    &query,
-                    self.popups.link_page.checking.as_deref(),
-                    self.popups.link_page.tried.as_ref(),
-                    locale,
-                );
-                (rows, status, None)
-            }
-        };
+        let (rows, status) = add_rows(
+            &self.popups.link_page.ssh_hosts,
+            &query,
+            self.popups.link_page.checking.as_deref(),
+            self.popups.link_page.tried.as_ref(),
+            glint_ui::locale(cx),
+        );
         picker.update(cx, |picker, cx| {
-            picker.delegate.set(rows, status, code);
-            cx.notify();
+            if picker.delegate.set(rows, status) {
+                cx.notify();
+            }
         });
     }
 
-    /// Does what a chosen row says.
-    pub(super) fn link_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
-        let locale = glint_ui::locale(cx);
+    fn ssh_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
         match act {
             Act::Nothing => {}
-            Act::ToggleHost => {
-                let on = !config::settings(cx).glint.host_enabled;
-                self.write_link_setting("glint.host.enabled", serde_json::json!(on), cx);
-            }
-            Act::ToggleBackground => {
-                let on = !config::settings(cx).glint.host_background;
-                self.write_link_setting("glint.host.background", serde_json::json!(on), cx);
-            }
-            Act::ToggleIdle => {
-                let on = !config::settings(cx).glint.host_only_when_idle;
-                self.write_link_setting("glint.host.onlyWhenIdle", serde_json::json!(on), cx);
-            }
-            Act::ChooseFolder => self.choose_host_folder(window, cx),
-            Act::Install(command) => {
-                self.close_link_page(window, cx);
-                self.run_in_terminal(&command, window, cx);
-            }
-            Act::NewCode => {
-                if let Err(why) = hosting::new_code(cx) {
-                    self.notify(Notification::error(why.to_string()), cx);
-                }
-            }
-            Act::Disconnect(key) => hosting::disconnect(&key, cx),
-            Act::Pair(code) => self.pair_with_code(code, window, cx),
-            Act::Search => self.search_hosts(window, cx),
-            Act::ConnectByCode => self.open_link_page(Page::Connect, window, cx),
             Act::Target(target) => self.check_target(target, window, cx),
-            Act::Copy(text) => {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.notify(Notification::info(tr!(locale, "Copied").to_string()), cx);
-            }
-            Act::Update => glint_base::updater::check_now(true, cx),
+            Act::Copy(text) => self.copy_from_page(text, cx),
         }
-        self.refill_link_page(window, cx);
+        self.refill_ssh_page(cx);
     }
 
-    fn write_link_setting(&mut self, key: &str, value: serde_json::Value, cx: &mut Context<Self>) {
-        if let Err(error) = config::write_user_setting(key, value, cx) {
-            self.notify(
-                Notification::error(
-                    tr!(glint_ui::locale(cx), "Could not write the setting").to_string(),
-                )
-                .message(error.to_string()),
-                cx,
-            );
-        }
+    /// Puts `text` on the clipboard, saying so.
+    pub(super) fn copy_from_page(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let copied = tr!(glint_ui::locale(cx), "Copied").to_string();
+        self.notify(Notification::info(copied), cx);
+    }
+
+    /// A scene's pages: Add over SSH knows `ssh_hosts` and found `tried`, and nothing is read or
+    /// checked (glint-shot).
+    pub fn stand_in_link_page(&mut self, ssh_hosts: Vec<String>, tried: Option<Tried>) {
+        self.popups.link_page.stood_in = true;
+        self.popups.link_page.ssh_hosts = ssh_hosts;
+        self.popups.link_page.tried = tried;
+    }
+
+    /// Writes `key` of the user's settings, saying when it could not be; whether it was.
+    pub(super) fn write_link_setting(
+        &mut self,
+        key: &str,
+        value: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let written = config::write_user_setting(key, value, cx);
+        self.say_if_not_written(written, cx)
+    }
+
+    /// Says why a setting could not be written; whether it was.
+    pub(super) fn say_if_not_written(
+        &mut self,
+        written: anyhow::Result<()>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Err(error) = written else {
+            return true;
+        };
+        let title = tr!(glint_ui::locale(cx), "Could not write the setting").to_string();
+        self.notify(Notification::error(title).message(error.to_string()), cx);
+        false
     }
 
     fn choose_host_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -654,150 +474,34 @@ impl Workspace {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            this.update_in(cx, |this, window, cx| {
+            this.update(cx, |this, cx| {
                 this.write_link_setting(
                     "glint.host.folder",
                     serde_json::json!(path.display().to_string()),
                     cx,
                 );
-                this.refill_link_page(window, cx);
+                this.refill_host_page(cx);
             })
             .ok();
         })
         .detach();
     }
 
-    fn look_for_missing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settings = &config::settings(cx).glint;
-        let claude = settings.agent_claude_path.clone().unwrap_or_default();
-        let codex = settings.agent_codex_path.clone().unwrap_or_default();
-        let looked =
-            cx.background_spawn(async move { glint_base::link::missing_here(&claude, &codex) });
-        cx.spawn_in(window, async move |this, cx| {
-            let missing = looked.await;
-            this.update_in(cx, |this, window, cx| {
-                this.popups.link_page.missing = Some(missing);
-                this.refill_link_page(window, cx);
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn search_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popups.link_page.searching {
-            return;
-        }
-        self.popups.link_page.searching = true;
-        self.popups.link_page.connect_status = None;
-        let port = config::settings(cx).glint.host_port;
-        let searched = cx.background_spawn(async move { glint_base::link::find_hosts(port) });
-        cx.spawn_in(window, async move |this, cx| {
-            let found = searched.await;
-            this.update_in(cx, |this, window, cx| {
-                this.popups.link_page.searching = false;
-                this.popups.link_page.found = found;
-                if let Some((picker, ..)) = &this.popups.link_page.picker {
-                    picker.update(cx, |picker, _| picker.delegate.forget_tried());
-                }
-                this.refill_link_page(window, cx);
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    fn pair_with_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.popups.link_page.pairing || self.popups.link_page.stood_in {
-            return;
-        }
-        let Some(data) = glint_base::persistence::data_dir() else {
-            return;
-        };
-        let locale = glint_ui::locale(cx);
-        let found = self.popups.link_page.found.clone();
-        let port = config::settings(cx).glint.host_port;
-        let taken: Vec<String> = config::settings(cx)
-            .glint
-            .machines
-            .iter()
-            .map(|machine| machine.id.clone())
-            .collect();
-        self.popups.link_page.pairing = true;
-        self.popups.link_page.connect_status = None;
-        let paired = cx.background_spawn(async move {
-            // A code typed before the search ended waits for it, once.
-            let found = if found.is_empty() {
-                glint_base::link::find_hosts(port)
-            } else {
-                found
-            };
-            glint_base::link::connect_by_code(&data, &code, &found, &taken)
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let paired = paired.await;
-            this.update_in(cx, |this, window, cx| {
-                this.popups.link_page.pairing = false;
-                match paired {
-                    Ok(connected) => {
-                        let entry = glint_base::link::entry(&connected.settings);
-                        let written = config::update_user_setting(
-                            MACHINES_KEY,
-                            |current| glint_base::link::with_entry(current, entry),
-                            cx,
-                        );
-                        match written {
-                            Ok(()) => {
-                                this.close_link_page(window, cx);
-                                this.notify(
-                                    Notification::success(tr!(
-                                        locale,
-                                        "Connected to {name}",
-                                        name = connected.settings.name
-                                    ))
-                                    .message(
-                                        tr!(
-                                            locale,
-                                            "Tasks can run there now: pick it in a task's Run On."
-                                        )
-                                        .to_string(),
-                                    ),
-                                    cx,
-                                );
-                            }
-                            Err(error) => {
-                                this.popups.link_page.connect_status = Some(error.to_string());
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        this.popups.link_page.connect_status = Some(pairing_error(&error, locale));
-                        if let Some((picker, ..)) = &this.popups.link_page.picker {
-                            picker.update(cx, |picker, _| picker.delegate.forget_tried());
-                        }
-                    }
-                }
-                this.refill_link_page(window, cx);
-            })
-            .ok();
-        })
-        .detach();
-        self.refill_link_page(window, cx);
-    }
-
-    fn read_ssh_hosts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn read_ssh_hosts(&mut self, cx: &mut Context<Self>) {
         let read = cx.background_spawn(async move { add_machine::ssh_hosts_here() });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let hosts = read.await;
-            this.update_in(cx, |this, window, cx| {
+            this.update(cx, |this, cx| {
                 this.popups.link_page.ssh_hosts = hosts;
-                this.refill_link_page(window, cx);
+                this.refill_ssh_page(cx);
             })
             .ok();
         })
         .detach();
     }
 
+    /// Checks `target` and writes it to `glint.machines`. With nothing in the way the Machines page
+    /// opens with it selected; else what keeps it from taking tasks stays here.
     fn check_target(&mut self, target: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.popups.link_page.checking.is_some() || self.popups.link_page.stood_in {
             return;
@@ -806,12 +510,12 @@ impl Workspace {
             return;
         };
         let settings = config::settings(cx).glint.clone();
-        let taken: Vec<String> = settings
+        let known = settings
             .machines
             .iter()
-            .filter(|machine| machine.ssh.trim() != target.trim())
-            .map(|machine| machine.id.clone())
-            .collect();
+            .find(|machine| machine.ssh.trim() == target.trim())
+            .map(|machine| machine.id.clone());
+        let taken = super::machines_page::taken_ids(&settings, known.as_deref());
         let configured = settings.ssh_path;
         self.popups.link_page.checking = Some(target.clone());
         self.popups.link_page.tried = None;
@@ -819,52 +523,36 @@ impl Workspace {
             let ssh = glint_pickers::machines::ssh_program(&configured);
             add_machine::try_target(&target, &ssh, &data, &taken)
         });
-        let locale = glint_ui::locale(cx);
         cx.spawn_in(window, async move |this, cx| {
             let tried = checked.await;
             this.update_in(cx, |this, window, cx| {
                 this.popups.link_page.checking = None;
                 let entry = add_machine::entry(&tried);
                 let written = config::update_user_setting(
-                    MACHINES_KEY,
+                    super::machines_page::MACHINES_KEY,
                     |current| glint_base::link::with_entry(current, entry),
                     cx,
                 );
-                if let Err(error) = written {
-                    this.notify(
-                        Notification::error(tr!(locale, "Could not add the machine").to_string())
-                            .message(error.to_string()),
-                        cx,
-                    );
-                } else if tried.problems.is_empty() {
-                    this.close_link_page(window, cx);
-                    this.notify(
-                        Notification::success(tr!(
-                            locale,
-                            "Added {name}",
-                            name = tried.settings.name.clone()
-                        ))
-                        .message(
-                            tr!(
-                                locale,
-                                "Tasks can run there now: pick it in a task's Run On."
-                            )
-                            .to_string(),
-                        ),
-                        cx,
-                    );
+                let written = this.say_if_not_written(written, cx);
+                if written && tried.problems.is_empty() && this.ssh_page().is_some() {
+                    let id = known.unwrap_or_else(|| tried.settings.id.clone());
+                    this.open_machines(Some(&id), window, cx);
+                    return;
                 }
                 this.popups.link_page.tried = Some(tried);
-                this.refill_link_page(window, cx);
+                this.refill_ssh_page(cx);
             })
             .ok();
         })
         .detach();
-        self.refill_link_page(window, cx);
+        self.refill_ssh_page(cx);
     }
 
     pub(super) fn render_link_page(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let picker = self.link_page()?.clone();
+        if let Some(card) = self.host_page() {
+            return Some(card.clone().into_any_element());
+        }
+        let picker = self.ssh_page()?.clone();
         let workspace = cx.entity().downgrade();
         Some(
             PickerOverlay::new(picker)
@@ -878,37 +566,8 @@ impl Workspace {
     }
 }
 
-/// What a failed pairing says, in `locale`.
-fn pairing_error(error: &glint_link::Error, locale: Locale) -> String {
-    match error {
-        glint_link::Error::WrongCode(0) => {
-            tr!(locale, "Wrong code. The PC shows a new one now.").to_string()
-        }
-        glint_link::Error::WrongCode(_) => {
-            tr!(locale, "Wrong code. Check the code on the PC.").to_string()
-        }
-        glint_link::Error::NoCode => tr!(
-            locale,
-            "The PC shows no code now. Press Show Code on the PC for a new one."
-        )
-        .to_string(),
-        glint_link::Error::VersionsDiffer(theirs) => tr!(
-            locale,
-            "The PC runs Glint {theirs}, this one {ours}. Update the older one.",
-            theirs = theirs.clone(),
-            ours = glint_link::VERSION
-        ),
-        glint_link::Error::Unreachable(_) => tr!(
-            locale,
-            "No computer with Glint was found on this network or on Tailscale."
-        )
-        .to_string(),
-        glint_link::Error::Refused(why) | glint_link::Error::Failed(why) => why.clone(),
-    }
-}
-
 /// Seconds since 1970 now.
-fn glint_link_now() -> u64 {
+fn seconds_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|since| since.as_secs())

@@ -19,6 +19,7 @@ use glint_tasks::roles::{Role, RoleDefaults};
 use glint_tasks::{Config, Stage};
 use glint_work_ui::assemble::{Form, PROMPT};
 use glint_work_ui::new_task::{NewTaskDialog, NewTaskEvent, NewTaskOptions, Step};
+use glint_work_ui::picks::MachinePick;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use serde_json::{Value, json};
 
@@ -37,7 +38,7 @@ fn options() -> NewTaskOptions {
         config: Config::legacy(),
         assembler: "Claude Code".into(),
         machines: Vec::new(),
-        cannot: Vec::new(),
+        auto: Vec::new(),
         roles_config: Default::default(),
     }
 }
@@ -297,7 +298,9 @@ fn text_names_the_machine(cx: &mut TestAppContext) {
         ("null", None),
     ] {
         let options = NewTaskOptions {
-            machines: machines.map(|(id, name)| (id.into(), name.into())).to_vec(),
+            machines: machines
+                .map(|(id, name)| MachinePick::new(id, name, ""))
+                .to_vec(),
             ..options()
         };
         let (window, dialog, events) = sent(cx, options, "Fix the import on the home PC");
@@ -317,7 +320,9 @@ fn text_names_the_machine(cx: &mut TestAppContext) {
 fn where_follows_the_chosen_agents(cx: &mut TestAppContext) {
     let machines = [("auto", "Auto"), ("local", "This Mac"), ("pc", "Home PC")];
     let options = NewTaskOptions {
-        machines: machines.map(|(id, name)| (id.into(), name.into())).to_vec(),
+        machines: machines
+            .map(|(id, name)| MachinePick::new(id, name, ""))
+            .to_vec(),
         roles_config: glint_work_ui::RolesConfig {
             agents: [("claude", "Claude"), ("cursor", "Cursor")]
                 .map(|(id, name)| (id.into(), name.into()))

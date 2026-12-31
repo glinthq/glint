@@ -82,6 +82,9 @@ struct Hosted {
     stood_in: bool,
     /// This process hosts for real (the app, not a test).
     system: bool,
+    /// Only this computer reaches its host, and the sign-in item, which is this account's, is not
+    /// written (a test).
+    alone: bool,
     /// What the host was last set to.
     applied: Option<Option<Hosting>>,
     state: HostState,
@@ -89,6 +92,8 @@ struct Hosted {
     events: Option<(Arc<Host>, Receiver<HostEvent>)>,
     /// A code was asked for and not used yet.
     code_wanted: bool,
+    /// A code is to be shown as soon as the host listens: the switch was just turned on.
+    code_when_up: bool,
     /// New codes since Pair was pressed (see [`RENEWALS`]).
     renewals: u32,
     _look: Option<Task<()>>,
@@ -101,10 +106,12 @@ fn ensure(cx: &mut App) {
         cx.set_global(Hosted {
             stood_in: false,
             system: false,
+            alone: false,
             applied: None,
             state: HostState::default(),
             events: None,
             code_wanted: false,
+            code_when_up: false,
             renewals: 0,
             _look: None,
         });
@@ -129,6 +136,14 @@ pub fn use_system(cx: &mut App) {
         std::future::ready(())
     })
     .detach();
+}
+
+/// Hosts for real, as [`use_system`] does, but only this computer reaches the host, and the sign-in
+/// item, which is this account's, is not written (tests).
+pub fn use_alone(cx: &mut App) {
+    ensure(cx);
+    cx.global_mut::<Hosted>().alone = true;
+    use_system(cx);
 }
 
 /// A scene's host: `state` shown as is.
@@ -159,21 +174,53 @@ pub fn sync(cx: &mut App) {
     if hosted.applied.as_ref() == Some(&wanted) {
         return;
     }
-    cx.global_mut::<Hosted>().applied = Some(wanted.clone());
+    let hosted = cx.global_mut::<Hosted>();
+    hosted.applied = Some(wanted.clone());
+    if wanted.is_none() {
+        // Turned off: the code goes with the host, and did not run out.
+        hosted.code_wanted = false;
+        hosted.code_when_up = false;
+        hosted.state.code_ran_out = false;
+    }
+    let alone = hosted.alone;
     let Some(data) = glint_base::persistence::data_dir() else {
         return;
     };
-    let synced = cx.background_spawn(async move { link::sync_host(wanted, &data) });
+    let synced = cx.background_spawn(async move {
+        if alone {
+            link::sync_host_alone(wanted, &data)
+        } else {
+            link::sync_host(wanted, &data)
+        }
+    });
     cx.spawn(async move |cx| {
         let synced = synced.await;
         cx.update(|cx| {
             let hosted = cx.global_mut::<Hosted>();
             hosted.state.error = synced.err().map(|error| error.to_string());
             hosted.events = None;
+            show_code_when_up(cx);
             look(cx);
         });
     })
     .detach();
+}
+
+/// The switch was just turned on: a code is shown as soon as the host listens.
+pub fn code_when_up(cx: &mut App) {
+    ensure(cx);
+    cx.global_mut::<Hosted>().code_when_up = true;
+    show_code_when_up(cx);
+}
+
+fn show_code_when_up(cx: &mut App) {
+    if !cx.global::<Hosted>().code_when_up || link::host().is_none() {
+        return;
+    }
+    cx.global_mut::<Hosted>().code_when_up = false;
+    if let Err(error) = new_code(cx) {
+        log::warn!("link: a code: {error:#}");
+    }
 }
 
 /// Shows a new pairing code (Pair a Mac).

@@ -24,8 +24,8 @@ use glint_work_ui::gates::{ReviewerRounds, review_part};
 use glint_work_ui::next_step::{StepMove, lesson_text, next_step};
 use glint_work_ui::panel::roles_part;
 use glint_work_ui::{
-    BranchInfo, ChangedFile, Doing, MergeProgress, ReviewData, RoleChats, RolesConfig, RunNote,
-    TaskEntry, TaskPanel, Turn, Waits, WorkEvent, You,
+    BranchInfo, ChangedFile, Doing, MachineCount, MergeProgress, ReviewData, RoleChats,
+    RolesConfig, RunNote, TaskEntry, TaskPanel, Turn, Waits, WorkEvent, You,
 };
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
@@ -245,7 +245,7 @@ fn next_step_first(cx: &mut TestAppContext) {
 
 /// A role shows its agent, by the task's keys or the project's choice, and what it did: a reviewer
 /// that stopped is not "working", whatever its chat last said. A click on that opens the role's
-/// chat; the agent's menu writes the task's key, or takes it away.
+/// chat; the agent's list writes the task's key, or takes it away.
 #[gpui_kit::test]
 fn roles_tell_the_truth(cx: &mut TestAppContext) {
     let project = Project::folder();
@@ -387,8 +387,8 @@ fn roles_tell_the_truth(cx: &mut TestAppContext) {
     click(cx, window, "task-role-build-state");
     // Nobody reviews yet: there is no chat to open.
     click(cx, window, "task-role-review-state");
-    choose(cx, window, "task-role-review", 4);
-    choose(cx, window, "task-role-plan", 0);
+    pick(cx, window, "task-role-review", "Gemini");
+    pick(cx, window, "task-role-plan", "Project's choice (Gemini)");
     let events: Vec<String> = events.borrow().iter().map(|e| format!("{e:?}")).collect();
     assert_eq!(
         events,
@@ -398,6 +398,87 @@ fn roles_tell_the_truth(cx: &mut TestAppContext) {
             "SetRole(5, Plan, None)",
         ]
     );
+}
+
+/// Plan, Build, Review and Where stand in one column of one width in a panel of its usual width, and a
+/// role's state is whole beside a long account name. The list of machines stays inside the panel; its
+/// pick is what the old menu's was.
+#[gpui_kit::test]
+fn the_pickers_are_one_column(cx: &mut TestAppContext) {
+    let project = Project::folder();
+    project.task("001-new", "stage: plan", "# A task");
+    let snap = project.read();
+    let entry = snap.task(1).expect("the task");
+    let account = "Claude · someone.with.a.long.address@example.com";
+    let config = RolesConfig {
+        agents: vec![("claude".into(), account.into())],
+        defaults: RoleDefaults {
+            default: "claude".into(),
+            ..RoleDefaults::default()
+        },
+        reviewer: true,
+        machines: vec![("pc".into(), "Home PC".into())],
+        only_here: Vec::new(),
+    };
+    let count = |id: &str, name: &str, has_glint| MachineCount {
+        id: id.into(),
+        name: name.into(),
+        running: 0,
+        limit: 4,
+        in_use: false,
+        has_glint,
+    };
+    let machines = vec![
+        count("local", "This Mac", true),
+        count("pc", "Home PC", true),
+    ];
+    let (window, panel) = open(cx, TaskPanel::new);
+    let events = record::<_, WorkEvent>(cx, &panel);
+    show(&panel, entry, Vec::new(), cx);
+    cx.update(|cx| {
+        panel.update(cx, |panel, cx| {
+            panel.set_roles(None, config, cx);
+            panel.set_place(machines, None, None, None, cx);
+        })
+    });
+    let resize = |cx: &mut TestAppContext, width| {
+        VisualTestContext::from_window(window, cx).simulate_resize(size(px(width), px(700.)));
+        frame(cx, window);
+    };
+    for locale in [En, Ru] {
+        cx.update(|cx| glint_ui::set_locale(locale, cx));
+        resize(cx, 900.);
+        let state = |cx: &mut TestAppContext| {
+            bounds(cx, window, "task-role-plan-state")
+                .expect("the state")
+                .size
+        };
+        let whole = state(cx);
+        resize(cx, 340.);
+        assert_eq!(state(cx), whole, "{locale:?}: not cut");
+        let pickers = [
+            "task-role-plan-agent",
+            "task-role-build-agent",
+            "task-role-review-agent",
+            "task-where",
+        ]
+        .map(|picker| bounds(cx, window, picker).expect(picker));
+        for picker in &pickers {
+            assert_eq!(picker.left(), pickers[0].left(), "{locale:?}");
+            assert_eq!(picker.size, pickers[0].size, "{locale:?}");
+        }
+        click_id(cx, window, "task-where");
+        let list = bounds(cx, window, "select-content").expect("the list");
+        assert!(
+            list.left() >= px(0.) && list.right() <= px(340.),
+            "{list:?}"
+        );
+        press(cx, window, "escape");
+    }
+    cx.update(|cx| glint_ui::set_locale(En, cx));
+    pick(cx, window, "task-where", "Home PC · 0/4");
+    let events: Vec<String> = events.borrow().iter().map(|e| format!("{e:?}")).collect();
+    assert_eq!(events, ["SetMachine(1, \"pc\")"]);
 }
 
 /// "Move to a QA Task" makes an Inbox task that holds the finding and marks it moved, once; this

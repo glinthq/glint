@@ -256,7 +256,7 @@ pub fn repository_shown(url: &str) -> String {
 
 /// `url` without the password it may hold; an https one also without the user name, which may
 /// be a token.
-fn without_password(url: &str) -> String {
+pub fn without_password(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_string();
     };
@@ -272,6 +272,68 @@ fn without_password(url: &str) -> String {
     }
     let user = user.split_once(':').map_or(user, |(user, _)| user);
     format!("{scheme}://{user}@{host}{path}")
+}
+
+/// Why the machine cannot read a project's `origin`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OriginRefused {
+    /// `host` refused the machine's SSH key, or it has none.
+    Key {
+        /// The host, as `ssh` names it.
+        host: String,
+    },
+    /// `host` asks for a sign-in over https, and git there has none.
+    SignIn {
+        /// The host of the URL.
+        host: String,
+    },
+    /// Anything else, in git's own words: their last line.
+    Said(String),
+    /// The machine did not answer.
+    Unreachable(Error),
+}
+
+/// Asks from the machine whether its git can read `url`, a project's `origin` here, with the
+/// machine's own sign-in: a password in `url` stays here. git may not ask anything there, where
+/// nobody would see the question. Blocking.
+pub fn can_read_origin(git: &Git, url: &str) -> Result<(), OriginRefused> {
+    let url = without_password(url.trim());
+    let args = ["ls-remote", "--quiet", "--", &url, "HEAD"];
+    let quiet = [("GIT_TERMINAL_PROMPT", "0"), ("GCM_INTERACTIVE", "never")];
+    let stderr = match run_asking_the_host(git, None, &url, &args, &quiet) {
+        Ok(()) => return Ok(()),
+        Err(Error::Failed { stderr, .. }) => stderr,
+        Err(error) => return Err(OriginRefused::Unreachable(error)),
+    };
+    if let Some(host) = host_that_refused_the_key(&stderr) {
+        return Err(OriginRefused::Key { host });
+    }
+    let asked = [
+        "could not read Username",
+        "could not read Password",
+        "Authentication failed",
+        "terminal prompts disabled",
+        "user interactivity has been disabled",
+    ];
+    if asked.iter().any(|words| stderr.contains(words))
+        && let Some(host) = address(&url).host
+    {
+        return Err(OriginRefused::SignIn { host });
+    }
+    let last = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty());
+    Err(OriginRefused::Said(last.unwrap_or_default().to_owned()))
+}
+
+/// The host of a git URL (`github.com`); `None` for a folder.
+pub fn host_of(url: &str) -> Option<String> {
+    address(url).host
+}
+
+/// Where an account on `host` takes a new SSH key, for a host Glint knows.
+pub fn new_key_page(host: &str) -> Option<&'static str> {
+    ["github.com", "ssh.github.com"]
+        .contains(&host)
+        .then_some("https://github.com/settings/ssh/new")
 }
 
 /// What a folder there is to git.
@@ -328,31 +390,14 @@ fn has_git_entry(git: &Git, folder: &str) -> Result<bool, Error> {
     Ok(git.machine.is_dir(&entry)? || git.machine.read_file(&entry)?.is_some())
 }
 
-/// Runs git there with `args`, which talk to `remote` (a URL, or a remote's name); in the
-/// checkout `folder`, or in none for a clone. It runs as git is set up there. Only when `ssh`
-/// has never seen the host, the host's key is taken by a harmless question first and the
-/// command runs again, so the person's own `core.sshCommand`, wherever they set it, is what
-/// clones, fetches and pushes. A refused SSH key says what to do before what git said.
+/// [`run_asking_the_host`]; a refused SSH key says what to do before what git said.
 fn run_with_origin(
     git: &Git,
     folder: Option<&str>,
     remote: &str,
     args: &[&str],
 ) -> Result<(), Error> {
-    let command = |args: &[&str]| match folder {
-        Some(folder) => git.command(folder, args.iter().copied()),
-        None => Command::new(git.program.clone()).args(args.iter().copied()),
-    };
-    let run = |args: &[&str]| git.machine.run(&command(args)).map(drop);
-    let mut done = run(args);
-    if matches!(&done, Err(Error::Failed { stderr, .. }) if is_new_host(stderr)) {
-        // What it answers does not matter: a key that is refused, say, is refused again below.
-        let ask =
-            command(&["ls-remote", "--quiet", "--", remote]).env("GIT_SSH_COMMAND", MEET_HOST);
-        git.machine.run(&ask).ok();
-        done = run(args);
-    }
-    match done {
+    match run_asking_the_host(git, folder, remote, args, &[]) {
         Err(Error::Failed { code, stderr }) => Err(Error::Failed {
             code,
             stderr: match refused_key(&stderr, folder) {
@@ -364,6 +409,38 @@ fn run_with_origin(
     }
 }
 
+/// Runs git there with `args`, which talk to `remote` (a URL, or a remote's name); in the
+/// checkout `folder`, or in none for a clone. It runs as git is set up there, with `env` too. Only
+/// when `ssh` has never seen the host, the host's key is taken by a harmless question first and the
+/// command runs again, so the person's own `core.sshCommand`, wherever they set it, is what
+/// clones, fetches and pushes.
+fn run_asking_the_host(
+    git: &Git,
+    folder: Option<&str>,
+    remote: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<(), Error> {
+    let command = |args: &[&str]| {
+        let command = match folder {
+            Some(folder) => git.command(folder, args.iter().copied()),
+            None => Command::new(git.program.clone()).args(args.iter().copied()),
+        };
+        env.iter()
+            .fold(command, |command, (name, value)| command.env(*name, *value))
+    };
+    let run = |args: &[&str]| git.machine.run(&command(args)).map(drop);
+    let mut done = run(args);
+    if matches!(&done, Err(Error::Failed { stderr, .. }) if is_new_host(stderr)) {
+        // What it answers does not matter: a key that is refused, say, is refused again below.
+        let ask =
+            command(&["ls-remote", "--quiet", "--", remote]).env("GIT_SSH_COMMAND", MEET_HOST);
+        git.machine.run(&ask).ok();
+        done = run(args);
+    }
+    done
+}
+
 /// Whether `ssh` stopped because it has never seen the host and could not ask. With
 /// `StrictHostKeyChecking yes`, or a key that changed, it says that strict checking was
 /// requested: then the key is not Glint's to take. (`ssh` speaks only English.)
@@ -371,18 +448,27 @@ fn is_new_host(said: &str) -> bool {
     said.contains("Host key verification failed") && !said.contains("strict checking")
 }
 
-/// What to do when `said` has `ssh`'s `git@github.com: Permission denied (publickey).` For the
-/// checkout `folder` there, it is that checkout's `origin` that counts, not the project's here.
-fn refused_key(said: &str, folder: Option<&str>) -> Option<String> {
+/// The host that refused the machine's key: `ssh` says
+/// `git@github.com: Permission denied (publickey).`
+fn host_that_refused_the_key(said: &str) -> Option<String> {
     let who = said.lines().find_map(|line| {
         let (who, methods) = line.split_once(": Permission denied (")?;
         methods.contains("publickey").then_some(who.trim())
     })?;
-    let host = who.rsplit_once('@').map_or(who, |(_, host)| host);
-    let place = if ["github.com", "ssh.github.com"].contains(&host) {
-        "at https://github.com/settings/ssh/new".to_string()
-    } else {
-        format!("to your account on {host}")
+    Some(
+        who.rsplit_once('@')
+            .map_or(who, |(_, host)| host)
+            .to_owned(),
+    )
+}
+
+/// What to do when `said` has a host's refusal of the key. For the checkout `folder` there, it is
+/// that checkout's `origin` that counts, not the project's here.
+fn refused_key(said: &str, folder: Option<&str>) -> Option<String> {
+    let host = host_that_refused_the_key(said)?;
+    let place = match new_key_page(&host) {
+        Some(page) => format!("at {page}"),
+        None => format!("to your account on {host}"),
     };
     let project = match folder {
         Some(folder) => format!("the checkout in {folder}"),

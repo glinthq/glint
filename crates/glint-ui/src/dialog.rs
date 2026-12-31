@@ -61,6 +61,7 @@ pub struct DialogCard {
     has_cross: bool,
     width: Pixels,
     title: Option<SharedString>,
+    title_end: Option<AnyElement>,
     description: Option<SharedString>,
     body: Vec<AnyElement>,
     notice: Option<AnyElement>,
@@ -84,6 +85,7 @@ impl DialogCard {
             id,
             width,
             title: None,
+            title_end: None,
             description: None,
             body: Vec::new(),
             notice: None,
@@ -120,6 +122,13 @@ impl DialogCard {
     /// The title.
     pub fn title(mut self, title: impl Into<SharedString>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    /// What stands at the end of the title's line, before the ×: how the thing named by the title
+    /// is doing.
+    pub fn title_end(mut self, element: impl IntoElement) -> Self {
+        self.title_end = Some(element.into_any_element());
         self
     }
 
@@ -188,10 +197,21 @@ impl RenderOnce for DialogCard {
                 DialogHeader::new()
                     .debug_selector(move || name)
                     .flex_none()
-                    .children(
-                        self.title
-                            .map(|title| DialogTitle::new().pr(cross).child(title)),
-                    )
+                    .children(self.title.map(|words| {
+                        let title = DialogTitle::new().pr(cross);
+                        match self.title_end {
+                            None => title.child(words),
+                            Some(end) => title.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap(ROW_GAP)
+                                    .child(div().min_w_0().child(words))
+                                    .child(div().flex_none().child(end)),
+                            ),
+                        }
+                    }))
                     .children(
                         self.description
                             .map(|description| DialogDescription::new().child(description)),

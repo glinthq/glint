@@ -2384,6 +2384,7 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
     // The project's tasks: the Work tool and the task panel. No default keys.
     ("glint.work.focus", "Focus Work", C::Work, true),
     // Other machines task chats run on.
+    ("glint.machines.show", "Show Machines", C::Machines, true),
     ("glint.machines.add", "Add Machine", C::Machines, true),
     (
         "glint.machines.connect",

@@ -148,3 +148,24 @@ fn wrong_codes() {
     }
     assert_eq!(lefts, vec![2, 1, 0], "the host's page hears each wrong try");
 }
+
+/// Asking whether a host shows a code uses up none of its tries, however often it is asked.
+#[test]
+fn a_host_that_shows_a_code_says_so() {
+    let clock = Clock::new();
+    let host = host("shows-a-code", &clock);
+    let events = host.subscribe();
+    let shows = || glint_link::pairing::shows_code(address(&host), glint_link::VERSION);
+    assert!(!shows(), "none was asked for");
+    let (code, _) = host.new_code().expect("a code");
+    for _ in 0..5 {
+        assert!(shows());
+    }
+    me("Mac")
+        .pair(address(&host), &code)
+        .expect("the code pairs still");
+    assert!(!shows(), "it is used");
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event, HostEvent::WrongCode { .. }), "{event:?}");
+    }
+}

@@ -40,6 +40,7 @@ pub mod list;
 pub mod new_task;
 pub mod next_step;
 pub mod panel;
+pub mod picks;
 pub mod places;
 pub mod rounds;
 pub mod schedule;
@@ -440,18 +441,23 @@ pub struct MachineCount {
     pub has_glint: bool,
 }
 
+impl MachineCount {
+    /// "2/3", and "2/3 · in use" while someone uses it.
+    pub fn state(&self, locale: glint_l10n::Locale) -> String {
+        let text = format!("{}/{}", self.running, self.limit);
+        if self.in_use {
+            format!("{text} · {}", glint_l10n::tr!(locale, "in use"))
+        } else {
+            text
+        }
+    }
+}
+
 /// The counts as one line: "This Mac 2/3 · Home PC 3/4 · in use".
 pub fn machine_counts(counts: &[MachineCount], locale: glint_l10n::Locale) -> String {
     counts
         .iter()
-        .map(|count| {
-            let text = format!("{} {}/{}", count.name, count.running, count.limit);
-            if count.in_use {
-                format!("{text} · {}", glint_l10n::tr!(locale, "in use"))
-            } else {
-                text
-            }
-        })
+        .map(|count| format!("{} {}", count.name, count.state(locale)))
         .collect::<Vec<_>>()
         .join(" · ")
 }

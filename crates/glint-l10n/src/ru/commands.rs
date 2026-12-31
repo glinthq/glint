@@ -294,6 +294,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("glint.agent.profiles.open", "Профили"),
     ("glint.agent.profiles.add", "Добавить профиль"),
     // Other machines.
+    ("glint.machines.show", "Показать машины"),
     ("glint.machines.add", "Добавить машину"),
     ("glint.machines.connect", "Подключить по коду"),
     ("glint.host.toggle", "Дать этот ПК агентам"),

@@ -15,7 +15,7 @@ use glint_platform::process::Spawn as _;
 use glint_settings::settings::MachineKind;
 
 /// The helper every link machine of these tests runs: this crate's Glint.
-fn helper() {
+pub(super) fn helper() {
     static SET: OnceLock<()> = OnceLock::new();
     SET.get_or_init(|| {
         // SAFETY: set once, before any test reads it.
@@ -23,7 +23,7 @@ fn helper() {
     });
 }
 
-fn dir(name: &str) -> PathBuf {
+pub(super) fn dir(name: &str) -> PathBuf {
     let dir = glint_platform::temp::run_dir(&format!("glint-app-pairing-{name}"));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).expect("the test's folder");
@@ -32,6 +32,11 @@ fn dir(name: &str) -> PathBuf {
 
 /// A host named `name` of Glint `version` on loopback, its projects in `folder`.
 fn host(name: &str, version: &str, folder: &Path) -> Host {
+    host_on(name, version, folder, None)
+}
+
+/// The same, whose programs are those of `path`. Nobody uses its computer.
+pub(super) fn host_on(name: &str, version: &str, folder: &Path, path: Option<&Path>) -> Host {
     let mut config = HostConfig::new(
         dir(&format!("host-{name}")),
         name,
@@ -41,11 +46,13 @@ fn host(name: &str, version: &str, folder: &Path) -> Host {
     config.port = 0;
     config.version = version.into();
     config.announce = false;
+    config.path = path.map(Into::into);
+    config.sensor = std::sync::Arc::new(|| (glint_platform::load::Load::default(), Some(3_600)));
     Host::start(config).expect("the host starts")
 }
 
 /// `host` as Connect by Code lists it.
-fn found(host: &Host, name: &str) -> Found {
+pub(super) fn found(host: &Host, name: &str) -> Found {
     Found {
         name: name.into(),
         addresses: vec![SocketAddr::new(

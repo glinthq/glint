@@ -68,6 +68,9 @@ pub struct HostConfig {
     /// The `PATH` programs run with: the login shell's, as a terminal has it, so that an
     /// agent CLI and the tools it runs are found as in a terminal there. None: Glint's own.
     pub path: Option<std::ffi::OsString>,
+    /// Makes [`HostConfig::path`] again when a program asked for is not on it: the other Glint may
+    /// have installed it here a moment ago, into a folder no `PATH` had when the host started.
+    pub path_again: Option<PathAgain>,
     /// The program that answers `Glint task` here: what a program started for a task gets as `GLINT`,
     /// whatever the other Glint sends, and what [`OWN_GLINT`] runs.
     pub glint: PathBuf,
@@ -86,6 +89,9 @@ pub struct HostConfig {
     /// What it reads its load and idle time from: this machine, or a test's stand-in.
     pub sensor: Sensor,
 }
+
+/// Makes the `PATH` of a host's programs from what is installed now. Blocking.
+pub type PathAgain = Arc<dyn Fn() -> std::ffi::OsString + Send + Sync>;
 
 /// The name another Glint runs this machine's own Glint by: it does not know where it is.
 pub const OWN_GLINT: &str = "$GLINT";
@@ -152,6 +158,7 @@ impl HostConfig {
             code_lifetime: pairing::CODE_LIFETIME,
             clock: Arc::new(Instant::now),
             path: None,
+            path_again: None,
             glint: glint_platform::process::task_program(),
             stop_token: None,
             session_log: home().join("GlintWork").join(".glint-sessions"),
@@ -272,6 +279,8 @@ impl Open {
 
 struct Inner {
     config: HostConfig,
+    /// The `PATH` programs run with now: the configured one, or what was made of it since.
+    path: Mutex<Option<std::ffi::OsString>>,
     identity: Identity,
     port: u16,
     codes: Mutex<Codes>,
@@ -326,6 +335,7 @@ impl Host {
                 config.name.clone(),
             ),
             only_when_idle: AtomicBool::new(config.only_when_idle),
+            path: Mutex::new(config.path.clone()),
             config,
         });
         if inner.config.announce {
@@ -454,6 +464,22 @@ impl Drop for Host {
 }
 
 impl Inner {
+    /// The `PATH` that `program` runs with. One that is not on it may have been installed since the
+    /// host started, so the folders are looked for once more.
+    fn path_for(&self, program: &str) -> Option<std::ffi::OsString> {
+        let path = lock(&self.path).clone();
+        let named = Path::new(program).components().count() == 1;
+        let Some(again) = self.config.path_again.as_ref().filter(|_| named) else {
+            return path;
+        };
+        if find_program(program, Path::new(""), path.as_deref()).is_some() {
+            return path;
+        }
+        let path = again();
+        *lock(&self.path) = Some(path.clone());
+        Some(path)
+    }
+
     fn stop_all(&self) {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
@@ -765,13 +791,14 @@ fn serve_link(
                     program: program_name(&program),
                 });
                 inner.emit(HostEvent::Running);
+                let path = inner.path_for(&program);
                 let ran = run(
                     channel,
                     &program,
                     &args,
                     cwd.as_deref(),
                     &env,
-                    inner.config.path.as_deref(),
+                    path.as_deref(),
                     end,
                 );
                 lock(&inner.live).retain(|running| running.id != live);
@@ -791,12 +818,13 @@ fn serve_link(
                 env,
             } => {
                 let (program, env) = with_own_glint(&inner.config.glint, program, env);
+                let path = inner.path_for(&program);
                 let starting = crate::sessions::Start {
                     program: &program,
                     args: &args,
                     cwd: cwd.as_deref().map(resolve).unwrap_or_else(home),
                     env: &env,
-                    login_path: inner.config.path.as_deref(),
+                    login_path: path.as_deref(),
                 };
                 inner.emit(HostEvent::Running);
                 let carried = inner

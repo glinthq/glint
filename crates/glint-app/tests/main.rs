@@ -36,6 +36,7 @@ mod handoff;
 mod info_plist;
 mod integration;
 mod language_server;
+mod link_page;
 mod links;
 mod linters;
 mod machines;
