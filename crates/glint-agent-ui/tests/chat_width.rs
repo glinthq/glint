@@ -67,6 +67,11 @@ impl Chat {
             cx.new(|cx| AgentView::new(None, NO_AGENT, window, cx))
         });
         cx.update(|cx| view.update(cx, |view, cx| view.open_session(&summary, cx)));
+        // The agent is looked for on a thread of its own. The card takes from the conversation's
+        // height, so one that comes later moves what a test has measured.
+        common::until(cx, window, &view, "the card over the field", |view, _| {
+            view.offers_install()
+        });
         let chat = Self {
             window,
             view,

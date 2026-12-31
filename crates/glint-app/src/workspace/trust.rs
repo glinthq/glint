@@ -98,6 +98,7 @@ impl Workspace {
         self.notify(Notification::success(format!("Trusted {name}")), cx);
         // Its linters and language servers may run now.
         host.update(cx, |host, cx| host.trusted_now(cx));
+        self.refresh_panel_access(cx);
         self.offer_views_of_open_files(cx);
         // Its tasks may work in rounds now.
         self.read_work(cx);
@@ -111,6 +112,9 @@ impl Workspace {
 
     /// The project's repository handle changed (`git init`, trust): gutters follow it.
     pub(super) fn repository_replaced(&mut self, cx: &mut Context<Self>) {
+        // Trust changes the shared repository even in a window that did
+        // not run Trust Folder itself.
+        self.refresh_panel_access(cx);
         let repo = self
             .project
             .as_ref()

@@ -1,5 +1,5 @@
 //! The bodies of the fuzz targets for what this crate reads from outside: `.vsix` archives, VS Code
-//! and Glint extension manifests and the store's index. `fuzz/` calls them under libFuzzer, and
+//! and Glint extension manifests, panel responses and the store's index. `fuzz/` calls them under libFuzzer, and
 //! this crate's tests replay the inputs kept in `fuzz/regressions/` through the same bodies. Each
 //! one only has to return: a panic, a hang or a huge allocation is the finding.
 //!
@@ -62,6 +62,32 @@ pub fn glint_manifest(data: &[u8]) {
     }
 }
 
+/// `extension_panel`: a guest's response to a snapshot containing a task and a question.
+pub fn extension_panel(data: &[u8]) {
+    use crate::glint::manifest::{PanelAccess, PanelContribution};
+    use crate::glint::panel::View;
+    if let Ok(value) = serde_json::from_slice(data) {
+        let panel = PanelContribution {
+            id: "demo.show".into(),
+            title: "Demo".into(),
+            ru: None,
+            status_bar: true,
+            access: vec![
+                PanelAccess::Chats,
+                PanelAccess::Reply,
+                PanelAccess::Tasks,
+                PanelAccess::Notifications,
+                PanelAccess::Storage,
+            ],
+        };
+        seen(View::read(value, &panel, |id| match id {
+            "task" => Some(false),
+            "question" => Some(true),
+            _ => None,
+        }));
+    }
+}
+
 /// `store_index`: the store's signed index, read past its signature, then asked what Glint asks
 /// of it.
 ///
@@ -109,6 +135,7 @@ mod tests {
         replay::replay(HERE, "vsix", super::vsix);
         replay::replay(HERE, "vscode_manifest", super::vscode_manifest);
         replay::replay(HERE, "glint_manifest", super::glint_manifest);
+        replay::replay(HERE, "extension_panel", super::extension_panel);
         replay::replay(HERE, "store_index", super::store_index);
     }
 }

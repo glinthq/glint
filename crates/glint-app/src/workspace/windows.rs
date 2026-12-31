@@ -176,7 +176,9 @@ pub fn track_workspace(workspace: &Entity<Workspace>, window: &mut Window, cx: &
     );
     // Which projects have a window: their main chats are woken.
     glint_tabs::main_chat::windows_changed(cx);
+    glint_base::panel::sources_changed(cx);
     cx.observe_release(workspace, |_, cx| {
+        glint_base::panel::sources_changed(cx);
         glint_tabs::main_chat::windows_changed(cx)
     })
     .detach();

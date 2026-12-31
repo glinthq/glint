@@ -14,6 +14,7 @@ mod commands;
 mod engine;
 mod hooks;
 mod limits;
+mod panels;
 mod permissions;
 mod versions;
 mod views;

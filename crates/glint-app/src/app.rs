@@ -117,9 +117,9 @@ pub fn init(cx: &mut App) {
         extensions: |cx| {
             glint_extensions_ui::snippets::reload(cx);
             glint_extensions_ui::mcp_servers::sync(cx);
-            glint_project_host::extension_host::sync(cx);
+            crate::workspace::extension_panels::sync(cx);
         },
-        extension_code: glint_project_host::extension_host::sync,
+        extension_code: crate::workspace::extension_panels::sync,
         extensions_read: glint_extensions_ui::extension_updates::schedule,
         store_index: |cx| {
             glint_extensions_ui::extension_updates::index_changed(cx);

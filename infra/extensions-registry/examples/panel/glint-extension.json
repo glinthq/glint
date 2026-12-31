@@ -1,0 +1,20 @@
+{
+  "id": "panel",
+  "name": "Activity",
+  "version": "0.1.0",
+  "publisher": "glint",
+  "description": "Show the chats and tasks of open projects in a native panel.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.12.0",
+  "code": { "wasm": "extension.wasm", "api": "0.2" },
+  "contributes": {
+    "panels": [{
+      "id": "panel.show",
+      "title": "Activity",
+      "l10n": { "ru": { "title": "Активность" } },
+      "statusBar": true,
+      "access": ["chats", "tasks", "reply", "storage"]
+    }]
+  }
+}

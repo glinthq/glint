@@ -46,6 +46,7 @@ pub type Answer<T> = SyncSender<T>;
 
 /// What an extension's code asks the main thread for.
 enum Ask {
+    Stopped,
     Projects(Answer<Vec<PathBuf>>),
     Document {
         extension: String,
@@ -127,6 +128,10 @@ impl Bridge {
 }
 
 impl Services for Bridge {
+    fn stopped(&self, _: &str) {
+        self.tell(Ask::Stopped);
+    }
+
     fn log(&self, extension: &str, level: Level, message: &str) {
         match level {
             Level::Info => log::info!("{extension}: {message}"),
@@ -139,6 +144,12 @@ impl Services for Bridge {
         let settings = Arc::clone(&lock(&self.settings));
         let store = settings.read().unwrap_or_else(PoisonError::into_inner);
         store.value(key).map(Value::to_string)
+    }
+
+    fn panel_setting(&self, _: &str, key: &str) -> Option<String> {
+        let settings = Arc::clone(&lock(&self.settings));
+        let store = settings.read().unwrap_or_else(PoisonError::into_inner);
+        store.extension_user_value(key).map(Value::to_string)
     }
 
     fn download(&self, extension: &str, name: &str) -> Result<PathBuf, ServiceError> {
@@ -662,6 +673,19 @@ pub fn is_off(id: &str, cx: &App) -> bool {
     })
 }
 
+/// Delivery needs a positive result. If the component is being replaced
+/// or the engine is busy changing registrations, decline the stale send.
+pub fn running_for_reply(id: &str, cx: &App) -> bool {
+    cx.try_global::<ExtensionCode>().is_some_and(|code| {
+        code.shared.running.try_lock().is_ok_and(|running| {
+            running
+                .live
+                .get(id)
+                .is_some_and(|live| !live.extension.is_off())
+        })
+    })
+}
+
 /// Why an extension gave no picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoPicture {
@@ -721,6 +745,40 @@ pub fn draw(
                 "Glint cannot start a thread: {error}"
             ))),
         }
+    })
+}
+
+/// Asks an installed extension to project one snapshot into a native panel.
+/// Do not wait on the executor. The extension's thread might still be in
+/// a foreground command which is waiting for the person.
+pub fn update_panel(
+    extension: &str,
+    name: &str,
+    panel: &str,
+    input: Value,
+    snapshot: std::sync::Weak<()>,
+    cx: &mut App,
+) -> Task<anyhow::Result<Value>> {
+    let shared = state(cx).shared.clone();
+    let offered = lock(&shared.infos).get(extension).cloned();
+    let (extension, name, panel) = (extension.to_owned(), name.to_owned(), panel.to_owned());
+    let (done, reply) = futures_channel::oneshot::channel();
+    let started = std::thread::Builder::new()
+        .name(format!("panel of {extension}"))
+        .spawn(move || {
+            let result = shared.call(&extension, &name, |it| {
+                let same = offered.as_ref() == Some(it.info());
+                // A command may hold this extension's thread while the
+                // project closes, the registration changes or access ends.
+                it.update_panel_while(&panel, input, move || same && snapshot.strong_count() > 0)
+            });
+            if done.send(result).is_err() {
+                log::debug!("extensions: this panel is no longer active");
+            }
+        });
+    cx.background_spawn(async move {
+        started?;
+        reply.await?
     })
 }
 
@@ -954,6 +1012,7 @@ fn reply<T>(answer: &Answer<T>, value: T) {
 /// Answers what an extension's code asked for.
 fn answer(ask: Ask, cx: &mut App) {
     match ask {
+        Ask::Stopped => glint_base::panel::sources_changed(cx),
         Ask::Projects(answer) => reply(&answer, glint_base::windows::open_roots(cx)),
         Ask::Document { extension, answer } => {
             let document = active_document(&extension, cx);

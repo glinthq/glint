@@ -12,6 +12,8 @@ keywords = ["glint", "editor", "extension", "wasm", "component"]
 # API 0.2 instead of 0.1: an extension that shows files as pictures. Without it a component
 # also runs in a Glint older than 0.12.
 v0_2 = []
+# Optional panel exports leave both released extension worlds unchanged.
+panels = ["v0_2"]
 
 [dependencies]
 # The guest side of the component model. Pinned: the bindings it writes are part of

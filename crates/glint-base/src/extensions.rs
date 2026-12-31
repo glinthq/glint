@@ -282,8 +282,14 @@ fn follow(then: fn(&Followers) -> followers::Then, cx: &mut App) {
         // A command of an extension that is off is known: its key does nothing until it is on.
         installed
             .iter()
-            .flat_map(|extension| &extension.manifest.commands)
-            .map(|command| command.id.clone())
+            .flat_map(|extension| {
+                let manifest = &extension.manifest;
+                manifest
+                    .commands
+                    .iter()
+                    .map(|c| c.id.clone())
+                    .chain(manifest.panels.iter().map(|p| p.id.clone()))
+            })
             .collect::<BTreeSet<String>>(),
         commands_changed,
         glint_extensions_pending(cx),
@@ -293,7 +299,7 @@ fn follow(then: fn(&Followers) -> followers::Then, cx: &mut App) {
 
 fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCommand> + '_ {
     let manifest = &extension.manifest;
-    manifest.commands.iter().map(|command| {
+    let commands = manifest.commands.iter().map(|command| {
         let category = command.category.as_deref().unwrap_or(&manifest.name);
         ExtensionCommand {
             id: command.id.clone(),
@@ -304,7 +310,18 @@ fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCo
                 format!("{category}: {}", ru.title)
             }),
         }
-    })
+    });
+    commands.chain(manifest.panels.iter().map(|panel| {
+        ExtensionCommand {
+            id: panel.id.clone(),
+            extension: manifest.id.clone(),
+            label: format!("{}: {}", manifest.name, panel.title),
+            label_ru: panel
+                .ru
+                .as_ref()
+                .map(|title| format!("{}: {title}", manifest.name)),
+        }
+    }))
 }
 
 /// Whether the settings' color theme or file icon theme is one a Glint

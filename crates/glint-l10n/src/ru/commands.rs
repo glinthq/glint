@@ -457,6 +457,18 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("glint.extensions.retryDownload", "Повторить загрузку"),
     ("glint.extensions.retryView", "Показать файл ещё раз"),
     (
+        "glint.extensions.openPanelSource",
+        "Открыть источник строки панели",
+    ),
+    (
+        "glint.extensions.refreshPanel",
+        "Обновить панель расширения",
+    ),
+    (
+        "glint.extensions.undoPanelReply",
+        "Отменить отправку ответа из панели",
+    ),
+    (
         "glint.extensions.nodeInstallGuide",
         "Как установить Node.js",
     ),

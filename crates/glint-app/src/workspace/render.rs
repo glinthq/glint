@@ -449,6 +449,7 @@ impl Workspace {
     fn render_info_bar(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let item = self.active_item(cx);
         let mut bar = self.with_usage_items(InfoBar::new(), window, cx);
+        bar = self.panel_status_items(bar, window, cx);
         // Shown only while ⌘+ / ⌘− have changed the size; a click resets it.
         let zoom = crate::zoom::percent(cx);
         if zoom != 100 {

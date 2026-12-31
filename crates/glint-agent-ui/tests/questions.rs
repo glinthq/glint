@@ -229,6 +229,96 @@ fn the_agent_gets_the_answers(cx: &mut TestAppContext) {
     assert_eq!(chat.answer(cx)["behavior"], "deny");
 }
 
+/// Reserving the question hides its controls. The agent is still waiting
+/// until the writer has reported whether the reply reached its input.
+#[gpui_kit::test]
+fn a_reserved_panel_answer_still_counts_as_waiting(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::{Activity, panel::Answer};
+    let chat = asked(cx, &questions());
+    cx.update(|cx| {
+        chat.view.update(cx, |view, cx| {
+            let question = view.panel_questions().remove(0);
+            let choices = [Answer::Choice(vec![0]), Answer::Skip, Answer::Skip];
+            assert!(view.answer_panel(&question, &choices, cx));
+            assert!(view.panel_questions().is_empty());
+            assert_eq!(view.activity(), Activity::Waiting);
+        })
+    });
+    let response = chat.answer(cx);
+    assert_eq!(response["behavior"], "allow");
+    assert_ne!(
+        cx.update(|cx| chat.view.read(cx).activity()),
+        Activity::Waiting
+    );
+}
+
+/// The panel and the regular chat compete for one live question. Only the
+/// first valid answer can reach the agent.
+#[gpui_kit::test]
+fn panel_answers_only_a_live_question_once(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer::{Choice, Text};
+    let chat = asked(cx, &questions());
+    let question = cx.update(|cx| chat.view.read(cx).panel_questions().remove(0));
+    assert_eq!(question.items.len(), 3);
+    let answer = |cx: &mut TestAppContext, choices: &[glint_agent_ui::agent::panel::Answer]| {
+        cx.update(|cx| {
+            chat.view
+                .update(cx, |view, cx| view.answer_panel(&question, choices, cx))
+        })
+    };
+    assert!(!answer(cx, &[Choice(vec![0])]));
+    assert!(!answer(
+        cx,
+        &[Choice(vec![9]), Choice(vec![1]), Choice(vec![0])]
+    ));
+    assert!(!answer(
+        cx,
+        &[Choice(vec![0, 1]), Choice(vec![1]), Choice(vec![0])]
+    ));
+    let all = [
+        Choice(vec![1]),
+        Choice(vec![0, 1]),
+        Text("Only on this computer".into()),
+    ];
+    assert!(answer(cx, &all));
+    assert!(!answer(cx, &all));
+    let reply = chat.answer(cx);
+    let given = &reply["updatedInput"]["answers"];
+    assert_eq!(given["Where should the caret stop gliding?"], "Everywhere");
+    assert_eq!(given["Which themes need it?"], "Dark, Light");
+    assert_eq!(given["Add a setting?"], "Only on this computer");
+}
+
+#[gpui_kit::test]
+fn panel_honours_skip(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer;
+    let chat = asked(cx, &questions());
+    let q = cx.update(|cx| chat.view.read(cx).panel_questions().remove(0));
+    assert!(cx.update(|cx| chat.view.update(cx, |v, cx| v.answer_panel(
+        &q,
+        &[Answer::Skip, Answer::Skip, Answer::Skip],
+        cx
+    ))));
+    assert_eq!(chat.answer(cx)["behavior"], "deny");
+}
+
+#[gpui_kit::test]
+fn stopping_a_turn_refuses_an_already_offered_panel_answer(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer;
+    let chat = asked(cx, &questions());
+    cx.update(|cx| {
+        chat.view.update(cx, |v, cx| {
+            let q = v.panel_questions().remove(0);
+            v.stop(cx);
+            assert!(!v.answer_panel(
+                &q,
+                &[Answer::Choice(vec![0]), Answer::Skip, Answer::Skip],
+                cx
+            ));
+        })
+    });
+}
+
 #[gpui_kit::test]
 fn a_number_in_the_field_is_text(cx: &mut TestAppContext) {
     let chat = asked(cx, &questions());

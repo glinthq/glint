@@ -7,6 +7,7 @@ pub mod compare;
 mod drawing;
 pub mod editor;
 pub mod extension_page;
+pub mod extension_panel;
 pub mod extension_view;
 pub mod extensions;
 pub mod log;

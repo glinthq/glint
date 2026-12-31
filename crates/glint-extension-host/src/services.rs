@@ -19,9 +19,19 @@ pub trait Services: Send + Sync + 'static {
     /// Writes a line to the extension's log, which is in Glint's log under its id.
     fn log(&self, extension: &str, level: Level, message: &str);
 
+    /// The repeated-stop limit was reached. Other contributions from the
+    /// same extension may still have deferred work to cancel.
+    fn stopped(&self, _extension: &str) {}
+
     /// The value of the settings key `key` as JSON text: the person's, else the
     /// default its extension declares. `key` is one of `extension`'s own.
     fn setting(&self, extension: &str, key: &str) -> Option<String>;
+
+    /// An application-wide panel has no current project. A service that
+    /// cannot separate user settings from project overrides must decline.
+    fn panel_setting(&self, _extension: &str, _key: &str) -> Option<String> {
+        None
+    }
 
     /// The folder of `extension`'s download `name`, fetched first if it is missing, with its
     /// progress in the title bar (within the limits of a download). `name` is declared in its

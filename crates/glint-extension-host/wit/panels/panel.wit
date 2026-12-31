@@ -1,0 +1,10 @@
+package glint:panels@0.1.0;
+
+/// An optional export alongside glint:extension@0.2.0. A fresh instance turns
+/// one snapshot and an event into a description of the next view. No host
+/// operation is requested by returning it. The host owns all interactions.
+world panel {
+  /// The panel's declared id and a JSON request. Return a JSON view or a
+  /// sentence explaining what went wrong.
+  export update-panel: func(id: string, input: string) -> result<string, string>;
+}

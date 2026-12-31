@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod goal;
+#[cfg(test)]
+mod panel_tests;
 
 use crate::agent::Agent;
 pub use crate::amounts::short_tokens;
@@ -153,6 +155,40 @@ pub struct TurnSummary {
 pub struct PendingPermission {
     pub request_id: String,
     pub request: PermissionRequest,
+    // A protocol may reuse an id after resolution or reconnection. Its
+    // earlier card must never resolve the new request, even for identical
+    // words. A clone keeps this identity for the life of the request.
+    ticket: u64,
+    question: bool,
+}
+
+impl PendingPermission {
+    fn new(request_id: String, request: PermissionRequest, question: bool) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            request_id,
+            request,
+            question,
+            ticket: NEXT.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+
+    /// Whether the protocol asked for answers, rather than approval to use a tool.
+    pub fn is_question(&self) -> bool {
+        self.question
+    }
+
+    /// Whether this is still the request that a control was built for.
+    pub fn same_request(&self, other: &Self) -> bool {
+        self.ticket == other.ticket
+    }
+
+    /// This request's identity within Glint, independent of the agent's RPC id.
+    /// A subscriber can compare tickets without retaining the tool arguments.
+    pub fn ticket(&self) -> u64 {
+        self.ticket
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -198,6 +234,9 @@ pub struct Thread {
     round_over: bool,
     status: Option<String>,
     permissions: Vec<PendingPermission>,
+    // Issued to the writer but not yet consumed. Another surface must
+    // not be able to answer a reserved question a second time.
+    writing_questions: Vec<PendingPermission>,
     /// MCP servers' questions waiting for the person.
     #[serde(skip)]
     mcp_questions: Vec<McpQuestion>,
@@ -617,6 +656,7 @@ impl Thread {
     fn drop_questions_of_ended_agents(&mut self) {
         if !self.running && self.workflows.is_empty() {
             self.permissions.clear();
+            self.writing_questions.clear();
         }
     }
 
@@ -648,8 +688,16 @@ impl Thread {
         self.status.as_deref()
     }
 
+    /// Requests that still offer controls. A reserved answer must never
+    /// leave a second way to answer the same question.
     pub fn pending_permissions(&self) -> &[PendingPermission] {
         &self.permissions
+    }
+
+    /// The agent waits until the writer confirms the decision, even
+    /// while the controls for a reserved answer are hidden.
+    pub fn awaits_decision(&self) -> bool {
+        !self.permissions.is_empty() || !self.writing_questions.is_empty()
     }
 
     /// MCP servers' questions waiting for the person, oldest first: the question card.
@@ -1346,6 +1394,7 @@ impl Thread {
         self.marks_before_next.clear();
         self.cli_queue.clear();
         self.permissions.clear();
+        self.writing_questions.clear();
         self.mcp_questions.clear();
         self.denied.clear();
         self.streaming = Streaming::default();
@@ -1401,6 +1450,7 @@ impl Thread {
     /// The person asked to stop the turn (the CLI confirms with a result).
     pub fn interrupt_requested(&mut self) {
         self.interrupt_requested = true;
+        self.writing_questions.clear();
         self.round_over = false;
         self.touch();
     }
@@ -1420,6 +1470,48 @@ impl Thread {
     /// Whether the person stopped the running turn, which has yet to end.
     pub(crate) fn is_stopping(&self) -> bool {
         self.running && self.interrupt_requested
+    }
+
+    pub(crate) fn reserve_question(&mut self, ticket: u64) {
+        if let Some(index) = self.permissions.iter().position(|p| p.ticket == ticket) {
+            self.writing_questions.push(self.permissions.remove(index));
+            self.touch();
+        }
+    }
+
+    pub(crate) fn writing_question(&self, id: &str) -> bool {
+        self.writing_questions.iter().any(|p| p.request_id == id)
+    }
+
+    /// An old receipt cannot restore a cancelled request, or resolve a
+    /// replacement that has taken over the same protocol id.
+    pub(crate) fn finish_question_write(
+        &mut self,
+        ticket: u64,
+        allowed: bool,
+        written: bool,
+    ) -> Option<String> {
+        let index = self
+            .writing_questions
+            .iter()
+            .position(|p| p.ticket == ticket)?;
+        let pending = self.writing_questions.remove(index);
+        if self
+            .permissions
+            .iter()
+            .any(|p| p.request_id == pending.request_id)
+        {
+            return None;
+        }
+        self.touch();
+        if !written {
+            self.permissions.push(pending);
+            return None;
+        }
+        if !allowed && let Some(id) = pending.request.tool_use_id {
+            self.denied.push(id);
+        }
+        Some(pending.request_id)
     }
 
     /// The person answered a permission request.
@@ -1528,11 +1620,11 @@ impl Thread {
     }
 
     /// A permission request arrived from an agent that asks in its own words.
-    pub(crate) fn ask(&mut self, request_id: String, request: PermissionRequest) {
-        self.permissions.push(PendingPermission {
-            request_id,
-            request,
-        });
+    pub(crate) fn ask(&mut self, request_id: String, request: PermissionRequest, question: bool) {
+        self.writing_questions
+            .retain(|p| p.request_id != request_id);
+        self.permissions
+            .push(PendingPermission::new(request_id, request, question));
         self.touch();
     }
 
@@ -1702,15 +1794,21 @@ impl Thread {
             Incoming::ControlRequest {
                 request_id,
                 request: ControlRequest::CanUseTool(request),
-            } => self.permissions.push(PendingPermission {
-                request_id,
-                request,
-            }),
+            } => {
+                // In Claude's protocol this built-in tool is the question request.
+                let question = request.tool_name == "AskUserQuestion";
+                self.writing_questions
+                    .retain(|p| p.request_id != request_id);
+                self.permissions
+                    .push(PendingPermission::new(request_id, request, question));
+            }
             Incoming::ControlRequest {
                 request: ControlRequest::Elicitation(question),
                 ..
             } => self.mcp_questions.push(question),
             Incoming::ControlCancel { request_id } => {
+                self.writing_questions
+                    .retain(|p| p.request_id != request_id);
                 self.permissions.retain(|p| p.request_id != request_id);
                 self.mcp_questions.retain(|q| q.request_id != request_id);
             }
@@ -2150,6 +2248,8 @@ impl Thread {
                 } => {
                     tool_results = true;
                     let denied = self.denied.contains(&tool_use_id);
+                    self.writing_questions
+                        .retain(|p| p.request.tool_use_id.as_deref() != Some(&tool_use_id));
                     self.permissions
                         .retain(|p| p.request.tool_use_id.as_deref() != Some(&tool_use_id));
                     if let Some(tool) = self.tool_mut(&tool_use_id) {
@@ -2360,6 +2460,8 @@ impl Thread {
         self.status = None;
         // A workflow's agent that asks waits for its answer past the turn.
         let goes_on = !self.workflows.is_empty();
+        self.writing_questions
+            .retain(|pending| goes_on && pending.request.agent_id.is_some());
         self.permissions
             .retain(|pending| goes_on && pending.request.agent_id.is_some());
         self.mcp_questions.clear();

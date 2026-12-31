@@ -164,6 +164,26 @@ test("what an extension may do, in Glint's words", () => {
   assert.equal(says(views, "ru")[1], "Показывает файлы .ada в своём виде");
 });
 
+test("a panel lists its own access in the same order as the app", () => {
+  const code = { code: { wasm: "extension.wasm", api: "0.2" } };
+  const panel = { id: "ada.activity", title: "Activity", l10n: { ru: { title: "Активность" } } };
+  const access = ["chats", "tasks", "reply", "storage", "notifications"];
+  const extension = one({ panels: [{ ...panel, access }] }, code);
+  assert.deepEqual(says(extension), [
+    "Runs code in Glint's sandbox", "Adds the Activity panel",
+    "Reads live chat titles, questions and activity in trusted projects",
+    "Reads tasks and pull request status in trusted projects",
+    "Lets you answer chat questions from the panel", "Keeps panel data on this device", "Shows panel notifications",
+  ]);
+  assert.deepEqual(says(extension, "ru").slice(1), [
+    "Добавляет панель «Активность»", "Читает названия чатов, вопросы и состояние агентов в доверенных проектах",
+    "Читает задачи и состояние пул-реквестов в доверенных проектах", "Позволяет отвечать на вопросы чатов из панели",
+    "Сохраняет данные панели на этом устройстве", "Показывает уведомления панели",
+  ]);
+  const unknown = one({ panels: [{ ...panel, access: ["chats", "unknown"] }] }, code);
+  assert.equal(says(unknown).at(-1), "Does more than this page has words for. Glint lists it before it installs.");
+});
+
 test("what the site has no words for is said", () => {
   const more = "Does more than this page has words for. Glint lists it before it installs.";
   const unknown: [object, object?][] = [

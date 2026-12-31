@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "extension_panel"
+path = "fuzz_targets/extension_panel.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "store_index"
 path = "fuzz_targets/store_index.rs"
 test = false

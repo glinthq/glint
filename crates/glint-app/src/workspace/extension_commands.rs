@@ -324,6 +324,9 @@ impl Workspace {
                 // What this window's project turns off may have changed.
                 this.apply_editor_options(cx);
                 this.file_views_changed(window, cx);
+                if glint_base::panel::active(cx) {
+                    this.panel_settings_changed(window, cx);
+                }
             }
         };
         let watch = cx.observe_global_in::<extensions::GlintExtensions>(window, observed);

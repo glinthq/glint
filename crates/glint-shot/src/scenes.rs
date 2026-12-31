@@ -13,6 +13,7 @@ mod child_chats;
 mod codex_commands;
 mod copies;
 mod editor;
+mod extension_panels;
 mod extensions;
 mod file_views;
 mod files;
@@ -58,6 +59,7 @@ const LIGHT: &[&[&str]] = &[
     editor::LIGHT,
     worktrees::LIGHT,
     youtrack::LIGHT,
+    extension_panels::LIGHT,
     extensions::LIGHT,
     side_question::LIGHT,
     goal::LIGHT,
@@ -95,6 +97,7 @@ pub(crate) fn all(demo: &Demo) -> Vec<Scene> {
     scenes.extend(github::scenes(demo));
     scenes.extend(youtrack::scenes(demo));
     scenes.extend(extensions::scenes(demo));
+    scenes.extend(extension_panels::scenes(demo));
     scenes.extend(side_question::scenes(demo));
     scenes.extend(goal::scenes(demo));
     scenes.extend(store::scenes(demo));

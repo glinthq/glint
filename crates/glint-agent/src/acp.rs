@@ -658,7 +658,22 @@ impl Client {
     }
 
     fn respond(&mut self, id: &Value, result: Value) {
-        self.line(json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string());
+        self.try_respond(id, result, None);
+    }
+
+    fn try_respond(
+        &mut self,
+        id: &Value,
+        result: Value,
+        report: Option<crate::process::Report>,
+    ) -> bool {
+        let line = json!({ "jsonrpc": "2.0", "id": id, "result": result }).to_string();
+        if self.ready {
+            self.process.try_send(line, report)
+        } else {
+            self.line(line);
+            true
+        }
     }
 
     fn refuse(&mut self, id: &Value, method: &str) {
@@ -1195,10 +1210,33 @@ impl Client {
         true
     }
 
-    /// Answers what the agent asked.
-    pub fn decide(&mut self, request_id: &str, decision: &Decision) {
+    /// The protocol still owns a question under this id, even if the
+    /// visible thread has yet to process cancellation.
+    pub(crate) fn can_answer_question(&self, id: &str) -> bool {
+        self.ready
+            && self
+                .asks
+                .get(id)
+                .is_some_and(|ask| matches!(ask.kind, AskKind::Questions { .. }))
+    }
+
+    /// Answers what the agent asked, if the process still takes messages.
+    pub fn decide(&mut self, request_id: &str, decision: &Decision) -> bool {
+        self.decide_with_receipt(request_id, decision, None)
+    }
+
+    pub(crate) fn finish_question_write(&mut self, id: &str) {
+        self.asks.remove(id);
+    }
+
+    pub(crate) fn decide_with_receipt(
+        &mut self,
+        request_id: &str,
+        decision: &Decision,
+        report: Option<crate::process::Report>,
+    ) -> bool {
         let Some(ask) = self.asks.remove(request_id) else {
-            return;
+            return false;
         };
         let result = match (&ask.kind, decision) {
             (AskKind::Permission { options }, Decision::Allow { permissions, .. }) => {
@@ -1267,10 +1305,18 @@ impl Client {
                 ..
             }
         );
-        self.respond(&ask.id, result);
+        // Keep the question's protocol metadata for a retry until the
+        // process confirms the write. The thread holds its ticket meanwhile.
+        let held = report.is_some();
+        let queued = self.try_respond(&ask.id, result, report);
+        if !queued || held {
+            self.asks.insert(request_id.to_owned(), ask);
+            return queued;
+        }
         if stop {
             self.interrupt();
         }
+        true
     }
 
     /// Applies what the agent sent. Returns whether anything happened, and
@@ -2200,6 +2246,7 @@ impl Client {
                 return;
             }
         };
+        let question = matches!(kind, AskKind::Questions { .. });
         self.asks.insert(
             key.clone(),
             Ask {
@@ -2207,7 +2254,7 @@ impl Client {
                 kind,
             },
         );
-        thread.ask(key, request);
+        thread.ask(key, request, question);
     }
 }
 
