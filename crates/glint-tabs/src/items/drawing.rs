@@ -38,7 +38,7 @@ const EMOJI: &[&str] = &[
 ];
 
 /// The fonts of a view: its own first, the system's after them.
-pub(super) struct Fonts(Arc<Database>);
+pub(super) struct Fonts(Arc<Database>, usize);
 
 impl Fonts {
     /// The fonts in `files`, then the system's. A file that cannot be read is left out: the letters
@@ -58,6 +58,7 @@ impl Fonts {
                 Err(error) => log::warn!("{}: {error}", file.display()),
             }
         }
+        let own = fonts.faces().count();
         for face in SYSTEM.faces() {
             fonts.push_face_info(face.clone());
         }
@@ -66,7 +67,22 @@ impl Fonts {
         fonts.set_monospace_family(SYSTEM.family_name(&Family::Monospace));
         fonts.set_cursive_family(SYSTEM.family_name(&Family::Cursive));
         fonts.set_fantasy_family(SYSTEM.family_name(&Family::Fantasy));
-        Self(Arc::new(fonts))
+        Self(Arc::new(fonts), own)
+    }
+
+    /// Only the view's own font files. The text system already knows
+    /// the system's, and registering them again would copy each file.
+    pub(super) fn input_fonts(&self) -> Vec<std::borrow::Cow<'static, [u8]>> {
+        self.0
+            .faces()
+            .take(self.1)
+            .filter_map(|face| match &face.source {
+                Source::Binary(data) if face.index == 0 => {
+                    Some(std::borrow::Cow::Owned(data.as_ref().as_ref().to_vec()))
+                }
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -135,40 +151,73 @@ impl Drawing {
     /// The scale it is rasterized at for `wanted` device pixels to one of its units: that, within
     /// what a raster may take.
     pub(super) fn raster_scale(&self, wanted: f32) -> f32 {
-        let (w, h) = self.size();
-        wanted
-            .max(LEAST_SCALE)
-            .min(LONGEST / w.max(h))
-            .min((MOST_PIXELS / (w * h)).sqrt())
+        self.layer_scale(wanted, 1)
+    }
+
+    /// The budget for one picture is shared by its layers.
+    pub(super) fn layer_scale(&self, wanted: f32, count: usize) -> f32 {
+        scale_for(self.size(), wanted, count)
     }
 
     /// Its pixels at `scale` ([`Drawing::raster_scale`]), with the color `under`, taken as opaque, under
     /// them or with nothing; `None` when it is too thin to have any.
     pub(super) fn raster(&self, scale: f32, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
         let (w, h) = self.size();
-        let pixels = |side: f32| saturate::<u32>((side * scale).round().max(1.));
-        let (width, height) = (pixels(w), pixels(h));
-        let mut pixmap = Pixmap::new(width, height)?;
-        let fill = Transform::from_scale(width as f32 / w, height as f32 / h);
+        let mut pixmap = blank((w, h), scale)?;
+        let fill = Transform::from_scale(pixmap.width() as f32 / w, pixmap.height() as f32 / h);
         resvg::render(&self.0, fill, &mut pixmap.as_mut());
-        if let Some(under) = under.map(Rgba::from) {
-            // Laid under what is drawn, not drawn on: a part of the SVG that blends with what is under it
-            // would blend with this color too, and look other than on the screen.
-            let mut paint = Paint {
-                blend_mode: BlendMode::DestinationOver,
-                ..Paint::default()
-            };
-            paint.set_color(Color::from_rgba(under.r, under.g, under.b, 1.)?);
-            let all = Rect::from_xywh(0., 0., width as f32, height as f32)?;
-            pixmap.fill_rect(all, &paint, Transform::identity(), None);
-        }
-        // GPUI takes blue first, and colors that are not multiplied by their alpha.
-        let mut bgra = Vec::with_capacity(pixmap.data().len());
-        for pixel in pixmap.pixels() {
-            let color = pixel.demultiply();
-            bgra.extend([color.blue(), color.green(), color.red(), color.alpha()]);
-        }
-        let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
-        Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+        image(pixmap, under)
     }
+}
+
+/// A copy of a layered drawing uses the SVGs at the clipboard's
+/// resolution. It includes off-screen layers and leaves the marks behind.
+pub(super) fn composite(
+    size: (f32, f32),
+    wanted: f32,
+    layers: Vec<(f32, f32, Arc<Drawing>)>,
+    under: Hsla,
+) -> Option<Arc<RenderImage>> {
+    let scale = scale_for(size, wanted, 1);
+    let mut pixmap = blank(size, scale)?;
+    for (x, y, drawing) in layers {
+        let transform = Transform::from_scale(scale, scale).pre_translate(x, y);
+        resvg::render(&drawing.0, transform, &mut pixmap.as_mut());
+    }
+    image(pixmap, Some(under))
+}
+
+fn scale_for((w, h): (f32, f32), wanted: f32, count: usize) -> f32 {
+    wanted
+        .max(LEAST_SCALE)
+        .min(LONGEST / w.max(h))
+        .min((MOST_PIXELS / count.max(1) as f32 / (w * h)).sqrt())
+}
+
+fn blank((w, h): (f32, f32), scale: f32) -> Option<Pixmap> {
+    let pixels = |side: f32| saturate::<u32>((side * scale).round().max(1.));
+    Pixmap::new(pixels(w), pixels(h))
+}
+
+fn image(mut pixmap: Pixmap, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
+    let (width, height) = (pixmap.width(), pixmap.height());
+    if let Some(under) = under.map(Rgba::from) {
+        // Laid under what is drawn, not drawn on: a part of the SVG that blends with what is under it
+        // would blend with this color too, and look other than on the screen.
+        let mut paint = Paint {
+            blend_mode: BlendMode::DestinationOver,
+            ..Paint::default()
+        };
+        paint.set_color(Color::from_rgba(under.r, under.g, under.b, 1.)?);
+        let all = Rect::from_xywh(0., 0., width as f32, height as f32)?;
+        pixmap.fill_rect(all, &paint, Transform::identity(), None);
+    }
+    // GPUI takes blue first, and colors that are not multiplied by their alpha.
+    let mut bgra = Vec::with_capacity(pixmap.data().len());
+    for pixel in pixmap.pixels() {
+        let color = pixel.demultiply();
+        bgra.extend([color.blue(), color.green(), color.red(), color.alpha()]);
+    }
+    let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }

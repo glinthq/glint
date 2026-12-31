@@ -27,6 +27,12 @@ struct Entry {
     context: &'static str,
 }
 
+/// A GPUI context identifier for exactly one view action. Dots in
+/// command ids cannot appear in a key predicate.
+pub fn view_action_context(id: &str) -> String {
+    format!("ViewAction_{}", id.replace('_', "__").replace('.', "_d"))
+}
+
 /// A command an extension brings: its code runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionCommand {
@@ -34,6 +40,8 @@ pub struct ExtensionCommand {
     pub id: String,
     /// The extension's id.
     pub extension: String,
+    /// The view that handles this command through its editing session, if any.
+    pub view: Option<String>,
     /// "Category: Title", in English.
     pub label: String,
     /// The same in Russian, if its manifest has it.

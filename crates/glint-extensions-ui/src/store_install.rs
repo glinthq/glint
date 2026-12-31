@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use glint_extensions::glint::System;
 use glint_extensions::glint::download::Cancel;
+use glint_extensions::glint::installed::{self, Origin};
+use glint_extensions::glint::permissions::{Said, Sentence, sentences};
 use glint_extensions::store::install::{self as store_install, Place};
 use glint_extensions::store::languages::LanguageNeed;
 use glint_extensions::store::{self, Lookup, State, Time};
@@ -36,6 +38,11 @@ pub enum Why {
         /// The file suffix or a registered file name, for the success notice.
         kind: String,
     },
+    /// The person chose the update on the row showing its new permissions.
+    Reviewed {
+        /// The archive checksum shown by the picker.
+        archive: String,
+    },
     /// An update Glint makes by itself: it says nothing.
     AutoUpdate,
     /// A move away from a withdrawn version: said once it is done. When it
@@ -53,7 +60,7 @@ pub enum Why {
 
 impl Why {
     fn asked(&self) -> bool {
-        *self == Why::Asked
+        matches!(self, Why::Asked | Why::Reviewed { .. })
     }
 }
 
@@ -66,10 +73,54 @@ enum Ended {
         extensions::Reading,
         Option<Lookup>,
     ),
+    /// The actual update has an editing permission that was not reviewed.
+    Review(shop::Waiting, Option<Lookup>),
     /// The store could not be used: what the look found.
     Store(Lookup),
     /// The install failed.
     Failed(store_install::Error, Option<Lookup>),
+}
+
+/// "TypeScript 1.2.0 also wants to: Download typescript-darwin-arm64 7.1.0
+/// from github.com, SHA-256 checked.", in `locale`.
+pub fn wants_text(name: &str, to: &str, new: &[Sentence], locale: Locale) -> String {
+    let things: Vec<String> = new.iter().map(|sentence| sentence.wanted(locale)).collect();
+    tr!(
+        locale,
+        "{name} {version} also wants to: {things}.",
+        name = name,
+        version = to,
+        things = things.join("; ")
+    )
+}
+
+/// The store can change between choosing an update and installing it.
+/// Compare the actual manifest with the grants on disk before downloading.
+fn editing_review(
+    index: &store::Index,
+    id: &str,
+    system: System,
+    accepted: &[String],
+    reviewed: Option<&str>,
+) -> Option<shop::Waiting> {
+    let host = extensions::host();
+    let store::Choice::Install { version, manifest } = index.choose(id, &host, system) else {
+        return None;
+    };
+    if manifest.editable_views.is_empty() || reviewed == Some(version.archive.sha256.as_str()) {
+        return None;
+    }
+    let said = sentences(&manifest, system, &host, &|key| {
+        version.download_size(key, system)
+    });
+    let new = store::permissions::new_sentences(accepted, &said);
+    new.iter()
+        .any(|s| matches!(s.said, Said::EditsFiles(_)))
+        .then(|| shop::Waiting {
+            to: version.version.clone(),
+            new: new.into_iter().cloned().collect(),
+            accepted: accepted.to_vec(),
+        })
 }
 
 /// What says how an install the person asked for ended: the window that asked. It gives
@@ -144,6 +195,10 @@ pub fn install_from_store(
         Why::Language { need, .. } => Some(need.clone()),
         _ => None,
     };
+    let reviewed = match &why {
+        Why::Reviewed { archive } => Some(archive.clone()),
+        _ => None,
+    };
     // The install runs on a thread of its own, as a server's download does
     // (it may wait on the network for long), and wakes the windows when it
     // gets further and when it ends.
@@ -169,6 +224,19 @@ pub fn install_from_store(
                         (index, Some(lookup))
                     }
                 };
+                if let Some(record) = installed::records(&root)
+                    .into_iter()
+                    .find(|record| record.origin == Origin::Store && record.id == wanted)
+                    && let Some(waiting) = editing_review(
+                        &index,
+                        &wanted,
+                        system,
+                        &record.accepted,
+                        reviewed.as_deref(),
+                    )
+                {
+                    return Ended::Review(waiting, looked);
+                }
                 if let Some((name, title, total)) = titles(&index, &wanted, system) {
                     if let Ok(mut named) = namer.lock() {
                         *named = Some((name, title));
@@ -306,7 +374,9 @@ fn finish(id: &str, serial: u64, why: &Why, ended: Ended, asker: Option<&Asker>,
         state.installing.remove(id);
     }
     let looked = match &ended {
-        Ended::Done(_, _, looked) | Ended::Failed(_, looked) => looked.clone(),
+        Ended::Done(_, _, looked) | Ended::Failed(_, looked) | Ended::Review(_, looked) => {
+            looked.clone()
+        }
         Ended::Store(lookup) => Some(lookup.clone()),
     };
     if let Some(lookup) = looked
@@ -331,6 +401,25 @@ fn finish(id: &str, serial: u64, why: &Why, ended: Ended, asker: Option<&Asker>,
                 installed.manifest.version
             )))
         }
+        (Ended::Review(waiting, _), why) => {
+            if !current {
+                return;
+            }
+            if matches!(why, Why::LeaveWithdrawn { .. }) {
+                remove_withdrawn(id, cx);
+            }
+            let name = shop::peek(cx)
+                .and_then(|state| state.lookup.as_ref()?.index.as_ref()?.entry(id))
+                .map_or(id, |entry| entry.name());
+            let message = wants_text(name, &waiting.to, &waiting.new, glint_ui::locale(cx));
+            shop::state(cx).waiting.insert(id.to_owned(), waiting);
+            shop::changed(cx);
+            Some(Notification::info(message).action_with(
+                "Review",
+                SHOW_STORE_COMMAND,
+                id.to_owned(),
+            ))
+        }
         // The move failed, or was stopped: the withdrawn version goes all
         // the same.
         (ended, Why::LeaveWithdrawn { name, reason, .. }) => {
@@ -341,7 +430,7 @@ fn finish(id: &str, serial: u64, why: &Why, ended: Ended, asker: Option<&Asker>,
                     _ => "the store's list is out of date".to_string(),
                 },
                 Ended::Failed(error, _) => error.to_string(),
-                Ended::Done(..) => String::new(),
+                Ended::Done(..) | Ended::Review(..) => String::new(),
             };
             log::warn!("moving {id} from a withdrawn version: {why_not}");
             remove_withdrawn(id, cx);
@@ -542,6 +631,58 @@ mod tests {
     use glint_extensions::glint::download::Error as Download;
     use glint_extensions::store::stand_in::StoreStandIn;
     use gpui_kit::TestAppContext;
+
+    #[test]
+    fn editing_requires_the_archive_the_person_reviewed() {
+        use crate::extensions_picker::{StoreAction, StoreView};
+        use glint_extensions::glint::permissions::Said;
+
+        let store = StoreStandIn::start().expect("store");
+        let offer = |version: &str, pattern: &str| {
+            let manifest = serde_json::json!({
+                "id":"board", "name":"Board", "version":version, "publisher":"glint",
+                "description":"A board.", "license":"MIT", "glint":">=0.12.0",
+                "repository":"https://example.org/board",
+                "code":{"wasm":"extension.wasm","api":"0.3"},
+                "contributes":{"views":[{"id":"board.draw","title":"Board",
+                    "edits":true,"files":[pattern]}]}
+            });
+            store
+                .publish(&[("glint-extension.json", manifest.to_string().as_bytes())])
+                .unwrap();
+            store.fresh_index()
+        };
+        let system = System::native().unwrap();
+        let accepted = vec!["runs code".into(), "shows *.board".into()];
+        let first = offer("1.1.0", "*.board");
+        let review = |index: &store::Index, grant: Option<&str>| {
+            editing_review(index, "board", system, &accepted, grant)
+        };
+        let waiting = review(&first, None).expect("Update All and a command have no review");
+        assert!(
+            waiting
+                .new
+                .iter()
+                .any(|s| matches!(s.said, Said::EditsFiles(_)))
+        );
+        let mut picker = StoreView {
+            index: Some(Arc::new(first.clone())),
+            waiting: [("board".into(), waiting)].into_iter().collect(),
+            ..Default::default()
+        };
+        let StoreAction::ReviewedUpdate { archive, .. } = picker.update_action("board") else {
+            panic!("The picker has shown this archive's permission");
+        };
+        assert!(review(&first, Some(&archive)).is_none());
+        let newer = offer("1.2.0", "*.other");
+        assert_eq!(review(&newer, Some(&archive)).unwrap().to, "1.2.0");
+        picker.index = Some(Arc::new(newer));
+        assert_eq!(
+            picker.update_action("board"),
+            StoreAction::Update("board".into())
+        );
+        assert!(editing_review(&first, "board", system, &["edits *.board".into()], None).is_none());
+    }
 
     /// Try Again stands where another try can help.
     #[gpui_kit::test]

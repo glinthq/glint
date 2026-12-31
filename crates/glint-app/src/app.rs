@@ -530,7 +530,24 @@ pub fn ask_before_restart(cx: &mut App) -> gpui_kit::Task<bool> {
 fn ask_before(leaving: Leaving, cx: &mut App) -> gpui_kit::Task<bool> {
     // Agents first: Cancel there leaves every document as it was.
     let agents = glint_tabs::working_agents::ask(leaving, cx);
-    cx.spawn(async move |cx| agents.await && cx.update(ask_about_unsaved).await)
+    cx.spawn(async move |cx| {
+        if !agents.await {
+            return false;
+        }
+        let inputs = cx.update(|cx| {
+            let mut inputs = Vec::new();
+            for (_, workspace) in open_windows(cx) {
+                workspace.update(cx, |ws, cx| inputs.extend(ws.finish_view_inputs(cx)));
+            }
+            inputs
+        });
+        for input in inputs {
+            if input.await.is_err() {
+                return false;
+            }
+        }
+        cx.update(ask_about_unsaved).await
+    })
 }
 
 /// Asks once about every unsaved document of every window: every window's, each document once

@@ -19,12 +19,11 @@
 
 use std::time::Duration;
 
+pub use crate::store_install::wants_text;
 use glint_extensions::glint::System;
 use glint_extensions::glint::installed::{self, Origin};
-use glint_extensions::glint::permissions::Sentence;
 use glint_extensions::store::updates::{self, Step};
 use glint_extensions::store::{self, Time};
-use glint_l10n::{Locale, tr};
 use gpui_kit::{App, AppContext as _};
 
 use crate::extensions_store::{self as shop, Waiting};
@@ -154,19 +153,6 @@ pub fn check_then(asked: bool, then: impl FnOnce(usize, &mut App) + 'static, cx:
         });
     })
     .detach();
-}
-
-/// "TypeScript 1.2.0 also wants to: Download typescript-darwin-arm64 7.1.0
-/// from github.com, SHA-256 checked.", in `locale`.
-pub fn wants_text(name: &str, to: &str, new: &[Sentence], locale: Locale) -> String {
-    let things: Vec<String> = new.iter().map(|sentence| sentence.wanted(locale)).collect();
-    tr!(
-        locale,
-        "{name} {version} also wants to: {things}.",
-        name = name,
-        version = to,
-        things = things.join("; ")
-    )
 }
 
 /// The index changed (the Glint tab looked, or the daily check): what it
@@ -331,7 +317,8 @@ pub fn update_all(cx: &mut App) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glint_extensions::glint::permissions::{Registry, Said};
+    use glint_extensions::glint::permissions::{Registry, Said, Sentence};
+    use glint_l10n::Locale;
 
     /// In the interface's language.
     #[test]

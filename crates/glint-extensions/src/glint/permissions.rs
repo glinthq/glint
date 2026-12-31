@@ -107,6 +107,8 @@ pub enum Said {
     PanelAccess(PanelAccess),
     /// "Shows .excalidraw files in a view of its own": a pattern of `contributes.views`.
     ShowsFiles(String),
+    /// The view may also change the text of files matching this pattern.
+    EditsFiles(String),
 }
 
 /// The program a local MCP server runs.
@@ -325,6 +327,11 @@ impl Sentence {
                 "Shows {files} files in a view of its own",
                 files = files_of(pattern)
             ),
+            Said::EditsFiles(pattern) => tr!(
+                locale,
+                "Shows and changes {files} files in a view of its own",
+                files = files_of(pattern)
+            ),
         }
     }
 
@@ -453,6 +460,11 @@ impl Sentence {
             Said::ShowsFiles(pattern) => tr!(
                 locale,
                 "Show {files} files in a view of its own",
+                files = files_of(pattern)
+            ),
+            Said::EditsFiles(pattern) => tr!(
+                locale,
+                "Show and change {files} files in a view of its own",
                 files = files_of(pattern)
             ),
         }
@@ -877,15 +889,30 @@ pub fn sentences(
             });
         }
     }
+    // A file may have both a preview and an editor. Say what the extension
+    // can do once, in the order the patterns first appeared.
+    let editable: std::collections::BTreeSet<_> = manifest
+        .views
+        .iter()
+        .filter(|view| manifest.editable_views.contains_key(&view.id))
+        .flat_map(|view| &view.files)
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
     for pattern in manifest.views.iter().flat_map(|view| &view.files) {
-        let identity = format!("shows {pattern}");
-        // Two views may show the same files; that is one thing to say.
-        if !out.iter().any(|sentence| sentence.identity == identity) {
-            out.push(Sentence {
-                identity,
-                said: Said::ShowsFiles(pattern.clone()),
-            });
+        if !seen.insert(pattern) {
+            continue;
         }
+        out.push(if editable.contains(pattern) {
+            Sentence {
+                identity: format!("edits {pattern}"),
+                said: Said::EditsFiles(pattern.clone()),
+            }
+        } else {
+            Sentence {
+                identity: format!("shows {pattern}"),
+                said: Said::ShowsFiles(pattern.clone()),
+            }
+        });
     }
     if !manifest.themes.is_empty() {
         let labels = manifest.themes.iter().map(|t| t.label.clone()).collect();
@@ -1011,6 +1038,50 @@ mod tests {
         );
         let unhooked = said(&manifest("", r#""workspaceConfiguration""#, &download));
         assert_eq!(texts(&unhooked).len(), 2, "{:?}", texts(&unhooked));
+    }
+
+    #[test]
+    fn editable_views_ask_for_permission_once_per_pattern() {
+        use crate::store::permissions::new_sentences;
+        let said = |editable: bool| {
+            let manifest = read(&format!(
+                r#"{{ "id": "board", "name": "Board", "version": "1.0.0", "publisher": "glint",
+                  "description": "Drawings.", "license": "MIT",
+                  "repository": "https://github.com/glinthq/extensions", "glint": ">=0.5.0",
+                  "code": {{ "wasm": "extension.wasm", "api": "0.3" }},
+                  "contributes": {{ "views": [
+                    {{ "id": "board.preview", "title": "Preview", "files": ["*.board", "*.preview"] }},
+                    {{ "id": "board.view", "title": "Board", "files": ["*.board"], "edits": {editable} }}
+                  ] }} }}"#
+            ));
+            sentences(
+                &manifest,
+                System::new(Platform::Mac, Arch::Aarch64),
+                &test_host(),
+                &|_| None,
+            )
+        };
+        let old: Vec<_> = said(false).into_iter().map(|s| s.identity).collect();
+        let current = said(true);
+        assert_eq!(current.len(), 3);
+        let extra = new_sentences(&old, &current);
+        assert_eq!(extra.len(), 1);
+        assert_eq!(
+            extra[0].text(Locale::En),
+            "Shows and changes .board files in a view of its own"
+        );
+        assert_eq!(
+            extra[0].text(Locale::Ru),
+            "Показывает и изменяет файлы .board в своём виде"
+        );
+        assert_eq!(
+            extra[0].wanted(Locale::En),
+            "Show and change .board files in a view of its own"
+        );
+        assert_eq!(
+            extra[0].wanted(Locale::Ru),
+            "показывать и изменять файлы .board в своём виде"
+        );
     }
 
     /// Every kind of file a view shows is said, in both languages, and an update that shows one

@@ -11,6 +11,9 @@
 //! the window it was run in, and so do its questions; a language server's hook, which no
 //! window asked for, speaks in the window in front.
 
+mod editing;
+pub use editing::{EditRequest, EditSession};
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -415,17 +418,10 @@ impl Shared {
         let extension = self
             .extension(id, name)
             .map_err(|error| NoPicture::Failed(error.to_string()))?;
-        extension.draw(view, file).wait().map_err(|error| {
-            let sentence = error.sentence(name);
-            match error {
-                CallError::Failed(said) => NoPicture::Said(said),
-                CallError::Off | CallError::Stopped { off: true, .. } => NoPicture::Off(sentence),
-                CallError::Stopped { off: false, .. } => NoPicture::Stopped(sentence),
-                CallError::Load(_) | CallError::Refused(_) | CallError::Unusable(_) => {
-                    NoPicture::Failed(sentence)
-                }
-            }
-        })
+        extension
+            .draw(view, file)
+            .wait()
+            .map_err(|error| NoPicture::from_call(name, error))
     }
 
     /// Lets go of the code of extensions that are off or changed, and removes the compiled
@@ -570,6 +566,8 @@ struct ExtensionCode {
     /// Each extension's commands in the order they were run: it runs one at a time, the
     /// first.
     commands: HashMap<String, VecDeque<Run>>,
+    /// A shared channel while any of the extension's tabs edits its file.
+    edits: HashMap<String, std::rc::Weak<editing::Queue>>,
     /// What the running command was given, by extension and path.
     given: HashMap<(String, PathBuf), Given>,
     /// The ids of the extensions installed, on or off: only theirs is compiled code kept.
@@ -615,6 +613,7 @@ fn state(cx: &mut App) -> &mut ExtensionCode {
         cx.set_global(ExtensionCode {
             shared,
             settings,
+            edits: HashMap::new(),
             commands: HashMap::new(),
             given: HashMap::new(),
             installed: HashSet::new(),
@@ -702,6 +701,16 @@ pub enum NoPicture {
 }
 
 impl NoPicture {
+    fn from_call(name: &str, error: CallError) -> Self {
+        let sentence = error.sentence(name);
+        match error {
+            CallError::Failed(said) => Self::Said(said),
+            CallError::Off | CallError::Stopped { off: true, .. } => Self::Off(sentence),
+            CallError::Stopped { off: false, .. } => Self::Stopped(sentence),
+            _ => Self::Failed(sentence),
+        }
+    }
+
     /// The sentence for the person.
     pub fn sentence(&self) -> &str {
         match self {

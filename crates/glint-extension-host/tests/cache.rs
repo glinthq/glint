@@ -166,7 +166,7 @@ fn installing_fills_the_cache() {
     let install = |api| common::host(&app, &folders).check_and_keep("probe", &wasm, api);
 
     // Refused for its API, and for the function 0.2 has and it does not: nothing is kept.
-    install("0.3").expect_err("an API this Glint does not give");
+    install("0.4").expect_err("an API this Glint does not give");
     install("0.2").expect_err("a component of another API than its manifest says");
     let empty = common::host(&app, &folders).check_and_keep("probe", b"\0asm\x0d\0\x01\0", "0.2");
     assert!(matches!(empty, Err(LoadError::Invalid { .. })), "{empty:?}");

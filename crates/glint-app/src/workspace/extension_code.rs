@@ -140,6 +140,22 @@ impl Workspace {
             );
             return;
         }
+        // A view can only change the document it was shown, even in an
+        // untrusted folder. Never route a view action through run-command.
+        if let Some(id) = cx
+            .global::<glint_base::command_hub::CommandHub>()
+            .extension_commands()
+            .iter()
+            .find(|command| command.id == action.command.as_ref())
+            .and_then(|command| command.view.as_deref())
+        {
+            if let Some(view) = self.active_file_view(cx)
+                && view.read(cx).view().id == id
+            {
+                view.update(cx, |view, cx| view.run_view_action(&action.command, cx));
+            }
+            return;
+        }
         // As an extension's server: nothing of it runs before the folder is trusted.
         // Panels check Smart Mode against their own window's folder.
         if !super::extension_panels::registered(&action.command, cx)

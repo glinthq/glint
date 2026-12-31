@@ -111,6 +111,11 @@ impl Viewer {
         self.zoom = zoom;
     }
 
+    /// An editable canvas has no scroll limits, but shares the viewer's Fit and zoom controls.
+    pub(super) fn measure(&self, size: gpui_kit::Size<Pixels>) {
+        self.view.set(size);
+    }
+
     /// The scale an image of `size` image pixels shows at under "Fit".
     pub(super) fn fit_scale(&self, size: (f32, f32)) -> f32 {
         let view = self.view.get();

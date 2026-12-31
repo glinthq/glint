@@ -65,10 +65,24 @@ pub mod bindings {
 
 /// The bindings of API 0.2.
 #[doc(hidden)]
-#[cfg(feature = "v0_2")]
+#[cfg(all(feature = "v0_2", not(feature = "v0_3")))]
 pub mod bindings {
     wit_bindgen::generate!({
         path: "wit/v0.2/extension.wit",
+        world: "extension",
+        pub_export_macro: true,
+        export_macro_name: "__export_extension",
+        default_bindings_module: "glint_extension_api::bindings",
+        runtime_path: "glint_extension_api::__wit_bindgen::rt",
+    });
+}
+
+/// The bindings of API 0.3.
+#[doc(hidden)]
+#[cfg(feature = "v0_3")]
+pub mod bindings {
+    wit_bindgen::generate!({
+        path: "wit/v0.3/extension.wit",
         world: "extension",
         pub_export_macro: true,
         export_macro_name: "__export_extension",
@@ -97,6 +111,12 @@ pub use bindings::glint::extension::types::{
 };
 #[cfg(feature = "v0_2")]
 pub use bindings::glint::extension::views::{Picture, ViewFile};
+
+#[cfg(feature = "v0_3")]
+pub use bindings::glint::extension::views::{
+    ActionState, Align, Answer, Button, Cursor, Event, Layer, Line, Mark, Phase, Point, Pointer,
+    Rect, TextField,
+};
 
 /// What an extension does when Glint asks it. Each method has a default, so an extension
 /// implements only what its manifest declares.
@@ -149,6 +169,14 @@ pub trait Extension {
         Err(format!("this extension has no panel {id}"))
     }
 
+    /// Handles an event in a tab. Keep only transient state by session. Glint
+    /// applies the returned edits to that tab's document in one undo step.
+    #[cfg(feature = "v0_3")]
+    fn edit(view: String, session: u64, event: Event) -> Result<Answer, String> {
+        let _ = (session, event);
+        Err(format!("this extension has no editable view {view}"))
+    }
+
     /// Draws `file` in the view `view`, one of the manifest's `contributes.views`. It runs
     /// again whenever the text changes. An error is a sentence for the person, shown where
     /// the picture would be. Of the host's functions only `platform`, `log` and `setting`
@@ -160,7 +188,30 @@ pub trait Extension {
     }
 }
 
-/// The part of [`register!`] only API 0.2 has. Which one is built is this crate's feature,
+/// Registers the edit export for API 0.3.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "v0_3")]
+macro_rules! __edit {
+    ($extension:ty) => {
+        fn edit(
+            view: ::std::string::String,
+            session: u64,
+            event: $crate::Event,
+        ) -> ::std::result::Result<$crate::Answer, ::std::string::String> {
+            <$extension as $crate::Extension>::edit(view, session, event)
+        }
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "v0_3"))]
+macro_rules! __edit {
+    ($extension:ty) => {};
+}
+
+/// The part of [`register!`] added in API 0.2. Which one is built is this crate's feature,
 /// so it is chosen here and not where the macro is called.
 #[doc(hidden)]
 #[macro_export]
@@ -257,6 +308,7 @@ macro_rules! register {
             }
 
             $crate::__draw!($extension);
+            $crate::__edit!($extension);
         }
 
         $crate::bindings::__export_extension!(__GlintExtension with_types_in $crate::bindings);

@@ -64,6 +64,8 @@ pub(crate) enum Kind {
     Panel,
     /// Drawing a file's picture.
     Draw,
+    /// Continuing an editable view after its first picture.
+    Edit,
 }
 
 /// The call an instance is in, and its time.
@@ -101,6 +103,8 @@ pub(crate) struct State {
     /// The project's files the running command read, spelled with the project's folder as
     /// the app gave it, each with a mark of its text: it may edit these too.
     pub(crate) files: HashMap<PathBuf, u64>,
+    /// Belongs to the instance, so losing the instance forgets every tab at once.
+    pub(crate) sessions: HashMap<u64, String>,
     call: Call,
 }
 
@@ -116,6 +120,7 @@ impl State {
             started: Instant::now(),
             documents: Vec::new(),
             files: HashMap::new(),
+            sessions: HashMap::new(),
             call: Call {
                 kind: Kind::Start,
                 start: 0,

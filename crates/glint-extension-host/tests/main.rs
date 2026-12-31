@@ -11,6 +11,7 @@ mod common;
 
 mod cache;
 mod commands;
+mod editing;
 mod engine;
 mod hooks;
 mod limits;

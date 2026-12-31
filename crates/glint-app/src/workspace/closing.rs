@@ -70,10 +70,62 @@ impl Workspace {
             .collect()
     }
 
+    /// Collect the futures before waiting. Every field finishes in its
+    /// own session even when two views share a document.
+    pub(crate) fn finish_view_inputs(&self, cx: &mut App) -> Vec<Task<anyhow::Result<()>>> {
+        self.items_of::<glint_tabs::items::extension_view::ExtensionView>(cx)
+            .into_iter()
+            .filter_map(|tab| {
+                if !tab.read(cx).has_pending_input() {
+                    return None;
+                }
+                Some(tab.update(cx, |tab, cx| tab.finish_input(cx)))
+            })
+            .collect()
+    }
+
+    pub(super) fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pending = self.finish_view_inputs(cx);
+        if pending.is_empty() {
+            self.save_dirty(window, cx);
+            return;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            for input in pending {
+                if input.await.is_err() {
+                    return;
+                }
+            }
+            this.update_in(cx, Self::save_dirty).ok();
+        })
+        .detach();
+    }
+
+    fn save_dirty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // One save per document, however many splits show it.
+        for item in self.dirty_items(cx) {
+            item.save(window, cx).detach();
+        }
+    }
+
     /// Asks about unsaved changes before the window closes or its tabs are replaced:
     /// Save (all) / Don't Save / Cancel. Resolves to whether the caller may go on;
     /// `false` after Cancel, a failed save or a cancelled Save As dialog.
     pub fn prepare_to_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        let pending = self.finish_view_inputs(cx);
+        if !pending.is_empty() {
+            return cx.spawn_in(window, async move |this, cx| {
+                for input in pending {
+                    if input.await.is_err() {
+                        return false;
+                    }
+                }
+                match this.update_in(cx, |this, window, cx| this.prepare_to_close(window, cx)) {
+                    Ok(answer) => answer.await,
+                    Err(_) => false,
+                }
+            });
+        }
         let dirty = self.dirty_items_here_only(cx);
         if dirty.is_empty() {
             return Task::ready(true);
@@ -198,7 +250,11 @@ impl Workspace {
     pub fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let stops_agents = quits_with_a_window(cx)
             && glint_tabs::working_agents::question(Leaving::Quit, cx).is_some();
-        if !stops_agents && self.dirty_items_here_only(cx).is_empty() {
+        let writing = self
+            .items_of::<glint_tabs::items::extension_view::ExtensionView>(cx)
+            .iter()
+            .any(|view| view.read(cx).has_pending_input());
+        if !stops_agents && !writing && self.dirty_items_here_only(cx).is_empty() {
             self.on_close(cx);
             return true;
         }

@@ -279,6 +279,45 @@ mod tests {
     }
 
     #[test]
+    fn editable_views_wait_for_review_and_the_right_glint() {
+        let now = december_first();
+        let old = manifest(
+            "board",
+            "1.0.0",
+            ">=0.12.0",
+            r#",
+            "code": { "api": "0.2", "wasm": "extension.wasm" },
+            "contributes": { "views": [
+                { "id": "board.view", "title": "Board", "files": ["*.board"] }
+            ] }"#,
+        );
+        let mut next = old.clone();
+        next["version"] = json!("1.1.0");
+        next["glint"] = json!(">=0.13.0");
+        next["code"]["api"] = json!("0.3");
+        next["contributes"]["views"][0]["edits"] = json!(true);
+        let versions = vec![version(next, now), version(old, now)];
+        let text = payload(1, now, vec![entry("board", false, versions)], vec![]);
+        let key = SecretKey::generate().expect("key");
+        let index = verify(&signed_file(&text, &key), &key.public_key()).expect("index");
+        let mut host = Host::new(semver::Version::new(0, 12, 0), Vec::new());
+        let Choice::Install { version, manifest } = index.choose("board", &host, system()) else {
+            panic!("the last compatible version");
+        };
+        assert_eq!(version.version, "1.0.0");
+        let mut installed = record("board", "1.0.0", Origin::Store);
+        installed.accepted =
+            permissions::identities(&sentences(&manifest, system(), &host, &|_| None));
+        host.version = semver::Version::new(0, 13, 0);
+        let steps = plan(&index, &[installed], &host, system(), true);
+        assert!(
+            matches!(&steps[..], [Step::AsksForMore { new, to, .. }]
+            if to == "1.1.0" && new.len() == 1 && new[0].identity == "edits *.board"),
+            "{steps:?}"
+        );
+    }
+
+    #[test]
     fn plans_updates_waits_and_withdrawals() {
         let now = december_first();
         let text = payload(

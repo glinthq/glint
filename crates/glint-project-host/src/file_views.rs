@@ -34,6 +34,8 @@ pub struct FileView {
     title: String,
     /// The same in Russian, if its manifest has it.
     title_ru: Option<String>,
+    /// The commands of an editing view. A plain picture has none.
+    pub actions: Option<Vec<glint_extensions::glint::manifest::ViewAction>>,
     /// The fonts its pictures are drawn with.
     pub fonts: Vec<PathBuf>,
 }
@@ -139,7 +141,7 @@ pub fn views_of(path: &Path, root: Option<&Path>, cx: &App) -> Vec<FileView> {
     fitting.sort_by_key(|(_, view)| named != Some(view.id.as_str()));
     fitting
         .into_iter()
-        .map(|(extension, view)| file_view(extension, view))
+        .map(|(extension, view)| file_view(extension, view, &name))
         .collect()
 }
 
@@ -151,6 +153,7 @@ pub fn opens_in(path: &Path, root: Option<&Path>, cx: &App) -> Option<FileView> 
 fn file_view(
     extension: &Installed,
     view: &glint_extensions::glint::manifest::ViewContribution,
+    name: &str,
 ) -> FileView {
     let manifest = &extension.manifest;
     FileView {
@@ -160,6 +163,13 @@ fn file_view(
         id: view.id.clone(),
         title: view.title.clone(),
         title_ru: view.ru.clone(),
+        // An association can offer a preview of another kind of file.
+        // Only patterns covered by the permission can grant edits.
+        actions: manifest
+            .editable_views
+            .get(&view.id)
+            .filter(|_| view.fits(name))
+            .cloned(),
         fonts: view.fonts.clone(),
     }
 }

@@ -2309,6 +2309,19 @@ impl Workspace {
         if item.is_some_and(|item| self.island_of(item, cx).is_none()) {
             return;
         }
+        if let Some(finished) = item.and_then(|id| self.finish_view_input(id, cx)) {
+            let path = path.to_owned();
+            cx.spawn_in(window, async move |this, cx| {
+                if finished.await.is_ok() {
+                    this.update_in(cx, |this, window, cx| {
+                        this.open_as_text(item, &path, window, cx)
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+            return;
+        }
         // A view of the file has its document, with what is not saved: the editor takes it as it is.
         let view = item.filter(|item| self.is_file_view(*item, cx));
         let editor = self.new_editor(path, window, cx);

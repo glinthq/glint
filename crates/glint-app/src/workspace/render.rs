@@ -1928,6 +1928,12 @@ impl Render for Workspace {
                 if this.popups.overlay.is_some() {
                     this.popups.overlay = None;
                     cx.notify();
+                } else if let Some(view) = this.active_file_view(cx)
+                    && gpui_kit::Focusable::focus_handle(view.read(cx), cx)
+                        .contains_focused(window, cx)
+                    && view.read(cx).view().actions.is_some()
+                {
+                    view.update(cx, |view, cx| view.cancel_canvas(cx));
                 } else if !this.notices.notifications.toasts().is_empty() {
                     this.notices.notifications.mark_all_read();
                     cx.notify();
@@ -2087,10 +2093,7 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &SaveAll, window, cx| {
-                // One save per document, however many splits show it.
-                for item in this.dirty_items(cx) {
-                    item.save(window, cx).detach();
-                }
+                this.save_all(window, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(window, cx)),

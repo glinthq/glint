@@ -541,6 +541,53 @@ and another view is named by its id.
 "workbench.editorAssociations": { "*.flow": "default", "*.chart": "flow.diagram" }
 ```
 
+#### Let the view edit its file (API 0.3)
+
+The [board example](../infra/extensions-registry/examples/board) shows the whole extension.
+Run `scripts/build-extension-fixtures.sh`, install the folder `target/extension-fixtures/board`
+with **Extensions: Install Extension from Location…**, and open the example's `example.board`. Click a box to
+select it. Drag the box or its bottom right handle. Double-click or press Enter to rename it.
+Backspace deletes it. Undo, Redo and Save act on the open document.
+
+Use the guest crate's `v0_3` feature and set `code.api` to `"0.3"`. Keep `draw` for a read-only
+file. Add these fields to the view that can edit the file.
+
+```json
+"edits": true,
+"actions": [
+  { "id": "board.rename", "title": "Rename Box", "key": "enter", "icon": "pencil",
+    "l10n": { "ru": { "title": "Переименовать блок" } } }
+]
+```
+
+Glint asks about editing at install time and again when an update adds it. Each action is
+a command with an id starting with the extension's id and a dot. It appears in the command
+palette while the view is in front. A binding in `keymap.json` can replace the default.
+Default keys apply only with the keyboard on the canvas. Glint's keys take precedence.
+
+Implement `Extension::edit(view: String, session: u64, event: Event) -> Result<Answer, String>`.
+See [the types](../crates/glint-extension-host/wit/v0.3/extension.wit). One instance serves
+several tabs. Keep a selection or a drag by session and forget it on `Closed`.
+
+- `Opened` gives the name, text and theme. It starts a session, including after a restart.
+  Return the whole picture, its bounds and the order of its layers from back to front.
+- `TextChanged` gives the new text after an outside change, including Undo and Redo. Abandon
+  unfinished gestures. Glint does not echo the view's own edits. `Dark` changes the theme.
+- Pointer positions and bounds are in drawing units. Multiply a distance in screen pixels by
+  `units_per_pixel` to hit a handle. A newer move can take the place of an earlier move.
+  Glint handles scrolling, Space-drag and the middle button. `Cancelled` ends a gesture.
+- Give a layer a stable id and a standalone SVG with a size. Send only changed layers.
+  Leave out its SVG when only its position changed. List the ids that went away in `removed`
+  and send the full `order` only when it changes. Glint draws the marks above the layers.
+- Each answer describes the cursor, marks, action states and any text field as they are now.
+  A field has an upright rectangle, a font family, size, alignment and a color in `#RRGGBB`.
+  `Typed` gives the whole field. Finish the edit on `TypingEnded`.
+- Preview a gesture with layers alone. At release send `edits` for the text you were given,
+  including your own earlier edits. They are ordered, disjoint ranges of UTF-8 bytes.
+  Glint checks the whole list against the same document version before applying it in one
+  undo step. There is no path in an edit. The only host calls while editing are `platform`,
+  `log` and `setting`.
+
 ### Panels
 
 A panel is a tool tab. The extension chooses the sections, rows, labels and actions.
@@ -791,7 +838,7 @@ value as JSON text. An extension reads its own keys only.
 ### Limits, and when it fails
 
 Glint loads the code at its first call. A hook or panel update has 2 seconds of its own
-running, a command 30 and a drawing 10. Waiting for the person or a download does not count.
+running, a command 30 and a drawing 10. An editing view has 10 seconds for `Opened` and 2 for each other event. Waiting for the person or a download does not count.
 The memory limit is 256 MiB. A panel can return up to 1 MiB of JSON or 4 KiB of error text.
 
 A call that fails, crashes or runs past a limit is said once, for example "The Lua Tools

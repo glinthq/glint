@@ -111,6 +111,7 @@ pub fn probe(folders: &Folders) -> ExtensionInfo {
             .collect(),
         commands: COMMANDS.iter().map(|id| (*id).into()).collect(),
         views: Vec::new(),
+        editable_views: Vec::new(),
         panels: Vec::new(),
     }
 }

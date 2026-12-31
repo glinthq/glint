@@ -1,9 +1,9 @@
-//! A test extension built for `glint:extension@0.3.0`, a version of the API this Glint
-//! does not give: its component imports `glint:extension/host@0.3.0`.
+//! A test extension built for `glint:extension@0.4.0`, a version of the API this Glint
+//! does not give: its component imports `glint:extension/host@0.4.0`.
 
 wit_bindgen::generate!({
     inline: r#"
-        package glint:extension@0.3.0;
+        package glint:extension@0.4.0;
 
         interface host {
             log: func(message: string);

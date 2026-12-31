@@ -1,0 +1,26 @@
+{
+  "id": "board",
+  "name": "Board",
+  "version": "0.1.0",
+  "publisher": "glint",
+  "description": "Move and rename boxes in a board file.",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/glinthq/extensions",
+  "glint": ">=0.13.0",
+  "code": { "wasm": "extension.wasm", "api": "0.3" },
+  "contributes": {
+    "views": [{
+      "id": "board.canvas",
+      "title": "Board",
+      "l10n": { "ru": { "title": "доску" } },
+      "files": ["*.board"],
+      "edits": true,
+      "actions": [
+        { "id": "board.rename", "title": "Rename Box", "icon": "pencil", "key": "enter",
+          "l10n": { "ru": { "title": "Переименовать блок" } } },
+        { "id": "board.delete", "title": "Delete Box", "icon": "trash", "key": "backspace",
+          "l10n": { "ru": { "title": "Удалить блок" } } }
+      ]
+    }]
+  }
+}

@@ -3,6 +3,10 @@
 use std::fmt;
 use std::time::Duration;
 
+/// The largest SVG a drawing may give: 32 MB. Reading a larger one would hold more memory than the
+/// picture is worth.
+pub(crate) const LARGEST_PICTURE: usize = 32 * 1024 * 1024;
+
 /// The limits every extension runs under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {

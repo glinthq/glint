@@ -10,6 +10,8 @@ use crate::paths::{given_as, guest_text, local, plain};
 use crate::state::{Kind, State};
 use crate::{Document, Level, PickItem, ServiceError, TextEdit};
 
+// The WIT documents each record as a whole. Bindgen leaves its fields bare.
+#[allow(missing_docs)]
 pub mod bindings {
     wasmtime::component::bindgen!({
         path: "wit/v0.1/extension.wit",
@@ -350,7 +352,7 @@ impl State {
     /// Refuses `what` while the extension draws: a picture is made of the file's text, so
     /// opening a file reads no other one, asks nothing and fetches nothing.
     fn not_drawing(&self, what: &str) -> Result<(), Error> {
-        if !matches!(self.kind(), Kind::Draw | Kind::Panel) {
+        if !matches!(self.kind(), Kind::Draw | Kind::Edit | Kind::Panel) {
             return Ok(());
         }
         Err(self.refused(format!("{what} while drawing")))

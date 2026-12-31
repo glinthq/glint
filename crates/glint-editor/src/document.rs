@@ -1038,6 +1038,31 @@ impl Document {
         scope.filter(|s| rule.not_in.contains(s)).map(|_| pair)
     }
 
+    /// Undoes a document transaction from a view without a text selection.
+    pub fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        self.history(glint_text::Editor::undo, cx)
+    }
+
+    /// Redoes a document transaction from a view without a text selection.
+    pub fn redo(&mut self, cx: &mut Context<Self>) -> bool {
+        self.history(glint_text::Editor::redo, cx)
+    }
+
+    fn history(
+        &mut self,
+        step: fn(&mut glint_text::Editor) -> Option<Applied>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_editable() {
+            return false;
+        }
+        let Some(applied) = step(&mut self.text) else {
+            return false;
+        };
+        self.after_edit(None, vec![applied], cx);
+        true
+    }
+
     /// Applies an external change set (LSP edit, formatter) as one undo step.
     pub fn edit(&mut self, changes: ChangeSet, cx: &mut Context<Self>) -> bool {
         if !self.is_editable() {
@@ -1463,6 +1488,15 @@ impl Document {
                     return;
                 }
                 doc.set_deleted(false, cx);
+                // Permissions can change without a write. Keep the saved
+                // content stamp for conflict checks, even on a dirty file.
+                if state.readonly != known.readonly {
+                    doc.disk
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .readonly = state.readonly;
+                    cx.notify();
+                }
                 if !state.differs_from(&known) {
                     return;
                 }

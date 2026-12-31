@@ -1,0 +1,558 @@
+//! The document is shared by its text editors and the extension's editing sessions.
+
+use crate::common::{self, Project, run, until};
+use glint_app::workspace::Workspace;
+use glint_base::extensions;
+use glint_base::item::OpenMode;
+use glint_tabs::items::extension_view::ExtensionView;
+use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use std::path::Path;
+
+const BOARD: &str = r#"[{"x":10,"y":20,"width":100,"height":60,"text":"Tea"}]"#;
+
+fn install(project: &Project, probe: bool, cx: &mut VisualTestContext) {
+    let id = if probe { "probe" } else { "board" };
+    let folder = project.path(id);
+    let root = project.path("extensions");
+    std::fs::create_dir_all(&folder).unwrap();
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let fixtures = repo.join("crates/glint-extension-host/tests/fixtures");
+    let (manifest, component) = if probe {
+        let actions: Vec<_> = [
+            "range", "inside", "overlap", "order", "trap", "change", "broken",
+        ]
+        .map(|id| serde_json::json!({"id": format!("probe.{id}"), "title": id}))
+        .into();
+        (serde_json::json!({
+            "id": "probe", "name": "Probe", "version": "1.0.0", "publisher": "glint",
+            "description": "Checks the file view.", "license": "MIT",
+            "repository": "https://example.org/probe", "glint": ">=0.12.0",
+            "code": {"wasm":"extension.wasm","api":"0.3"},
+            "contributes":{"views":[{"id":"probe.canvas","title":"Canvas","files":["*.view"],"edits":true,"actions":actions}]}
+        }).to_string(), "editing.wasm")
+    } else {
+        let example = repo.join("infra/extensions-registry/examples/board/glint-extension.json");
+        (
+            std::fs::read_to_string(example)
+                .unwrap()
+                .replace(">=0.13.0", ">=0.12.0"),
+            "example-board.wasm",
+        )
+    };
+    std::fs::write(folder.join("glint-extension.json"), manifest).unwrap();
+    std::fs::copy(fixtures.join(component), folder.join("extension.wasm")).unwrap();
+    glint_extensions::glint::link_folder(&folder, &root, &extensions::host()).unwrap();
+    cx.update(|_, cx| extensions::set_glint_extensions_dir(root, cx));
+    common::settle(cx);
+}
+
+fn open(path: &Path, ws: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<ExtensionView> {
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_path(path, OpenMode::Permanent, None, window, cx)
+        })
+    });
+    common::settle(cx);
+    let view = cx
+        .update(|_, cx| ws.read(cx).active_file_view(cx))
+        .expect("a view");
+    settled(&view, cx);
+    view
+}
+
+fn settled(view: &Entity<ExtensionView>, cx: &mut VisualTestContext) {
+    until(cx, "the extension answered", |cx| {
+        view.read_with(cx, |view, _| view.is_settled())
+    });
+}
+
+fn text(view: &Entity<ExtensionView>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |view, cx| view.document().read(cx).text().to_string())
+}
+
+#[gpui_kit::test]
+fn the_extension_cannot_edit_outside_a_character_or_overlap(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "AéB")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    for action in [
+        "probe.range",
+        "probe.inside",
+        "probe.overlap",
+        "probe.order",
+    ] {
+        run(action, &ws, cx);
+        settled(&view, cx);
+        assert_eq!(text(&view, cx), "AéB");
+        assert!(
+            view.read_with(cx, |view, _| view.trouble().is_some()),
+            "{action}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn typing_in_the_drawing_then_save_and_undo(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    assert_eq!(text(&view, cx), BOARD);
+    drag(&view, 30., 30., cx);
+    cx.simulate_keystrokes("enter");
+    until(cx, "rename input", |cx| {
+        view.read_with(cx, |v, _| v.field_input().is_some())
+    });
+    common::frame(cx);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("Чай");
+    cx.simulate_keystrokes("cmd-s");
+    until(cx, "the finished rename is saved", |_| {
+        std::fs::read_to_string(project.path("one.board")).is_ok_and(|s| s.contains("Чай"))
+    });
+    assert!(text(&view, cx).contains("Чай"));
+    cx.simulate_keystrokes("cmd-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+}
+
+use glint_extension_host::{Button, Event, Phase, Pointer};
+
+fn pointer(view: &Entity<ExtensionView>, phase: Phase, x: f64, y: f64, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| {
+        view.test_event(
+            Event::Pointer(Pointer {
+                phase,
+                x,
+                y,
+                button: Button::Left,
+                clicks: 1,
+                units_per_pixel: 1.,
+                shift: false,
+                control: false,
+                alt: false,
+                command: false,
+            }),
+            cx,
+        )
+    });
+}
+
+fn drag(view: &Entity<ExtensionView>, x: f64, to: f64, cx: &mut VisualTestContext) {
+    pointer(view, Phase::Down, x, 40., cx);
+    pointer(view, Phase::Move, to, 40., cx);
+    pointer(view, Phase::Up, to, 40., cx);
+    settled(view, cx);
+}
+
+fn x(view: &Entity<ExtensionView>, cx: &mut VisualTestContext) -> f64 {
+    view.read_with(cx, |view, _| view.layer_position("0").unwrap().0)
+}
+
+#[gpui_kit::test]
+fn gestures_share_the_text_editors_document_and_history(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.board", BOARD), ("b.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    // Simulate each character of the whole JSON, including its closing delimiters.
+    common::settings(
+        r#"{"editor.autoClosingBrackets":"never","editor.autoClosingQuotes":"never","editor.autoSurround":"never"}"#,
+        cx,
+    );
+    let other = open(&project.path("b.board"), &ws, cx);
+    let view = open(&project.path("a.board"), &ws, cx);
+    drag(&view, 30., 80., cx);
+    assert_eq!(x(&view, cx), 60.);
+    assert_eq!(x(&other, cx), 10.);
+    assert_eq!(text(&other, cx), BOARD);
+    let moved = text(&view, cx);
+    assert_ne!(moved, BOARD);
+    cx.simulate_keystrokes("cmd-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+    assert_eq!(x(&view, cx), 10.);
+    cx.simulate_keystrokes("cmd-shift-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), moved);
+    assert_eq!(x(&view, cx), 60.);
+    run("workbench.action.splitEditor", &ws, cx);
+    run("workbench.action.reopenTextEditor", &ws, cx);
+    let editor = common::active_editor(&ws, cx);
+    let doc = common::document(&editor, cx);
+    assert_eq!(doc, view.read_with(cx, |v, _| v.document().clone()));
+    pointer(&view, Phase::Down, 80., 40., cx);
+    pointer(&view, Phase::Move, 150., 40., cx);
+    settled(&view, cx);
+    assert_eq!(x(&view, cx), 130.);
+    assert_eq!(text(&view, cx), moved);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input(BOARD);
+    settled(&view, cx);
+    pointer(&view, Phase::Up, 150., 40., cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+    assert_eq!(x(&view, cx), 10.);
+    let external = BOARD.replace("10,", "72,");
+    doc.update(cx, |doc, cx| doc.set_text(&external, cx));
+    settled(&view, cx);
+    assert_eq!(x(&view, cx), 72.);
+    project.write("a.board", BOARD);
+    doc.update(cx, |doc, cx| doc.reload(cx));
+    until(cx, "the drawing follows a checkout", |cx| {
+        x(&view, cx) == 10.
+    });
+}
+
+#[gpui_kit::test]
+fn slow_moves_old_replies_and_a_trap(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "AéB")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    let sent = std::time::Instant::now();
+    pointer(&view, Phase::Down, 0., 0., cx);
+    for i in 1..=200 {
+        pointer(&view, Phase::Move, f64::from(i), 0., cx);
+    }
+    pointer(&view, Phase::Up, 201., 0., cx);
+    assert_eq!(text(&view, cx), "AéB");
+    println!(
+        "Queued a press, 200 moves and a release in {:?}",
+        sent.elapsed()
+    );
+    assert!(view.read_with(cx, |v, _| !v.is_settled()));
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "AéB down:0 move:200 up:201");
+    run("probe.change", &ws, cx);
+    let doc = view.read_with(cx, |v, _| v.document().clone());
+    doc.update(cx, |doc, cx| doc.set_text("outside", cx));
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "outside");
+    assert!(view.read_with(cx, |v, _| v.trouble().is_some()));
+    pointer(&view, Phase::Down, 3., 0., cx);
+    run("probe.trap", &ws, cx);
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.is_stopped()));
+    assert_eq!(text(&view, cx), "outside");
+    view.update(cx, |v, cx| v.try_again(cx));
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.trouble().is_none()));
+    drag(&view, 1., 5., cx);
+    assert!(text(&view, cx).starts_with("outside down:1"));
+}
+
+#[gpui_kit::test(iterations = 20)]
+fn random_gestures_history_and_outside_changes(cx: &mut TestAppContext) {
+    let mut rng = glint_platform::seeds::Rng::new(cx.executor().rng().random::<u64>());
+    let project = Project::new(&[("a.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("a.board"), &ws, cx);
+    let doc = view.read_with(cx, |v, _| v.document().clone());
+    let mut history = vec![(10., BOARD.to_string())];
+    let mut at = 0;
+    let mut steps = vec![];
+    for _ in 0..16 {
+        let op = rng.below(5);
+        let start = history[at].0;
+        steps.push((op, start));
+        match op {
+            0 if at > 0 => {
+                doc.update(cx, |doc, cx| assert!(doc.undo(cx)));
+                at -= 1;
+            }
+            1 if at + 1 < history.len() => {
+                doc.update(cx, |doc, cx| assert!(doc.redo(cx)));
+                at += 1;
+            }
+            2 => {
+                pointer(&view, Phase::Down, start + 5., 40., cx);
+                pointer(&view, Phase::Move, start + 10., 40., cx);
+                view.update(cx, |view, cx| view.test_event(Event::Cancelled, cx));
+            }
+            _ => {
+                let next = start + f64::from(u32::try_from(rng.below(30)).unwrap()) + 1.;
+                let expected = if op == 3 {
+                    let outside = BOARD.replace("10,", &format!("{next},"));
+                    doc.update(cx, |doc, cx| assert!(doc.set_text(&outside, cx)));
+                    outside
+                } else {
+                    drag(&view, start + 5., next + 5., cx);
+                    let mut plain: serde_json::Value =
+                        serde_json::from_str(&history[at].1).unwrap();
+                    plain[0]["x"] = next.into();
+                    plain[0]["y"] = 20.0.into();
+                    plain.to_string()
+                };
+                at += 1;
+                history.truncate(at);
+                history.push((next, expected));
+            }
+        }
+        settled(&view, cx);
+        assert_eq!(text(&view, cx), history[at].1, "{steps:?}");
+        assert_eq!(x(&view, cx), history[at].0, "{steps:?}");
+    }
+}
+
+#[gpui_kit::test]
+fn closing_finishes_the_field_before_asking_to_save(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    run("board.rename", &ws, cx);
+    settled(&view, cx);
+    common::frame(cx);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("Завтрак");
+    run("workbench.action.closeActiveEditor", &ws, cx);
+    until(cx, "unsaved changes prompt", |cx| cx.has_pending_prompt());
+    assert!(text(&view, cx).contains("Завтрак"));
+    cx.simulate_prompt_answer("Save");
+    until(cx, "save before close", |cx| {
+        ws.read_with(cx, |ws, cx| ws.active_file_view(cx).is_none())
+    });
+    assert!(project.read("one.board").contains("Завтрак"));
+}
+
+#[gpui_kit::test]
+fn a_read_only_document_keeps_the_old_viewer(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    let doc = view.read_with(cx, |v, _| v.document().clone());
+    doc.update(cx, |doc, cx| doc.set_read_only(true, cx));
+    until(cx, "the plain picture", |cx| {
+        view.read_with(cx, |v, _| v.image().is_some())
+    });
+    assert!(view.read_with(cx, |v, _| v.layer_position("0").is_none()));
+    run("board.delete", &ws, cx);
+    assert_eq!(text(&view, cx), BOARD);
+}
+
+#[gpui_kit::test]
+fn a_rebound_action_belongs_to_the_view(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.board", BOARD), ("b.txt", "")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("a.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    cx.update(|_, cx| {
+        glint_base::config::set_keymap_text(
+            r#"[{"command":"board.delete","key":"ctrl+alt+d"}]"#,
+            cx,
+        )
+    });
+    common::keys("backspace", cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+    common::keys("ctrl-alt-d", cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "[]");
+    common::keys("cmd-z", cx);
+    settled(&view, cx);
+    drag(&view, 30., 30., cx);
+    common::open(&project.path("b.txt"), OpenMode::Permanent, &ws, cx);
+    common::keys("ctrl-alt-d", cx);
+    assert_eq!(text(&view, cx), BOARD);
+}
+
+#[gpui_kit::test]
+fn a_failed_parse_revokes_the_old_selection_and_a_new_press_reopens_a_lost_session(
+    cx: &mut TestAppContext,
+) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    let doc = view.read_with(cx, |v, _| v.document().clone());
+    let broken = format!("{BOARD}?");
+    doc.update(cx, |doc, cx| doc.set_text(&broken, cx));
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.trouble().is_some()));
+    run("board.delete", &ws, cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), broken);
+    doc.update(cx, |doc, cx| doc.undo(cx));
+    settled(&view, cx);
+    cx.update(|_, cx| glint_project_host::extension_host::set_options(Default::default(), cx));
+    drag(&view, 30., 50., cx);
+    assert_eq!(x(&view, cx), 30.);
+}
+
+#[gpui_kit::test]
+fn a_changed_instance_never_acknowledges_a_lost_rename(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    run("board.rename", &ws, cx);
+    settled(&view, cx);
+    common::frame(cx);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("Черника");
+    settled(&view, cx);
+    cx.update(|_, cx| glint_project_host::extension_host::set_options(Default::default(), cx));
+    run("workbench.action.closeActiveEditor", &ws, cx);
+    settled(&view, cx);
+    assert!(ws.read_with(cx, |ws, cx| ws.active_file_view(cx).is_some()));
+    assert!(view.read_with(cx, |v, _| {
+        v.trouble().is_some_and(|s| s.contains("Черника"))
+    }));
+    assert_eq!(project.read("one.board"), BOARD);
+}
+
+#[gpui_kit::test]
+fn permissions_on_disk_and_associations_may_only_show_the_file(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD), ("other.json", BOARD)]);
+    let path = project.path("one.board");
+    let original = std::fs::metadata(&path).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    std::fs::set_permissions(&path, readonly).unwrap();
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&path, &ws, cx);
+    std::fs::set_permissions(&path, original).unwrap();
+    assert!(view.read_with(cx, |v, _| v.image().is_some()));
+    cx.update(|_, cx| {
+        glint_base::config::set_user_settings_text(
+            r#"{"workbench.editorAssociations":{"*.json":"board.canvas"}}"#,
+            cx,
+        )
+    });
+    let view = open(&project.path("other.json"), &ws, cx);
+    assert!(view.read_with(cx, |v, _| v.image().is_some()));
+}
+
+#[gpui_kit::test]
+fn a_preview_with_pending_text_survives_another_preview_and_save_all(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD), ("notes.txt", "")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    cx.update(|window, cx| {
+        ws.update(cx, |ws, cx| {
+            ws.open_path(
+                &project.path("one.board"),
+                OpenMode::Preview,
+                None,
+                window,
+                cx,
+            )
+        })
+    });
+    common::settle(cx);
+    let view = ws.read_with(cx, |ws, cx| ws.active_file_view(cx).unwrap());
+    settled(&view, cx);
+    drag(&view, 30., 30., cx);
+    run("board.rename", &ws, cx);
+    settled(&view, cx);
+    common::frame(cx);
+    cx.simulate_input("Чай");
+    run("workbench.action.files.saveAll", &ws, cx);
+    common::open(&project.path("notes.txt"), OpenMode::Preview, &ws, cx);
+    assert!(ws.read_with(cx, |ws, cx| {
+        ws.items_of::<ExtensionView>(cx).contains(&view)
+    }));
+    settled(&view, cx);
+    common::settle(cx);
+    assert!(project.read("one.board").contains("Чай"));
+}
+
+#[gpui_kit::test]
+fn save_as_waits_for_the_last_character(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    run("board.rename", &ws, cx);
+    settled(&view, cx);
+    common::frame(cx);
+    cx.simulate_input("Мята");
+    run("workbench.action.files.saveAs", &ws, cx);
+    settled(&view, cx);
+    common::settle(cx);
+    let copy = project.path("copy.board");
+    cx.simulate_new_path_selection(move |_| Some(copy));
+    until(cx, "the copy", |_| project.path("copy.board").exists());
+    assert!(project.read("copy.board").contains("Мята"));
+    assert_eq!(project.read("one.board"), BOARD);
+}
+
+#[gpui_kit::test]
+fn a_theme_change_cannot_restore_actions_for_an_old_text(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    let doc = view.read_with(cx, |v, _| v.document().clone());
+    let broken = format!("{BOARD}?");
+    doc.update(cx, |doc, cx| doc.set_text(&broken, cx));
+    settled(&view, cx);
+    common::settings(r#"{"workbench.colorTheme":"Nova Emerald Light"}"#, cx);
+    settled(&view, cx);
+    run("board.delete", &ws, cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), broken);
+    assert!(view.read_with(cx, |v, _| v.trouble().is_some()));
+}
+
+#[gpui_kit::test]
+fn a_rebinding_leaves_the_files_island_alone(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    assert!(
+        ws.update(cx, |ws, cx| ws.palette_commands(cx))
+            .iter()
+            .any(|id| id == "board.delete")
+    );
+    cx.update(|_, cx| {
+        glint_base::config::set_keymap_text(
+            r#"[{"command":"board.delete","key":"ctrl+alt+d"}]"#,
+            cx,
+        )
+    });
+    run("workbench.view.explorer", &ws, cx);
+    common::keys("ctrl-alt-d", cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+}
+
+#[gpui_kit::test]
+fn a_malformed_layer_cannot_commit_an_otherwise_valid_edit(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "AéB")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    run("probe.broken", &ws, cx);
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.trouble().is_some()));
+    assert_eq!(text(&view, cx), "AéB");
+}

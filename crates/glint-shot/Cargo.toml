@@ -21,6 +21,7 @@ glint-work.workspace = true
 glint-agent.workspace = true
 glint-agent-ui.workspace = true
 glint-editor.workspace = true
+glint-extension-host.workspace = true
 glint-extensions.workspace = true
 glint-git-ui.workspace = true
 glint-github.workspace = true

@@ -384,6 +384,18 @@ pub fn plan(keymap: &Keymap, hub: &CommandHub) -> (Vec<PlannedBinding>, Vec<Skip
         for owner in hub.contexts_of(&binding.command) {
             match binding_predicate(binding, owner, platform) {
                 Ok(predicate) => {
+                    // A custom key for a view action must leave the same
+                    // key alone in other tabs, islands and native inputs.
+                    let predicate = if hub
+                        .extension_commands()
+                        .iter()
+                        .any(|command| command.view.is_some() && command.id == binding.command)
+                    {
+                        let action = glint_base::command_hub::view_action_context(&binding.command);
+                        format!("({predicate}) > ({action} && !Input)")
+                    } else {
+                        predicate
+                    };
                     for keys in &spellings {
                         planned.push(PlannedBinding {
                             keys: keys.clone(),

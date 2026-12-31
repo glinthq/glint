@@ -373,6 +373,16 @@ fn read(root: &Path, record: &Record, host: &Host) -> Result<Installed, ReadErro
             record.id
         )));
     }
+    if !manifest.editable_views.is_empty()
+        && identities(&manifest, host)
+            .iter()
+            .any(|identity| identity.starts_with("edits ") && !record.accepted.contains(identity))
+    {
+        return Err(ReadError::Unreadable(format!(
+            "the view permissions of {} changed. Install the extension again to review them.",
+            record.id
+        )));
+    }
     Ok(Installed {
         manifest,
         origin: record.origin.clone(),
@@ -1115,6 +1125,36 @@ mod tests {
             .unwrap_or_default();
         names.sort();
         names
+    }
+
+    #[test]
+    fn editable_views_cannot_gain_permission_on_reload() {
+        let author = TempDir::new("linked-views");
+        let root = TempDir::new("installed-views");
+        let mut linked = Record {
+            id: "board".into(),
+            version: "1.0.0".into(),
+            origin: Origin::Folder(author.path().into()),
+            accepted: vec!["runs code".into(), "shows *.board".into()],
+            earlier: false,
+        };
+        author.write(
+            FILE,
+            &manifest(
+                "board",
+                "1.0.0",
+                r#",
+            "code": { "wasm": "extension.wasm", "api": "0.3" },
+            "contributes": { "views": [
+                { "id": "board.view", "title": "Board", "files": ["*.board"], "edits": true }
+            ] }"#,
+            ),
+        );
+        let load = |record: &Record| read(root.path(), record, &test_host());
+        let error = load(&linked).expect_err("the linked manifest asks for more");
+        assert!(error.to_string().contains("Install the extension again"));
+        linked.accepted.push("edits *.board".into());
+        load(&linked).expect("reviewed on reinstall");
     }
 
     /// An extension's component is checked before anything of it is in place, in an archive and in
