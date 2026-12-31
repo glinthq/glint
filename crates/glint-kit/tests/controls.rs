@@ -1,6 +1,6 @@
 //! What every control does under the pointer, and what an avatar shows without its picture.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use glint_kit::accordion::{Accordion, AccordionItem, AccordionTrigger};
@@ -15,14 +15,15 @@ use glint_kit::pagination::PaginationLink;
 use glint_kit::radio_group::RadioGroupItem;
 use glint_kit::resizable::{ResizablePanel, ResizablePanelGroup};
 use glint_kit::slider::Slider;
-use glint_kit::switch::Switch;
+use glint_kit::switch::{Switch, SwitchSize};
 use glint_kit::toggle::Toggle;
 use glint_kit::toggle_group::{ToggleGroup, ToggleGroupItem};
 use gpui_kit::{
     AnyElement, FocusHandle, InteractiveElement as _, IntoElement as _, Modifiers, MouseButton,
-    ParentElement as _, Styled as _, TestAppContext, div, px,
+    ParentElement as _, Styled as _, TestAppContext, div, px, relative,
 };
 
+use crate::shadcn::set_look;
 use crate::support::show;
 
 /// Whoever types goes on typing where they were: no button of the mouse gives a control the
@@ -166,4 +167,79 @@ fn an_avatar_without_its_picture_shows_the_letters(cx: &mut TestAppContext) {
     });
     let letters = window.debug_bounds("letters").expect("the letters");
     assert_eq!(letters.size.width, px(28.), "as large as the avatar");
+}
+
+/// A switch's thumb stands as far from the end of the track when it is on as from its start when it
+/// is off, and as far from the top and the bottom: in every size, at every zoom, on a screen of any
+/// density, and wherever the switch falls between the pixels of the screen.
+#[gpui_kit::test]
+fn a_switchs_thumb_reaches_both_ends(cx: &mut TestAppContext) {
+    const SWITCHES: [(&str, SwitchSize, bool); 4] = [
+        ("off", SwitchSize::Default, false),
+        ("on", SwitchSize::Default, true),
+        ("small-off", SwitchSize::Sm, false),
+        ("small-on", SwitchSize::Sm, true),
+    ];
+    const SIDE: f32 = 200.;
+    // How far the switches are moved, as a share of the box: GPUI puts a length in px on a whole
+    // pixel of the screen, and leaves a share between two, as it does the middle of a row.
+    let aside = Rc::new(Cell::new(0.));
+    let shown = aside.clone();
+    let window = show(cx, move |_, _| {
+        let switches = div()
+            .pt(relative(shown.get()))
+            .pl(relative(shown.get()))
+            .children(SWITCHES.map(|(name, size, on)| {
+                Switch::new(name)
+                    .debug_selector(|| name.into())
+                    .size(size)
+                    .checked(on)
+            }));
+        div().size(px(SIDE)).child(switches).into_any_element()
+    });
+    window.update(|_, cx| set_look("light", cx));
+    // The smallest zoom, those around 100%, the densities of Windows' screens, the same on a Mac's,
+    // and the largest zoom.
+    for scale in [
+        0.233, 0.694, 0.833, 1., 1.2, 1.25, 1.44, 1.5, 1.728, 1.75, 2., 2.4, 2.88, 4.3, 8.6,
+    ] {
+        window.simulate_scale_factor_change(scale);
+        // In pixels of the screen.
+        for by in [0., 0.25, 0.5, 0.75] {
+            aside.set(by / (SIDE * scale));
+            window.update(|window, _| window.refresh());
+            window.run_until_parked();
+            for (name, _, on) in SWITCHES {
+                let place = window.debug_bounds(name).expect("the switch is drawn");
+                let mut fills: Vec<_> = window.update(|window, _| {
+                    let near = place.scale(scale).dilate(gpui_kit::ScaledPixels::from(1.));
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| quad.background.as_solid().is_some_and(|ink| ink.a > 0.))
+                        .map(|quad| quad.bounds)
+                        .filter(|bounds| bounds.is_contained_within(&near))
+                        .collect()
+                });
+                // A round one is painted in strips, and each of them says the whole.
+                fills.dedup();
+                let [track, thumb] = fills[..] else {
+                    panic!("{name} is a track and a thumb, not {fills:?}");
+                };
+                let start = thumb.left() - track.left();
+                let end = track.right() - thumb.right();
+                let gaps = [
+                    if on { end } else { start },
+                    thumb.top() - track.top(),
+                    track.bottom() - thumb.bottom(),
+                ];
+                let line = gpui_kit::ScaledPixels::from((scale - 0.5).ceil().max(1.));
+                assert_eq!(
+                    (gaps, thumb.size.width),
+                    ([line; 3], thumb.size.height),
+                    "{name} at {scale}, {by} of a pixel aside: the thumb is at {thumb:?} of {track:?}"
+                );
+            }
+        }
+    }
 }
