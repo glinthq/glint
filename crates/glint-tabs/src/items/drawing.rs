@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use glint_platform::num::saturate;
-use gpui_kit::RenderImage;
-use resvg::tiny_skia::{Pixmap, Transform};
+use gpui_kit::{Hsla, RenderImage, Rgba};
+use resvg::tiny_skia::{BlendMode, Color, Paint, Pixmap, Rect, Transform};
 use resvg::usvg;
 use resvg::usvg::fontdb::{Database, Family, ID, Query, Source};
 
@@ -142,14 +142,26 @@ impl Drawing {
             .min((MOST_PIXELS / (w * h)).sqrt())
     }
 
-    /// Its pixels at `scale` ([`Drawing::raster_scale`]); `None` when it is too thin to have any.
-    pub(super) fn raster(&self, scale: f32) -> Option<Arc<RenderImage>> {
+    /// Its pixels at `scale` ([`Drawing::raster_scale`]), with the color `under`, taken as opaque, under
+    /// them or with nothing; `None` when it is too thin to have any.
+    pub(super) fn raster(&self, scale: f32, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
         let (w, h) = self.size();
         let pixels = |side: f32| saturate::<u32>((side * scale).round().max(1.));
         let (width, height) = (pixels(w), pixels(h));
         let mut pixmap = Pixmap::new(width, height)?;
         let fill = Transform::from_scale(width as f32 / w, height as f32 / h);
         resvg::render(&self.0, fill, &mut pixmap.as_mut());
+        if let Some(under) = under.map(Rgba::from) {
+            // Laid under what is drawn, not drawn on: a part of the SVG that blends with what is under it
+            // would blend with this color too, and look other than on the screen.
+            let mut paint = Paint {
+                blend_mode: BlendMode::DestinationOver,
+                ..Paint::default()
+            };
+            paint.set_color(Color::from_rgba(under.r, under.g, under.b, 1.)?);
+            let all = Rect::from_xywh(0., 0., width as f32, height as f32)?;
+            pixmap.fill_rect(all, &paint, Transform::identity(), None);
+        }
         // GPUI takes blue first, and colors that are not multiplied by their alpha.
         let mut bgra = Vec::with_capacity(pixmap.data().len());
         for pixel in pixmap.pixels() {

@@ -410,7 +410,7 @@ impl ExtensionView {
         }
         let pixels = cx.background_spawn({
             let drawing = drawing.clone();
-            async move { drawing.raster(scale) }
+            async move { drawing.raster(scale, None) }
         });
         self.raster = Some(cx.spawn(async move |this, cx| {
             let image = pixels.await;
@@ -441,15 +441,21 @@ impl ExtensionView {
         }));
     }
 
-    /// Puts the picture on the clipboard, as a PNG.
+    /// Puts the picture on the clipboard, as a PNG. The drawing lies on the window, so the copy has the
+    /// window's color under it: the light lines of a dark window would be lost on a white page.
     pub fn copy_image(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = &self.shown else {
             return;
         };
         let drawing = shown.drawing.clone();
         let scale = drawing.raster_scale(shown.scale.max(COPY_SCALE));
+        // A theme's editor may let the panel through.
+        let surface = &glint_theme::theme(cx).surface;
+        let window = surface.panel.blend(surface.editor);
         let encoded = cx.background_spawn(async move {
-            let raster = drawing.raster(scale).ok_or(viewer::CopyError::NoPixels)?;
+            let raster = drawing
+                .raster(scale, Some(window))
+                .ok_or(viewer::CopyError::NoPixels)?;
             viewer::clipboard_png(&raster)
         });
         viewer::copy(encoded, cx);
