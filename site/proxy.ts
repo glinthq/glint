@@ -2,10 +2,9 @@
 // scripts; the layout puts it on the beacon and on Umami's tracker.
 import { NextResponse, type NextRequest } from "next/server";
 
-import { csp, newNonce } from "./lib/csp.ts";
 import { CATALOG, extensionId, langsOf } from "./lib/guides.ts";
-import { langOfPath, pathInLang } from "./lib/langs.ts";
-import { pagePath } from "./lib/os.ts";
+import { langOfPath, pagePath, pathInLang } from "./lib/langs.ts";
+import { csp, newNonce } from "./lib/security.ts";
 import { changelog, store } from "./lib/sources.ts";
 
 export async function proxy(request: NextRequest) {

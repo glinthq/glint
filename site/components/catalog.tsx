@@ -5,8 +5,9 @@ import { cache, Fragment } from "react";
 
 import { cardOf, cardsOf, catalogTexts, fill, othersOf, THEMES, type Card, type CatalogLang, type Said } from "@/lib/catalog";
 import { formatDate } from "@/lib/changelog";
+import { pagePath } from "@/lib/langs";
 import type { Logo } from "@/lib/logos";
-import { pagePath, shownSystem, type System } from "@/lib/os";
+import { shownSystem, type System } from "@/lib/os";
 import { hasDownloads, sentences, systemFor } from "@/lib/permissions";
 import { CATEGORIES, list, needsOf, object, signIn, text, type Extension, type Index } from "@/lib/store";
 import { rich, type Context } from "@/lib/strings";

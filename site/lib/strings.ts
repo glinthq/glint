@@ -4,9 +4,9 @@
 
 import { createElement, Fragment, type ReactNode } from "react";
 
-import { keysFor, type Lang, type System } from "./os.ts";
-
-export type Strings = Record<string, string>;
+import { ORIGIN } from "./addresses.ts";
+import type { Lang } from "./langs.ts";
+import { keysFor, type System } from "./os.ts";
 
 export type Node =
   | { kind: "text"; text: string }
@@ -149,7 +149,7 @@ function flatten(nodes: Node[], ctx: Context, markdown: boolean): string {
         case "link": {
           const inner = flatten(node.children, ctx, markdown);
           if (!markdown) return inner;
-          const href = node.href.startsWith("/") ? `https://tryglint.dev${node.href}` : node.href;
+          const href = node.href.startsWith("/") ? `${ORIGIN}${node.href}` : node.href;
           return `[${inner}](${href})`;
         }
         case "tag": {

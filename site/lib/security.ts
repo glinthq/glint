@@ -1,3 +1,13 @@
+// What every answer says to the browser about security.
+
+/** The headers of every answer: next.config.ts sets them, and server.js on what Next.js answers by itself. */
+export const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "Strict-Transport-Security": "max-age=31536000",
+};
+
 // The Content-Security-Policy of every page: nothing runs but scripts that carry the request's
 // nonce, and what they load.
 export function csp(nonce: string): string {

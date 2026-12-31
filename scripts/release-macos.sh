@@ -315,5 +315,5 @@ else
 fi
 echo "Then ask the feed what a running Glint will get:"
 echo "    $TOOL check --public-key $PUBLIC_KEY --feed $GLINT_UPDATE_URL"
-echo "and point the website at the new disk image:"
-echo "    python3 site/build.py release && site/deploy.sh"
+echo "The website names the new release by itself within ten minutes. To check it:"
+echo "    python3 site/scripts/check_live.py https://tryglint.dev"

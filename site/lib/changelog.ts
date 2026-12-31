@@ -4,8 +4,8 @@
 
 import { createElement as h, Fragment, type ReactNode } from "react";
 
-import { LANG_INFO } from "./langs.ts";
-import { keysFor, type Lang, type System } from "./os.ts";
+import { LANG_INFO, type Lang } from "./langs.ts";
+import { keysFor, type System } from "./os.ts";
 
 export type Inline =
   | { kind: "text"; text: string }

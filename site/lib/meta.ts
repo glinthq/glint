@@ -6,12 +6,12 @@ import appleTouch from "@/brand/apple-touch-icon.png";
 import og from "@/app/og.png";
 import ogRu from "@/app/og-ru.png";
 
-import { ORIGIN, SITE_NAME, strings } from "./content.ts";
+import { ORIGIN } from "./addresses.ts";
+import { SITE_NAME, strings } from "./content.ts";
 import { langsOf } from "./guides.ts";
 import { ICONS } from "./icons.ts";
-import { LANG_INFO } from "./langs.ts";
+import { LANG_INFO, pagePath, type Lang } from "./langs.ts";
 import type { Look } from "./look.ts";
-import { pagePath, type Lang } from "./os.ts";
 
 /**
  * The icons of every page: the favicon in the look's accent, `/favicon.ico` (emerald, for

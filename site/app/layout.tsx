@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 
 import { mono, sans } from "./fonts";
-import { ANALYTICS_TOKEN, ORIGIN, STATS_WEBSITE } from "@/lib/content";
+import { ORIGIN } from "@/lib/addresses";
+import { ANALYTICS_TOKEN, STATS_WEBSITE } from "@/lib/content";
 import { LANG_INFO } from "@/lib/langs";
 import { icons } from "@/lib/meta";
 import { visit } from "@/lib/request";

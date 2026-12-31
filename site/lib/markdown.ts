@@ -1,25 +1,26 @@
 // /index.md and /ru/index.md: the landing page's text for agents, from the same strings and release
 // as the page. macOS keys, absolute links.
-import { ACP_SOON, CARDS, LANGUAGES, NUMBERS, ORIGIN, strings, type Key } from "./content.ts";
+import { DL, ORIGIN, REPOSITORY } from "./addresses.ts";
+import { INSTALL_ON_LINUX, macChecksum, UNQUARANTINE } from "./commands.ts";
+import { ACP_SOON, CARDS, LANGUAGE_FEATURES, LANGUAGES, NUMBERS, STATUS, strings, type Key } from "./content.ts";
+import { pagePath, type Lang } from "./langs.ts";
 import { frameComparison, openTime } from "./numbers.ts";
-import { DL, pagePath, REPOSITORY, type Lang } from "./os.ts";
-import { versionOf, type Release } from "./release.ts";
+import { releaseValues, type Release } from "./release.ts";
+import { file, MARKDOWN } from "./respond.ts";
+import { release as latest } from "./sources.ts";
 import { markdown, type Context } from "./strings.ts";
 
-export function landingMarkdown(lang: Lang, release: Release | null): string {
+/** The answer of `lang`'s /index.md. */
+export async function landingFile(lang: Lang): Promise<Response> {
+  return file(landingMarkdown(lang, await latest()), MARKDOWN);
+}
+
+function landingMarkdown(lang: Lang, release: Release | null): string {
   const s = strings(lang);
-  const version = versionOf(release);
-  const ctx: Context = {
-    lang,
-    system: "mac",
-    values: {
-      ...(version ? { version } : {}),
-      ...(release?.mac ? { dmg_name: release.mac.file } : {}),
-      ...(release?.windows ? { windows_name: release.windows.file } : {}),
-      ...(release?.linux ? { linux_name: release.linux.file } : {}),
-    },
-  };
+  const ctx: Context = { lang, system: "mac", values: releaseValues(release) };
   const md = (key: Key) => markdown(s[key], ctx);
+  /** The words of a link without the arrow the page draws after them. */
+  const plainLink = (key: Key) => md(key).replace(/\s*[→←]$/u, "");
   const page = (path: string) => `${ORIGIN}${pagePath(lang, path)}`;
   const h2 = (a: Key, b: Key) => `## ${md(a)} ${md(b)}`;
   const out: string[] = [];
@@ -44,7 +45,7 @@ export function landingMarkdown(lang: Lang, release: Release | null): string {
   cards("agents");
 
   out.push(h2("lsp_lead", "lsp_lead2"), "");
-  for (const k of ["completion", "hover", "references", "rename", "quick_fix"] as const) {
+  for (const k of LANGUAGE_FEATURES) {
     out.push(`- **${md(`lsp_${k}`)}:** ${md(`lsp_${k}_text`)}`);
   }
   out.push("");
@@ -52,11 +53,11 @@ export function landingMarkdown(lang: Lang, release: Release | null): string {
   out.push(`## ${md("stats_label")}`, "");
   const comparison = frameComparison(NUMBERS, lang, s);
   if (comparison) {
-    out.push(`**${comparison.machine}** · ${comparison.text} [${md("stats_how").replace(/\s*[→←]$/u, "")}](${page("/numbers/")}#keystroke)`, "");
+    out.push(`**${comparison.machine}** · ${comparison.text} [${plainLink("stats_how")}](${page("/numbers/")}#keystroke)`, "");
   }
   const open = openTime(NUMBERS.open_100_mb, lang);
-  if (open) out.push(`- **${open}** ${md("stat1_text")} ([${md("stats_how").replace(/\s*[→←]$/u, "")}](${page("/numbers/")}#open-100-mb))`);
-  out.push(`- **${md("stat3_value")}** ${md("stat3_text")} ([${md("stats_counted").replace(/\s*[→←]$/u, "")}](${page("/numbers/")}#languages))`);
+  if (open) out.push(`- **${open}** ${md("stat1_text")} ([${plainLink("stats_how")}](${page("/numbers/")}#open-100-mb))`);
+  out.push(`- **${md("stat3_value")}** ${md("stat3_text")} ([${plainLink("stats_counted")}](${page("/numbers/")}#languages))`);
   out.push(`- **${md("stat4_value")}** ${md("stat4_text")} ([${md("numbers_themes")}](${page("/numbers/")}#themes))`, "");
   out.push(`${md("langs_fig")}: ${LANGUAGES.highlighted.join(", ")}.`, "");
 
@@ -69,25 +70,15 @@ export function landingMarkdown(lang: Lang, release: Release | null): string {
   out.push(h2("look_lead", "look_lead2"), "");
   out.push(md("look_caption"), "");
   out.push(h2("status_lead", "status_lead2"), "");
-  const cells: [Key, Key, Key][] = [
-    ["status_mac", "status_mac_text", "state_works"],
-    ["status_windows", "status_windows_text", "state_works"],
-    ["status_linux", "status_linux_text", "state_works"],
-    ["status_media", "status_media_text", "state_mac"],
-    ["status_debugger", "status_debugger_text", "state_not_yet"],
-    ["status_ssh", "status_ssh_text", "state_not_yet"],
-    ["status_language", "status_language_text", "state_languages"],
-    ["status_signed", "status_signed_text", "state_not_yet"],
-  ];
-  for (const [a, b, c] of cells) out.push(`- **${md(a)}** (${md(c)}): ${md(b)}`);
+  for (const [a, b, , c] of STATUS) out.push(`- **${md(a)}** (${md(c)}): ${md(b)}`);
   out.push("");
 
   out.push(h2("install_lead", "install_lead2"), "");
   out.push("### macOS", "", `[${release?.mac?.file ?? "macOS"}](${DL}/download/mac)`, "", md("install_intro"), "");
   out.push(`1. ${md("install1")}`, `2. ${md("install2")}`, `3. ${md("install3")}`, "");
-  out.push(md("install_terminal"), "", "```sh", "xattr -dr com.apple.quarantine /Applications/Glint.app", "```", "");
+  out.push(md("install_terminal"), "", "```sh", UNQUARANTINE.text, "```", "");
   if (release?.mac?.sha256) {
-    out.push(md("install_checksum"), "", "```sh", `shasum -a 256 ~/Downloads/${release.mac.file}`, "# " + release.mac.sha256, "```", "");
+    out.push(md("install_checksum"), "", "```sh", macChecksum(release.mac.file).text, "# " + release.mac.sha256, "```", "");
   }
   out.push("### Windows", "", `[${release?.windows?.file ?? "Windows"}](${DL}/download/windows)`, "", md("install_win_intro"), "");
   out.push(`1. ${md("install_win1")}`, `2. ${md("install_win2")}`, "");
@@ -96,8 +87,8 @@ export function landingMarkdown(lang: Lang, release: Release | null): string {
     out.push("SHA-256: " + release.linux.sha256, "", s.dl_compare, "",
       "```sh", "sha256sum " + release.linux.file, "```", "", s.dl_extract, "");
   }
-  out.push(md("install_linux_intro"), "", "```sh", "curl -fsSL https://tryglint.dev/install.sh | sh", "```", "");
+  out.push(md("install_linux_intro"), "", "```sh", INSTALL_ON_LINUX.text, "```", "");
   out.push(md("install_linux_after"), "", md("install_after"), "");
-  out.push(`[${md("install_more").replace(/\s*[→←]$/u, "")}](${page("/install/")})`, "");
+  out.push(`[${plainLink("install_more")}](${page("/install/")})`, "");
   return out.join("\n");
 }

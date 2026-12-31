@@ -504,7 +504,7 @@ if ((run_site)); then
   # The site is a Next.js app. Its dependencies come from the committed lock, the unit tests run on
   # Node, and test_site.py builds it and checks the server that build makes. The tests of its deploy
   # need no Node: deploy.sh and the workflow, the server's side, and the stats' own server.
-  step site:deploy python3 site/test_deploy.py
+  step site:deploy python3 site/test/test_deploy.py
   step site:server python3 infra/site-server/test_server.py
   if command -v npm >/dev/null 2>&1; then
     if [[ ! -d site/node_modules || site/package-lock.json -nt site/node_modules ]]; then
@@ -513,7 +513,7 @@ if ((run_site)); then
     step site:lint npm --prefix site run lint
     step site:typecheck npm --prefix site run typecheck
     step site:unit npm --prefix site test
-    step site:test python3 site/test_site.py
+    step site:test python3 site/test/test_site.py
   else
     echo "skip   site  (no npm on this machine: the site is unchecked)"
     skipped=1

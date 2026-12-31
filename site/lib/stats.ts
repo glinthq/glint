@@ -4,7 +4,7 @@
 // is ('self' covers both).
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import { createSource, shared } from "./release.ts";
+import { createSource, shared } from "./remote.ts";
 
 /** The events only the update worker sends, with the key. */
 export const KEYED_EVENTS: ReadonlySet<string> = new Set(["download", "update-check", "update"]);

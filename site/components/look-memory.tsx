@@ -5,7 +5,7 @@ import { useEffect } from "react";
 
 import languages from "@/content/languages.json";
 import { send } from "@/lib/track";
-import type { Lang } from "@/lib/os";
+import type { Lang } from "@/lib/langs";
 import { ACCENTS, GRAYS, LOOKS, ROWS, STYLES, title, lookCookie, lookFromIds, pickOf, type Look } from "@/lib/look";
 import { mirrorTasks } from "@/lib/task-choice";
 import { landingMotion } from "@/lib/landing-motion";

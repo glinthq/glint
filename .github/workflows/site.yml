@@ -1,13 +1,13 @@
 # Deploys tryglint.dev when main changes what the site's build reads.
 #
-# The job runs on a machine of GitHub's that is thrown away after it. It runs site/deploy.sh, the
+# The job runs on a machine of GitHub's that is thrown away after it. It runs site/scripts/deploy.sh, the
 # script a maintainer runs on their Mac:
 #   - build the committed tree and test it, with no test skipped;
 #   - check that it names nothing personal;
 #   - copy it through the server's wrapper (a restricted key) and start it;
 #   - check the live site, and go back to the previous release when the check fails;
 #   - test the landing page's motion, which holds nothing back: a failure is a red run, and the site stays.
-# Its own tests (site/test_deploy.py) run first.
+# Its own tests (site/test/test_deploy.py) run first.
 #
 # One deploy at a time. One that has started is never cancelled: a deploy cut off between
 # starting a release and checking it would leave the site unchecked. A newer waiting run replaces
@@ -25,7 +25,7 @@ name: Site
 on:
   push:
     branches: [main]
-    # deploy.sh's ARCHIVE (a folder as folder/**), and this file. site/test_deploy.py keeps them
+    # deploy.sh's ARCHIVE (a folder as folder/**), and this file. site/test/test_deploy.py keeps them
     # equal.
     paths:
       - "site/**"
@@ -77,7 +77,7 @@ jobs:
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Deploy tests
-        run: python3 site/test_deploy.py
+        run: python3 site/test/test_deploy.py
 
       # In files of this job's own temporary folder, never in ~/.ssh.
       - name: Key
@@ -95,7 +95,7 @@ jobs:
           GLINT_SITE_PERSONAL: ${{ secrets.GLINT_SITE_PERSONAL }}
         run: |
           export GLINT_SITE_SSH="ssh -F /dev/null -i $RUNNER_TEMP/site-ssh/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/site-ssh/known_hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=20"
-          site/deploy.sh
+          site/scripts/deploy.sh
 
       - name: Remove the key
         if: always()

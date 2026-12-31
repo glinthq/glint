@@ -31,7 +31,7 @@ test("the look follows glint-theme", () => {
   assert.equal(
     readFileSync(join(import.meta.dirname, "..", "app", "look.css"), "utf8"),
     lookCss(palette, styles),
-    "app/look.css is stale: run python3 site/build.py assets",
+    "app/look.css is stale: run python3 site/scripts/build_assets.py assets",
   );
   // The rows are the app's, in its words and order.
   assert.deepEqual(palette.accents.map((a) => a.name), [...ACCENTS]);
@@ -94,7 +94,7 @@ test("the icons follow glint-theme", () => {
     assert.equal(
       readFileSync(join(brand, "icons", `${accent.name}.svg`), "utf8"),
       made,
-      `brand/icons/${accent.name}.svg is stale: run python3 site/build.py assets`,
+      `brand/icons/${accent.name}.svg is stale: run python3 site/scripts/build_assets.py assets`,
     );
     // Each emerald shade became the accent's shade of the same number, and nothing else changed.
     const swapped: string[] = colors.map((c): string => accent.shades[emerald.shades.indexOf(c)]);

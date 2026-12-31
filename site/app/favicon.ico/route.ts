@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { DAY, siteFile } from "@/lib/respond";
 
 export const dynamic = "force-static";
 
-export async function GET() {
-  return new Response(await readFile(join(process.cwd(), "brand", "favicon.ico")), {
-    headers: { "Content-Type": "image/vnd.microsoft.icon", "Cache-Control": "public, max-age=86400" },
-  });
+export function GET() {
+  return siteFile("brand/favicon.ico", "image/vnd.microsoft.icon", DAY);
 }

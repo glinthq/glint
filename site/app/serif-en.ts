@@ -1,6 +1,6 @@
 // Merriweather: the display line, the leads and the numbers, on every page but the Russian ones,
 // whose cut adds Cyrillic (app/serif-ru.ts). The italic carries only what is set in it: the
-// headline's second line and the keystroke's time (italic_unicodes() in build.py).
+// headline's second line and the keystroke's time (italic_unicodes() in scripts/assets/fonts.py).
 //
 // next/font names the family after the constant. Not `serif`: when the file does not load, Chrome
 // on Linux takes the system's family of that name and skips the fallback below.

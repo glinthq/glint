@@ -1,5 +1,5 @@
 #!/bin/bash
-# glint-site-deploy: the only way site/deploy.sh changes tryglint.dev on the server
+# glint-site-deploy: the only way site/scripts/deploy.sh changes tryglint.dev on the server
 # (infra/site-server/README.md). It is installed as /usr/local/bin/glint-site-deploy, root's, and
 # the CI key of glint-deploy runs it as its forced command:
 #
@@ -23,7 +23,7 @@
 # Anything else exits 2 and changes nothing. A change needs the lock (exit 4 without it).
 #
 # The options before the request (--root, --log, --bin) exist for infra/site-server/test_server.py
-# and site/test_deploy.py. They are read from the arguments only, which a forced command does not
+# and site/test/test_deploy.py. They are read from the arguments only, which a forced command does not
 # have, and never from SSH_ORIGINAL_COMMAND.
 #
 # Bash 3.2 is enough: the tests run this on macOS too.

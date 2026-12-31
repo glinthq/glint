@@ -6,9 +6,10 @@ import { catalogName } from "@/lib/catalog";
 import { strings } from "@/lib/content";
 import { guide } from "@/lib/guide-texts";
 import { CATALOG, guidesIn, langsOf } from "@/lib/guides";
-import { LANGS } from "@/lib/langs";
-import { downloadButton, pagePath, type Lang, type System, type Where } from "@/lib/os";
+import { LANGS, pagePath, type Lang } from "@/lib/langs";
+import { downloadButton, type System, type Where } from "@/lib/os";
 import { Footer, Menu } from "./copy-button";
+import type { Current } from "./menu";
 import { buttonVariants } from "./ui/button";
 
 // The action can precede or follow the platform. Keep the full localized
@@ -20,9 +21,6 @@ const verbs: Record<Lang, [string, string]> = {
   fr: ["Télécharger", "Installer"], bn: ["ডাউনলোড করুন", "ইনস্টল করুন"],
   pt: ["Baixar", "Instalar"], id: ["Unduh", "Pasang"],
 };
-
-/** The page of the menu that this is, or an extension's, which is under the catalog. */
-export type Current = "changelog" | "install" | "extensions" | "extension";
 
 export function Shell(props: {
   lang: Lang;

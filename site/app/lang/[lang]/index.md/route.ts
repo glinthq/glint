@@ -3,20 +3,15 @@
 // hand goes through the proxy, which names the path it was asked.
 import { headers } from "next/headers";
 
-import { isLang } from "@/lib/langs";
-import { landingMarkdown } from "@/lib/markdown";
-import { ROUTED } from "@/lib/route-lang";
-import { release } from "@/lib/sources";
+import { isLang, ROUTED } from "@/lib/langs";
+import { landingFile } from "@/lib/markdown";
+import { refusal } from "@/lib/respond";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_: Request, { params }: { params: Promise<{ lang: string }> }) {
   const { lang } = await params;
   const asked = (await headers()).get("x-glint-path");
-  if (!isLang(lang) || !ROUTED.includes(lang) || (asked !== null && !asked.startsWith(`/${lang}/`))) {
-    return new Response("Not found\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-  }
-  return new Response(landingMarkdown(lang, await release()), {
-    headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "public, max-age=300" },
-  });
+  if (!isLang(lang) || !ROUTED.includes(lang) || (asked !== null && !asked.startsWith(`/${lang}/`))) return refusal(404, "Not found");
+  return landingFile(lang);
 }

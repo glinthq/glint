@@ -1,17 +1,20 @@
 // The site's other pages: /install/, /changelog/, /numbers/ and the 404 page.
+import { DL } from "@/lib/addresses";
 import { formatDate, type Entry } from "@/lib/changelog";
+import { INSTALL_ON_LINUX, macChecksum, UNQUARANTINE, windowsChecksum } from "@/lib/commands";
 import { LANGUAGES, NUMBERS, strings, type Key } from "@/lib/content";
 import { ACCENTS, GRAYS, STYLES, title } from "@/lib/look";
-import { LANG_INFO } from "@/lib/langs";
+import { LANG_INFO, type Lang } from "@/lib/langs";
 import { median, run } from "@/lib/numbers";
-import { DL, downloadButton, shownSystem, type Lang, type System } from "@/lib/os";
-import type { Release, SystemFile } from "@/lib/release";
+import { downloadButton, shownSystem, SYSTEM_NAMES, type System } from "@/lib/os";
+import { releaseValues, type Release, type SystemFile } from "@/lib/release";
 import { rich, type Context } from "@/lib/strings";
-import { CopyButton, ReleaseList } from "./copy-button";
+import { CommandLine } from "./command-line";
+import { ReleaseList } from "./copy-button";
 import { Badge } from "./ui/badge";
 import { buttonVariants } from "./ui/button";
 
-const NAMES = { mac: "macOS", windows: "Windows", linux: "Linux" } as const;
+type Shown = keyof typeof SYSTEM_NAMES;
 
 function size(bytes: number, lang: Lang): string {
   const mb = Math.round(bytes / (1024 * 1024));
@@ -52,22 +55,9 @@ function FileFacts({ file, lang }: { file: SystemFile | null; lang: Lang }) {
   );
 }
 
-/** A command with its Copy button; `name` is its key in the stats. */
-function Command({ text, name, lang }: { text: string; name: string; lang: Lang }) {
-  const s = strings(lang);
-  return (
-    <div className="cmd" dir="ltr">
-      <span>
-        <i>$</i> {text}
-      </span>
-      <CopyButton text={text} label={s.copy} done={s.copied} command={name} />
-    </div>
-  );
-}
-
 /** "First launch": what the system asks the first time, in the landing page's words. */
 function FirstLaunch({ system, lang, file, ctx }: {
-  system: keyof typeof NAMES;
+  system: Shown;
   lang: Lang;
   file: SystemFile | null;
   ctx: Context;
@@ -86,11 +76,11 @@ function FirstLaunch({ system, lang, file, ctx }: {
             <li>{t("install3")}</li>
           </ol>
           <p>{t("install_terminal")}</p>
-          <Command text="xattr -dr com.apple.quarantine /Applications/Glint.app" name="xattr" lang={lang} />
+          <CommandLine of={UNQUARANTINE} lang={lang} />
           {file?.sha256 ? (
             <>
               <p>{t("install_checksum")}</p>
-              <Command text={`shasum -a 256 ~/Downloads/${file.file}`} name="shasum" lang={lang} />
+              <CommandLine of={macChecksum(file.file)} lang={lang} />
             </>
           ) : null}
         </>
@@ -104,8 +94,7 @@ function FirstLaunch({ system, lang, file, ctx }: {
           {file?.sha256 ? (
             <>
               <p>{t("inst_win_checksum")}</p>
-              {/* Get-FileHash gives SHA-256 unless told otherwise. */}
-              <Command text={`Get-FileHash $HOME\\Downloads\\${file.file}`} name="get-filehash" lang={lang} />
+              <CommandLine of={windowsChecksum(file.file)} lang={lang} />
             </>
           ) : null}
         </>
@@ -118,17 +107,10 @@ function FirstLaunch({ system, lang, file, ctx }: {
 
 export function InstallPage({ lang, system, release }: { lang: Lang; system: System; release: Release | null }) {
   const s = strings(lang);
-  const ctx: Context = {
-    lang,
-    system,
-    values: {
-      ...(release?.mac ? { dmg_name: release.mac.file } : {}),
-      ...(release?.windows ? { windows_name: release.windows.file } : {}),
-    },
-  };
+  const ctx: Context = { lang, system, values: releaseValues(release) };
   const first = shownSystem(system);
   const order = [first, ...(["mac", "windows", "linux"] as const).filter((x) => x !== first)];
-  const mins: Record<keyof typeof NAMES, Key> = { mac: "min_mac", windows: "min_windows", linux: "min_linux" };
+  const mins: Record<Shown, Key> = { mac: "min_mac", windows: "min_windows", linux: "min_linux" };
   return (
     <main className="wrap">
       <div className="inner">
@@ -140,7 +122,7 @@ export function InstallPage({ lang, system, release }: { lang: Lang; system: Sys
             return (
               <section key={key} className="dl-block" id={key} aria-labelledby={`dl-${key}`}>
                 <h2 className="serif" id={`dl-${key}`}>
-                  {NAMES[key]}
+                  {SYSTEM_NAMES[key]}
                 </h2>
                 <p className="min">{rich(s[mins[key]], ctx)}</p>
                 {key === "linux" ? (
@@ -158,7 +140,7 @@ export function InstallPage({ lang, system, release }: { lang: Lang; system: Sys
                       </div>
                     )}
                     <p className="what">{s.install_linux_intro}</p>
-                    <Command text="curl -fsSL https://tryglint.dev/install.sh | sh" name="linux-install" lang={lang} />
+                    <CommandLine of={INSTALL_ON_LINUX} lang={lang} />
                   </>
                 ) : (
                   <>

@@ -7,16 +7,19 @@ import cursorLight from "@/brand/cursor-cube-light.svg";
 import claude from "@/brand/claude-spark.svg";
 import openaiDark from "@/brand/openai-blossom-white.svg";
 import openaiLight from "@/brand/openai-blossom-black.svg";
-import { ACP_SOON, CARDS, NUMBERS, ORIGIN, strings, type Key } from "@/lib/content";
-import { LANG_INFO } from "@/lib/langs";
+import { ORIGIN } from "@/lib/addresses";
+import { INSTALL_ON_LINUX, macChecksum, UNQUARANTINE } from "@/lib/commands";
+import { ACP_SOON, CARDS, LANGUAGE_FEATURES, NUMBERS, STATUS, strings, type Key } from "@/lib/content";
+import { LANG_INFO, pagePath, type Lang } from "@/lib/langs";
 import { ACCENTS, type Look } from "@/lib/look";
 import { frameComparison, keystrokeTime, openTime, run } from "@/lib/numbers";
-import { downloadButton, otherSystems, pagePath, shownSystem, type Lang, type System } from "@/lib/os";
-import { versionOf, type Release } from "@/lib/release";
+import { downloadButton, otherSystems, shownSystem, type System } from "@/lib/os";
+import { releaseValues, versionOf, type Release } from "@/lib/release";
 import { rich, type Context } from "@/lib/strings";
 import { structuredData } from "@/lib/structured";
 import { Languages, LookMemory } from "./look-memory";
-import { CopyButton, ShareLink } from "./copy-button";
+import { CommandLine } from "./command-line";
+import { ShareLink } from "./copy-button";
 import { ChatDemo, ChatsDemo, GitDemo, ImportDemo, LanguageDemo, PaletteDemo, WorkDemo } from "./demos";
 import { Badge } from "./ui/badge";
 import { buttonVariants } from "./ui/button";
@@ -55,16 +58,7 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
   const s = strings(lang);
   const ru = lang === "ru";
   const version = versionOf(release);
-  const ctx: Context = {
-    lang,
-    system,
-    values: {
-      ...(version ? { version } : {}),
-      ...(release?.mac ? { dmg_name: release.mac.file } : {}),
-      ...(release?.windows ? { windows_name: release.windows.file } : {}),
-      ...(release?.linux ? { linux_name: release.linux.file } : {}),
-    },
-  };
+  const ctx: Context = { lang, system, values: releaseValues(release) };
   const t = (key: Key) => rich(s[key], ctx);
   const button = downloadButton(system, lang, "landing", "hero");
   const unsigned = system === "mac" || system === "windows" ? system : undefined;
@@ -245,7 +239,7 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
               <Lead id="b-lsp" a={t("lsp_lead")} b={t("lsp_lead2")} />
               <div className="lsp">
                 <div className="vt" role="radiogroup" aria-label={s.lsp_switch}>
-                  {(["completion", "hover", "references", "rename", "quick_fix"] as const).map((key) => (
+                  {LANGUAGE_FEATURES.map((key) => (
                     <label key={key}>
                       <input type="radio" name="lsp" id={`lsp-${key.replace("_", "-")}`} defaultChecked={key === "completion"} />
                       <b>{s[`lsp_${key}`]}</b>
@@ -403,17 +397,12 @@ function MakeItYours({ lang, system, look, ctx }: { lang: Lang; system: System; 
   const t = (key: Key) => rich(s[key], ctx);
   return (
     <section className="blk" id="look" aria-labelledby="b-look">
-      <h2 className="lead" id="b-look">
-        {t("look_lead")} <span>{t("look_lead2")}</span>
-      </h2>
+      <Lead id="b-look" a={t("look_lead")} b={t("look_lead2")} />
       <div className="look">
         <LookMemory lang={lang} look={look} />
         <div>
           <LookWindow ru={lang === "ru"} system={system} label={s.look_window} />
-          <p className="figl">
-            <b>{s.fig} 9</b>
-            {rich(s.look_caption, ctx)}
-          </p>
+          <Fig label={`${s.fig} 9`}>{t("look_caption")}</Fig>
         </div>
       </div>
     </section>
@@ -426,27 +415,14 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
   const os = shownSystem(system);
   const next = LANG_INFO[lang].dir === "rtl" ? " ←" : " →";
   const def = (key: "mac" | "windows" | "linux") => (os === key ? "def" : "");
-  const cells: [Key, Key, "ok" | "mac" | "no", Key][] = [
-    ["status_mac", "status_mac_text", "ok", "state_works"],
-    ["status_windows", "status_windows_text", "ok", "state_works"],
-    ["status_linux", "status_linux_text", "ok", "state_works"],
-    ["status_media", "status_media_text", "mac", "state_mac"],
-    ["status_debugger", "status_debugger_text", "no", "state_not_yet"],
-    ["status_ssh", "status_ssh_text", "no", "state_not_yet"],
-    ["status_language", "status_language_text", "ok", "state_languages"],
-    ["status_signed", "status_signed_text", "no", "state_not_yet"],
-  ];
   const dmg = release?.mac ?? null;
-  const copy = (text: string, command: string) => <CopyButton text={text} label={s.copy} done={s.copied} command={command} />;
   return (
     <section className="band" aria-labelledby="b-status">
       <div className="wrap">
         <div className="inner band-in">
-          <h2 className="lead" id="b-status">
-            {t("status_lead")} <span>{t("status_lead2")}</span>
-          </h2>
+          <Lead id="b-status" a={t("status_lead")} b={t("status_lead2")} />
           <div className="spec">
-            {cells.map(([name, text, kind, state]) => (
+            {STATUS.map(([name, text, kind, state]) => (
               <div key={name} className="cell">
                 <b>{s[name]}</b>
                 <span>{t(text)}</span>
@@ -458,9 +434,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
           </div>
 
           <div className="inst" id="install">
-            <h2 className="lead" id="install-title">
-              {t("install_lead")} <span>{t("install_lead2")}</span>
-            </h2>
+            <Lead id="install-title" a={t("install_lead")} b={t("install_lead2")} />
             <div className="osbox">
               <nav className="ostabs" aria-label={s.install_tabs}>
                 <a className={`t-mac ${def("mac")}`} href="#install-mac">
@@ -487,21 +461,11 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
                   {/* On a phone these lines stay on the install page: there is no Terminal to paste them into. */}
                   <div className="shell">
                     <p>{t("install_terminal")}</p>
-                    <div className="cmd" dir="ltr">
-                      <span>
-                        <i>$</i> xattr -dr com.apple.quarantine /Applications/Glint.app
-                      </span>
-                      {copy("xattr -dr com.apple.quarantine /Applications/Glint.app", "xattr")}
-                    </div>
+                    <CommandLine of={UNQUARANTINE} lang={lang} />
                     {dmg?.sha256 ? (
                       <>
                         <p>{t("install_checksum")}</p>
-                        <div className="cmd" dir="ltr">
-                          <span>
-                            <i>$</i>{` shasum -a 256 ~/Downloads/${dmg.file}`}
-                          </span>
-                          {copy(`shasum -a 256 ~/Downloads/${dmg.file}`, "shasum")}
-                        </div>
+                        <CommandLine of={macChecksum(dmg.file)} lang={lang} />
                         <p className="hash">{dmg.sha256}</p>
                       </>
                     ) : null}
@@ -519,12 +483,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
               <div className={`ospanel ${def("linux")}`} id="install-linux">
                 <p><a href={pagePath(lang, "/install/#linux")}>{s.dl_archive + (release?.linux?.sha256 ? " · SHA-256" : "") + next}</a></p>
                 <p>{t("install_linux_intro")}</p>
-                <div className="cmd" dir="ltr">
-                  <span>
-                    <i>$</i> curl -fsSL https://tryglint.dev/install.sh | sh
-                  </span>
-                  {copy("curl -fsSL https://tryglint.dev/install.sh | sh", "linux-install")}
-                </div>
+                <CommandLine of={INSTALL_ON_LINUX} lang={lang} />
                 <p>{t("install_linux_after")}</p>
               </div>
               <p className="after">{t("install_after")}</p>
