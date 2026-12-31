@@ -229,6 +229,29 @@ fn the_agent_gets_the_answers(cx: &mut TestAppContext) {
     assert_eq!(chat.answer(cx)["behavior"], "deny");
 }
 
+/// Reserving the question hides its controls. The agent is still waiting
+/// until the writer has reported whether the reply reached its input.
+#[gpui_kit::test]
+fn a_reserved_panel_answer_still_counts_as_waiting(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::{Activity, panel::Answer};
+    let chat = asked(cx, &questions());
+    cx.update(|cx| {
+        chat.view.update(cx, |view, cx| {
+            let question = view.panel_questions().remove(0);
+            let choices = [Answer::Choice(vec![0]), Answer::Skip, Answer::Skip];
+            assert!(view.answer_panel(&question, &choices, cx));
+            assert!(view.panel_questions().is_empty());
+            assert_eq!(view.activity(), Activity::Waiting);
+        })
+    });
+    let response = chat.answer(cx);
+    assert_eq!(response["behavior"], "allow");
+    assert_ne!(
+        cx.update(|cx| chat.view.read(cx).activity()),
+        Activity::Waiting
+    );
+}
+
 /// The panel and the regular chat compete for one live question. Only the
 /// first valid answer can reach the agent.
 #[gpui_kit::test]

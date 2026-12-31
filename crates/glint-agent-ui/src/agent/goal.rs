@@ -264,7 +264,7 @@ impl AgentView {
         if self.session.goal_clearing() == Some(GoalClearing::AfterTurn) {
             return Goes::ClearsAfterTurn;
         }
-        if !thread.pending_permissions().is_empty() || !thread.pending_mcp_questions().is_empty() {
+        if thread.awaits_decision() || !thread.pending_mcp_questions().is_empty() {
             return Goes::WaitsForPerson;
         }
         match goal.state {

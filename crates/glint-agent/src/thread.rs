@@ -656,8 +656,16 @@ impl Thread {
         self.status.as_deref()
     }
 
+    /// Requests that still offer controls. A reserved answer must never
+    /// leave a second way to answer the same question.
     pub fn pending_permissions(&self) -> &[PendingPermission] {
         &self.permissions
+    }
+
+    /// The agent waits until the writer confirms the decision, even
+    /// while the controls for a reserved answer are hidden.
+    pub fn awaits_decision(&self) -> bool {
+        !self.permissions.is_empty() || !self.writing_questions.is_empty()
     }
 
     /// MCP servers' questions waiting for the person, oldest first: the question card.

@@ -3290,10 +3290,10 @@ impl AgentView {
         let thread = self.session.thread();
         if self.is_working() {
             // A workflow's agent may ask when no turn runs.
-            if thread.pending_permissions().is_empty() {
-                Activity::Working
-            } else {
+            if thread.awaits_decision() {
                 Activity::Waiting
+            } else {
+                Activity::Working
             }
         } else if self.unseen {
             Activity::Finished
@@ -7805,7 +7805,7 @@ impl AgentView {
         if !self.turn_runs() {
             return self.render_workflow_line(cx);
         }
-        let waiting = !thread.pending_permissions().is_empty();
+        let waiting = thread.awaits_decision();
         let label = match thread.status() {
             Some(status) => status.to_string(),
             None if waiting => "Waiting for your answer".to_string(),
