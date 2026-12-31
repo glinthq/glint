@@ -725,13 +725,7 @@ impl MachinesPicker {
         let t = glint_theme::theme(cx).clone();
         let locale = self.locale;
         let report = &machine.report;
-        let is_there = |agent: Agent| {
-            let program = match agent {
-                Agent::Codex => Program::Codex,
-                _ => Program::Claude,
-            };
-            report.found(program) == Found::Yes
-        };
+        let is_there = |agent: Agent| report.found(Program::of(agent)) == Found::Yes;
         let rows: Vec<AnyElement> = report
             .accounts
             .iter()

@@ -37,11 +37,19 @@ pub enum Program {
     Git,
     /// Claude Code.
     Claude,
-    /// Codex, which nobody has to have.
+    /// Codex.
     Codex,
 }
 
 impl Program {
+    /// The program of `agent`, one of the two that run on other machines.
+    pub fn of(agent: Agent) -> Program {
+        match agent {
+            Agent::Codex => Program::Codex,
+            _ => Program::Claude,
+        }
+    }
+
     /// Its name, as its makers write it.
     pub fn name(self) -> &'static str {
         match self {
@@ -178,9 +186,59 @@ pub fn everyone(profiles: &[Profile]) -> Vec<Who> {
         .collect()
 }
 
+/// Whose tasks a machine has to run. That agent has to be there and signed in; the other one is
+/// optional.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Needs {
+    /// Claude Code's.
+    #[default]
+    Claude,
+    /// Codex's.
+    Codex,
+    /// Both agents'.
+    Both,
+}
+
+impl Needs {
+    /// What tasks need whose roles run with `agents`. The agents that run on this computer only
+    /// (Cursor, added ones) say nothing of a machine; with none but them it is Claude Code.
+    pub fn of(agents: &[Agent]) -> Needs {
+        match (
+            agents.contains(&Agent::Claude),
+            agents.contains(&Agent::Codex),
+        ) {
+            (true, true) => Needs::Both,
+            (false, true) => Needs::Codex,
+            (_, false) => Needs::Claude,
+        }
+    }
+
+    /// The agents that have to be there.
+    pub fn agents(self) -> &'static [Agent] {
+        match self {
+            Needs::Claude => &[Agent::Claude],
+            Needs::Codex => &[Agent::Codex],
+            Needs::Both => &[Agent::Claude, Agent::Codex],
+        }
+    }
+}
+
+/// Whether an agent can work on a machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Works {
+    /// It is there and somebody is signed in.
+    Yes,
+    /// It is not there, or nobody is signed in.
+    No,
+    /// It is there and did not say who is signed in.
+    Unknown,
+}
+
 /// What is known of a machine.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
+    /// The agents it has to have. Whoever shows the report says it: the machine does not know.
+    pub needs: Needs,
     /// Whether it answers.
     pub reach: Reach,
     /// Its system, once it said.
@@ -279,44 +337,57 @@ impl Report {
             .map(|(_, account)| account)
     }
 
-    /// Claude's account there: that of the first profile signed in, else the default one's. With
-    /// the profile's name, when it is not the default one.
-    fn claude_account(&self) -> (Option<&str>, &Account) {
-        let of_claude = || {
+    /// The account of `agent` there: that of the first profile signed in, else the default one's.
+    /// With the profile's name, when it is not the default one.
+    fn account_of(&self, agent: Agent) -> (Option<&str>, &Account) {
+        let accounts = || {
             self.accounts
                 .iter()
-                .filter(|(who, _)| who.agent == Agent::Claude)
+                .filter(|(who, _)| who.agent == agent)
                 .map(|(who, account)| (who.name.as_deref(), account))
         };
-        of_claude()
+        accounts()
             .find(|(_, account)| matches!(account, Account::SignedIn(_)))
-            .or_else(|| of_claude().find(|(_, account)| **account == Account::Checking))
-            .or_else(|| of_claude().next())
+            .or_else(|| accounts().find(|(_, account)| **account == Account::Checking))
+            .or_else(|| accounts().next())
             .unwrap_or((None, &Account::Unknown))
     }
 
-    /// How many things are left before tasks can run there. Codex is never one of them, and
-    /// neither is `origin` without a project that has one.
+    /// Whether `agent` can work there; `None` while that is asked.
+    fn works(&self, agent: Agent) -> Option<Works> {
+        match (self.found(Program::of(agent)), self.account_of(agent).1) {
+            (Found::No, _) => Some(Works::No),
+            (Found::Asking, _) | (_, Account::Checking) => None,
+            (_, Account::SignedIn(_)) => Some(Works::Yes),
+            (_, Account::SignedOut) => Some(Works::No),
+            (_, Account::Unknown) => Some(Works::Unknown),
+        }
+    }
+
+    /// How many things are left before tasks can run there. An agent that no task needs is never one
+    /// of them, and neither is `origin` without a project that has one.
     pub fn left(&self) -> Left {
         let program = |found: Found| match found {
             Found::Asking => None,
             Found::Yes => Some(0),
             Found::No => Some(1),
         };
-        let account = match (self.claude, self.claude_account().1) {
-            // It cannot be signed in before it is there.
-            (Found::No, _) => Some(1),
-            (Found::Asking, _) | (_, Account::Checking) => None,
-            (_, Account::SignedIn(_)) => Some(0),
-            (_, Account::SignedOut | Account::Unknown) => Some(1),
-        };
+        // One that is not there cannot be signed in either: two things.
+        let agents = self.needs.agents().iter().flat_map(|agent| {
+            let account = self.works(*agent).map(|works| match works {
+                Works::Yes => 0,
+                Works::No | Works::Unknown => 1,
+            });
+            [program(self.found(Program::of(*agent))), account]
+        });
         let origin = match &self.origin {
             Origin::Asking => None,
             Origin::NoProject | Origin::None | Origin::Reads { .. } => Some(0),
             Origin::NeedsGit { .. } | Origin::Refused { .. } => Some(1),
         };
-        [program(self.git), program(self.claude), account, origin]
+        [program(self.git), origin]
             .into_iter()
+            .chain(agents)
             .sum::<Option<usize>>()
             .map_or(Left::Asking, Left::Things)
     }
@@ -354,8 +425,8 @@ impl Report {
 
     /// The programs that tasks need and it lacks.
     pub fn missing(&self) -> Vec<Program> {
-        [Program::Git, Program::Claude]
-            .into_iter()
+        std::iter::once(Program::Git)
+            .chain(self.needs.agents().iter().copied().map(Program::of))
             .filter(|program| self.found(*program) == Found::No)
             .collect()
     }
@@ -365,13 +436,23 @@ impl Report {
     pub fn header_here(&self, locale: Locale) -> String {
         let missing: Vec<&str> = self.missing().into_iter().map(Program::name).collect();
         if missing.is_empty() {
-            return match (self.left(), self.claude_account().1) {
-                (Left::Things(1..), Account::Unknown) => {
-                    tr!(locale, "Claude Code did not say who is signed in here").to_owned()
+            let mut agents = self.needs.agents().iter();
+            let without = agents.find_map(|agent| match self.works(*agent)? {
+                Works::Yes => None,
+                works => Some((*agent, works)),
+            });
+            return match (self.left(), without) {
+                (Left::Things(1..), Some(without)) => match without {
+                    (Agent::Codex, Works::Unknown) => {
+                        tr!(locale, "Codex did not say who is signed in here")
+                    }
+                    (Agent::Codex, _) => tr!(locale, "Nobody is signed in to Codex here"),
+                    (_, Works::Unknown) => {
+                        tr!(locale, "Claude Code did not say who is signed in here")
+                    }
+                    _ => tr!(locale, "Nobody is signed in to Claude here"),
                 }
-                (Left::Things(1..), _) => {
-                    tr!(locale, "Nobody is signed in to Claude here").to_owned()
-                }
+                .to_owned(),
                 _ => self.header_in(locale),
             };
         }
@@ -382,7 +463,8 @@ impl Report {
         )
     }
 
-    /// The rows of the pass. None while the machine does not answer: then its state says why.
+    /// The rows of the pass, what tasks can do without at the end. None while the machine does not
+    /// answer: then its state says why.
     /// `by_code`: Glint is there, so it can install; over SSH the commands are only shown.
     pub fn rows(&self, by_code: bool, locale: Locale) -> Vec<Row> {
         if matches!(
@@ -391,17 +473,24 @@ impl Report {
         ) {
             return Vec::new();
         }
-        vec![
-            self.program_row(Program::Git, by_code, locale),
-            self.program_row(Program::Claude, by_code, locale),
-            self.claude_account_row(locale),
-            self.origin_row(locale),
-            self.program_row(Program::Codex, by_code, locale),
-        ]
+        let mut rows = vec![self.program_row(Program::Git, by_code, locale)];
+        for agent in self.needs.agents() {
+            rows.push(self.program_row(Program::of(*agent), by_code, locale));
+            rows.push(self.account_row(*agent, locale));
+        }
+        rows.push(self.origin_row(locale));
+        let others = [Agent::Claude, Agent::Codex].into_iter();
+        rows.extend(
+            others
+                .filter(|agent| !self.needs.agents().contains(agent))
+                .map(|agent| self.program_row(Program::of(agent), by_code, locale)),
+        );
+        rows
     }
 
     fn program_row(&self, program: Program, by_code: bool, locale: Locale) -> Row {
-        let optional = program == Program::Codex;
+        let mut needed = self.needs.agents().iter().copied().map(Program::of);
+        let optional = program != Program::Git && !needed.any(|needed| needed == program);
         let row = Row::new(Need::Program(program), program.name());
         match self.found(program) {
             Found::Asking => row.asking(locale),
@@ -429,17 +518,26 @@ impl Report {
         }
     }
 
-    fn claude_account_row(&self, locale: Locale) -> Row {
-        let row = Row::new(
-            Need::Account(Agent::Claude.as_str().to_owned()),
-            tr!(locale, "Claude account"),
-        );
-        if self.claude == Found::No {
-            return row.says(Mark::Left, tr!(locale, "needs Claude Code first"));
+    fn account_row(&self, agent: Agent, locale: Locale) -> Row {
+        let key = agent.as_str().to_owned();
+        let (name, first) = match agent {
+            Agent::Codex => (
+                tr!(locale, "Codex account"),
+                tr!(locale, "needs Codex first"),
+            ),
+            _ => (
+                tr!(locale, "Claude account"),
+                tr!(locale, "needs Claude Code first"),
+            ),
+        };
+        let row = Row::new(Need::Account(key.clone()), name);
+        let found = self.found(Program::of(agent));
+        if found == Found::No {
+            return row.says(Mark::Left, first);
         }
-        let (profile, account) = self.claude_account();
+        let (profile, account) = self.account_of(agent);
         match account {
-            _ if self.claude == Found::Asking => row.asking(locale),
+            _ if found == Found::Asking => row.asking(locale),
             Account::Checking => row.asking(locale),
             Account::SignedIn(who) => match profile {
                 Some(profile) => row.says(Mark::Good, format!("{profile}: {who}")),
@@ -447,10 +545,10 @@ impl Report {
             },
             Account::SignedOut => row
                 .says(Mark::Left, tr!(locale, "not signed in there"))
-                .fix(Fix::SignIn(Agent::Claude.as_str().to_owned())),
+                .fix(Fix::SignIn(key)),
             Account::Unknown => row
                 .says(Mark::Left, tr!(locale, "did not say who is signed in"))
-                .fix(Fix::SignIn(Agent::Claude.as_str().to_owned())),
+                .fix(Fix::SignIn(key)),
         }
     }
 
@@ -1088,6 +1186,63 @@ mod tests {
         report.hear(Answer::Lost(Refusal::Unreachable("it is asleep".into())));
         assert!(!report.is_ready());
         assert_eq!(report.header_in(Locale::En), "Unreachable: it is asleep");
+    }
+
+    /// The agents of the roles have to be there, and no other one.
+    #[test]
+    fn whose_agents_are_needed() {
+        use Agent::{Claude, Codex, Cursor};
+        let cases = [
+            (vec![Claude, Claude], Needs::Claude),
+            (vec![Codex, Codex], Needs::Codex),
+            (vec![Codex, Cursor], Needs::Codex),
+            (vec![Claude, Codex], Needs::Both),
+            (vec![Cursor], Needs::Claude),
+        ];
+        for (agents, needs) in cases {
+            assert_eq!(Needs::of(&agents), needs, "{agents:?}");
+        }
+    }
+
+    /// What is left follows the agents that are needed: Codex and its account alone, or those of
+    /// both, and this computer names the one that is missing.
+    #[test]
+    fn the_needed_agents_are_counted() {
+        let mut report = report();
+        hear(
+            &mut report,
+            [
+                Answer::Program(Program::Git, Found::Yes),
+                Answer::Program(Program::Claude, Found::No),
+                Answer::Account("claude".into(), Account::Unknown),
+                Answer::Program(Program::Codex, Found::Yes),
+                Answer::Account("codex".into(), Account::SignedOut),
+                Answer::Origin(Origin::NoProject),
+            ],
+        );
+        let names = |report: &Report| -> Vec<String> {
+            let rows = report.rows(true, Locale::En).into_iter();
+            rows.map(|row| row.name).collect()
+        };
+        report.needs = Needs::Codex;
+        assert_eq!(report.left(), Left::Things(1));
+        assert_eq!(
+            report.header_here(Locale::En),
+            "Nobody is signed in to Codex here"
+        );
+        assert_eq!(
+            names(&report),
+            ["Git", "Codex", "Codex account", "GitHub", "Claude Code"]
+        );
+        let account = &report.rows(true, Locale::En)[2];
+        assert_eq!(account.fix, Some(Fix::SignIn("codex".into())));
+        report.needs = Needs::Both;
+        assert_eq!(report.left(), Left::Things(3));
+        assert_eq!(
+            report.header_here(Locale::En),
+            "Not installed here: Claude Code"
+        );
+        assert_eq!(names(&report).len(), 6);
     }
 
     /// A machine paired by code installs what installs alone; over SSH, and where a password is

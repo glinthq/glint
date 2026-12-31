@@ -3037,8 +3037,18 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ),
     (
         "",
+        "Codex did not say who is signed in here",
+        "Codex не сообщил, кто здесь вошёл",
+    ),
+    (
+        "",
         "Nobody is signed in to Claude here",
         "Здесь никто не вошёл в Claude",
+    ),
+    (
+        "",
+        "Nobody is signed in to Codex here",
+        "Здесь никто не вошёл в Codex",
     ),
     (
         "",
@@ -3053,7 +3063,9 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ),
     ("", "not installed", "не установлен"),
     ("", "Claude account", "Аккаунт Claude"),
+    ("", "Codex account", "Аккаунт Codex"),
     ("", "needs Claude Code first", "сначала нужен Claude Code"),
+    ("", "needs Codex first", "сначала нужен Codex"),
     ("", "not signed in there", "вход не выполнен"),
     ("", "did not say who is signed in", "не ответил, кто вошёл"),
     ("", "The project's origin", "origin проекта"),
