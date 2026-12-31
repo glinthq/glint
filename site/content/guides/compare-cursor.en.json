@@ -4,7 +4,7 @@
   "link": "vs Cursor",
   "h1": "Glint and Cursor, now Grok Build",
   "lede": "Cursor’s desktop app became Grok Build on 30 November 2026. Glint is a free, open-source editor for people who work with Claude Code or Codex: it runs the agents you already have, under your own sign-in, and takes over your Cursor settings, keys and MCP servers. It has no debugger and does not run VS Code extensions. If you need either, stay where you are.",
-  "checked": "Checked on 30 December 2026, on Glint 0.11.1 and Grok Build’s own site and documentation",
+  "checked": "Checked on 30 December 2026, on Glint 0.11.1 and Grok Build’s own site and documentation, and work on another machine on 31 December, on Glint 0.12.0",
   "shot": {
     "name": "review",
     "alt": "An agent’s changes in Glint: the lines it changed, with comments written on them to send back",
@@ -27,7 +27,7 @@
               ["Language servers", "Yes", "Yes"],
               ["Agents in Git worktrees", "Yes", "Yes"],
               ["Agents in the cloud", "No", "Yes"],
-              ["Folders over SSH", "No. A task from the board can run on another machine; so far only automated tests have checked that", "Yes"],
+              ["Folders over SSH", "No. Tasks from the board and chats can run on a computer you have paired; chats there are so far checked only by automated tests", "Yes"],
               ["Source code", "Open, under the Apache License 2.0", "Closed. Only the terminal agent of the same name is open"]
             ]
           }

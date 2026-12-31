@@ -4,7 +4,7 @@
   "link": "Claude Code GUI",
   "h1": "A window for Claude Code and Codex",
   "lede": "Glint is a free, open-source desktop app that gives Claude Code a window on macOS, Windows and Linux. It runs the Claude Code you have installed, under your own sign-in, and does the same for Codex. The chats sit next to a code editor, so you read and change the agent’s work where it was made.",
-  "checked": "Checked on 30 December 2026, on Glint 0.11.1",
+  "checked": "Checked on 30 December 2026, on Glint 0.11.1, and work on another machine on 31 December, on Glint 0.12.0",
   "shot": {
     "name": "chats",
     "alt": "Glint’s window: the list of chats on the left, and a chat in which Claude Code asks before it runs a command",
@@ -47,7 +47,7 @@
               ["Reviewing changes", "Diff, with comments on lines", "Diff, with comments on lines", "Review panel"],
               ["Git worktrees", "Yes", "Yes", "Yes"],
               ["Editing code", "Editor with language servers", "File editor", "Not checked"],
-              ["Work on another machine", "Tasks from the board only, on a computer you have paired or over SSH. So far checked only by automated tests", "SSH, cloud sessions", "Not checked"]
+              ["Work on another machine", "Tasks from the board and chats, on a computer you have paired. Chats there are so far checked only by automated tests", "SSH, cloud sessions", "Not checked"]
             ]
           }
         }
