@@ -90,6 +90,25 @@ fn panel_rights_are_reviewed_independently_in_both_languages() {
 }
 
 #[test]
+fn panel_permission_uses_the_same_localized_title_as_the_tool() {
+    let host = test_host();
+    let manifest =
+        Manifest::parse(Path::new("sample"), &example().to_string(), &host).expect("panel");
+    let said = sentences(
+        &manifest,
+        System::new(Platform::Mac, Arch::Aarch64),
+        &host,
+        &|_| None,
+    );
+    let panel = said
+        .iter()
+        .find(|s| s.identity == "panel activity.show")
+        .expect("the panel");
+    assert_eq!(panel.text(Locale::Ru), "Добавляет панель «Активность»");
+    assert_eq!(panel.wanted(Locale::Ru), "добавить панель «Активность»");
+}
+
+#[test]
 fn linking_checks_the_panel_function_before_installing() {
     let here = glint_platform::temp::run_dir("glint-extensions").join("link_panel");
     let source = here.join("source");

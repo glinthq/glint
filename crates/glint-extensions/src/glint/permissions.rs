@@ -95,7 +95,12 @@ pub enum Said {
     /// "May read the project's files": `permissions.files`.
     MayReadProject,
     /// An extension supplies a native panel.
-    Panel(String),
+    Panel {
+        /// The tool's name in the default language.
+        title: String,
+        /// Its name in Russian, if the extension supplies one.
+        ru: Option<String>,
+    },
     /// Access granted to a panel, independently reviewed on updates.
     PanelAccess(PanelAccess),
     /// "Shows .excalidraw files in a view of its own": a pattern of `contributes.views`.
@@ -182,6 +187,14 @@ pub enum Role {
     Formatter(Vec<String>),
     /// A tool Glint's code drives.
     Tool(Tool),
+}
+
+fn panel_title<'a>(title: &'a str, ru: Option<&'a str>, locale: Locale) -> &'a str {
+    if locale == Locale::Ru {
+        ru.unwrap_or(title)
+    } else {
+        title
+    }
 }
 
 impl Sentence {
@@ -273,7 +286,11 @@ impl Sentence {
                 host = from.host(),
                 checksum = from.checksum()
             ),
-            Said::Panel(name) => tr!(locale, "Adds the {name} panel", name = name),
+            Said::Panel { title, ru } => tr!(
+                locale,
+                "Adds the {name} panel",
+                name = panel_title(title, ru.as_deref(), locale)
+            ),
             Said::PanelAccess(PanelAccess::Chats) => tr!(
                 locale,
                 "Reads live chat titles, questions and activity in trusted projects"
@@ -394,7 +411,11 @@ impl Sentence {
                 host = from.host(),
                 checksum = from.checksum()
             ),
-            Said::Panel(name) => tr!(locale, "Add the {name} panel", name = name),
+            Said::Panel { title, ru } => tr!(
+                locale,
+                "Add the {name} panel",
+                name = panel_title(title, ru.as_deref(), locale)
+            ),
             Said::PanelAccess(PanelAccess::Chats) => tr!(
                 locale,
                 "Read live chat titles, questions and activity in trusted projects"
@@ -819,7 +840,10 @@ pub fn sentences(
     for panel in &manifest.panels {
         out.push(Sentence {
             identity: format!("panel {}", panel.id),
-            said: Said::Panel(panel.title.clone()),
+            said: Said::Panel {
+                title: panel.title.clone(),
+                ru: panel.ru.clone(),
+            },
         });
         for &access in &panel.access {
             out.push(Sentence {
