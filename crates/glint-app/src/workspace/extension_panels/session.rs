@@ -1,7 +1,8 @@
 //! One stream of events per installed panel. Never run guest code on the
 //! foreground executor, and never publish a view built against a revoked source.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -78,6 +79,10 @@ pub(super) struct Session {
     notified: Option<Instant>,
     announced_failure: bool,
     refusal: Option<Refusal>,
+    /// What went wrong in the extension or with its state, until it draws a view again.
+    failure: Option<String>,
+    /// The folders the view on the screen can say something about.
+    shown: HashSet<PathBuf>,
     _subscriptions: Vec<Subscription>,
     listening: HashMap<EntityId, Subscription>,
 }
@@ -123,6 +128,8 @@ impl Session {
             notified: None,
             announced_failure: false,
             refusal: None,
+            failure: None,
+            shown: HashSet::new(),
             _subscriptions: subscriptions,
             listening: HashMap::new(),
         }
@@ -140,6 +147,7 @@ impl Session {
         self.listening.clear();
         self._subscriptions.clear();
         self.seen = None;
+        self.refusal = None;
         self.memory = Value::Null;
         self.saved = Value::Null;
         self.display.update(cx, |v, cx| {
@@ -255,13 +263,15 @@ impl Session {
                 self.unavailable(cx);
             }
             // A revision fences old controls, including a request replaced
-            // by an identical one. Removing a source clears its visible data.
+            // by an identical one. Removing a source clears its visible data. A folder's last
+            // chat can go before the folder does, and leave its words in the view until then.
             let old = self.seen.as_ref();
             let removed = old.is_some_and(|old| {
                 old.targets
                     .iter()
                     .any(|(k, v)| sources.targets.get(k).is_none_or(|t| !t.same(v)))
-            });
+            }) || !self.shown.is_subset(&sources.projects);
+            let shown = &self.shown;
             self.display.update(cx, |display, cx| {
                 display.revision = display.revision.wrapping_add(1);
                 if removed || sources.windows.is_empty() {
@@ -280,7 +290,7 @@ impl Session {
                     // once. Otherwise only the rows of what is gone do: the
                     // person may be typing in another one.
                     match (&mut display.view, old) {
-                        (Some(view), Some(old)) if sources.keep_view_of(old) => {
+                        (Some(view), Some(old)) if sources.keep_view_of(old, shown) => {
                             sources.take_out_gone(Arc::make_mut(view), old)
                         }
                         (view, _) => *view = None,
@@ -299,7 +309,6 @@ impl Session {
             self.events = Mailbox::default();
             self.in_flight = None;
             self.memory = Value::Null;
-            self.refusal = None;
             return;
         }
         // Never present a project with a pending first read as an empty one.
@@ -423,14 +432,14 @@ impl Session {
         self.listening = listening;
     }
 
-    fn problem(&self, message: String, cx: &mut App) {
-        self.display.update(cx, |data, cx| {
-            data.error = Some(message);
+    fn problem(&mut self, message: String, cx: &mut App) {
+        self.failure = Some(message);
+        self.display.update(cx, |data, _| {
             if let Some(view) = &mut data.view {
                 Arc::make_mut(view).status = None;
             }
-            cx.notify()
         });
+        self.show_standing(cx);
         cx.set_global(StatusChanged);
     }
 
@@ -458,12 +467,14 @@ impl Session {
         });
     }
 
-    /// What stands above the rows of a valid view.
+    /// What stands above the rows. What came of the person's own gesture is first: the
+    /// extension's error is still there after their next one.
     fn standing(&self, cx: &App) -> Option<String> {
         let locale = glint_ui::locale(cx);
         let message = match self.refusal {
             Some(Refusal::Gone) => tr!(locale, "This request is no longer available."),
             Some(Refusal::NotWritten) => tr!(locale, "Could not write the reply to the agent."),
+            None if self.failure.is_some() => return self.failure.clone(),
             None if self.seen.as_ref().is_some_and(|sources| sources.partial) => {
                 tr!(locale, "Some sources are unavailable.")
             }
@@ -517,6 +528,8 @@ impl Session {
             .collect();
         let view = Arc::new(view);
         self.memory = view.memory.clone();
+        self.failure = None;
+        self.shown = sources.told_of();
         let standing = self.standing(cx);
         self.display.update(cx, |data, cx| {
             data.view = Some(view.clone());

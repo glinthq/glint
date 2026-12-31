@@ -117,7 +117,7 @@ pub(super) struct Sources {
     // remains open in a second window. A new Work host means a new folder.
     pub windows: HashMap<AnyWindowHandle, u64>,
     /// The folders those windows show. Nothing of another folder may stay in a view.
-    projects: HashSet<PathBuf>,
+    pub projects: HashSet<PathBuf>,
     pub partial: bool,
     pub loading: bool,
     bytes: usize,
@@ -143,8 +143,21 @@ fn key(parts: &[&str]) -> String {
     glint_tasks::links::key(&parts.join("\0"))
 }
 
+/// One spelling of a folder for a key, however the person opened it: `glint app/` is the folder
+/// `app`, and Windows takes the letter of a drive in either case.
+fn spelled(folder: &Path) -> String {
+    let text = folder.to_string_lossy();
+    let text = text.trim_end_matches(std::path::is_separator);
+    match text.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 => {
+            format!("{}:{rest}", drive.to_ascii_uppercase())
+        }
+        _ => text.to_owned(),
+    }
+}
+
 fn project_key(root: &Path) -> String {
-    key(&[&root.to_string_lossy()])
+    key(&[&spelled(root)])
 }
 
 pub(super) fn milliseconds(t: SystemTime) -> u64 {
@@ -152,7 +165,7 @@ pub(super) fn milliseconds(t: SystemTime) -> u64 {
 }
 
 fn task_id(root: &Path, folder: &Path, n: u32) -> String {
-    let place = key(&[&root.to_string_lossy(), &folder.to_string_lossy()]);
+    let place = key(&[&spelled(root), &spelled(folder)]);
     format!("task-{place}-{n}")
 }
 
@@ -330,7 +343,7 @@ impl Sources {
                 let source = json!({
                     "id":id,"session":snapshot.session.as_ref().map(|session| {
                         let machine = remote.as_deref().unwrap_or_default();
-                        key(&[&root.to_string_lossy(), agent.as_str(), session, machine])
+                        key(&[&spelled(root), agent.as_str(), session, machine])
                     }),
                     "project":project_name(root),"projectId":project_key(root),"agent":agent.as_str(),
                     "title":name,"status":state,"task":task.filter(|k|out.targets.contains_key(k)),
@@ -395,15 +408,20 @@ impl Sources {
                 .all(|(key, t)| other.targets.get(key).is_some_and(|v| v.same(t)))
     }
 
-    /// Whether the view made for `old` can stay while the extension draws the next one.
-    /// Text about a folder that is closed or withdrew its access can be anywhere in the view.
-    /// Tasks that are still being read are not an empty list either.
-    pub fn keep_view_of(&self, old: &Self) -> bool {
+    /// The folders whose chats or tasks an extension was told about.
+    pub fn told_of(&self) -> HashSet<PathBuf> {
+        self.targets.values().map(|t| t.project.clone()).collect()
+    }
+
+    /// Whether the view on the screen, about the folders `shown`, can stay while the extension
+    /// draws the next one. Text about a folder that is closed or withdrew its access can be
+    /// anywhere in the view. Tasks that are still being read are not an empty list either.
+    pub fn keep_view_of(&self, old: &Self, shown: &HashSet<PathBuf>) -> bool {
         let a_task_is_gone = old.targets.iter().any(|(id, was)| {
             matches!(was.owner, Owner::Task { .. }) && !self.targets.contains_key(id)
         });
         !self.windows.is_empty()
-            && old.projects.is_subset(&self.projects)
+            && shown.is_subset(&self.projects)
             && !(self.loading && a_task_is_gone)
     }
 
@@ -463,5 +481,20 @@ mod tests {
             "task-3a6439c4bcb4963f-7"
         );
         assert_ne!(key(&["a", "bc"]), key(&["ab", "c"]));
+    }
+
+    #[test]
+    fn a_folder_has_one_key_however_it_was_opened() {
+        let (root, slash) = (
+            Path::new("/projects/example"),
+            Path::new("/projects/example/"),
+        );
+        assert_eq!(project_key(slash), project_key(root));
+        assert_eq!(
+            task_id(slash, Path::new("tasks/"), 7),
+            task_id(root, Path::new("tasks"), 7)
+        );
+        assert_eq!(spelled(Path::new("c:\\example")), "C:\\example");
+        assert_eq!(spelled(Path::new("/a:b/c")), "/a:b/c");
     }
 }

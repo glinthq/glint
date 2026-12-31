@@ -149,8 +149,9 @@ pub(super) fn role_defaults(
 
 /// The tasks as an extension's panel reads them while Work has not started.
 struct PanelSnapshot {
-    /// Where a change makes the tasks worth another read.
-    folder: PathBuf,
+    /// Where a change makes the tasks worth another read. Only a read tells which of the two
+    /// places has them, so while it runs both do: a change it may have missed is not lost.
+    folders: Vec<PathBuf>,
     /// The last read. It stays until the next one is in, so a panel never goes blank between.
     result: Option<Snapshot>,
     links: ChatLinks,
@@ -162,7 +163,9 @@ struct PanelSnapshot {
 impl PanelSnapshot {
     /// Whether a change at `path` can change the tasks.
     fn follows(&self, path: &Path) -> bool {
-        path.starts_with(&self.folder) || self.folder.starts_with(path)
+        self.folders
+            .iter()
+            .any(|folder| path.starts_with(folder) || folder.starts_with(path))
     }
 }
 
@@ -292,7 +295,8 @@ pub trait WorkTasks: WorkWindow {
             .and_then(|p| p.read(cx).project().repository().cloned());
         let id = self.work().id;
         let config = self.work_config_unplaced(&self.work_settings(cx).glint, cx);
-        let folder = root.join(&config.folder);
+        let legacy = glint_tasks::place::legacy(config.clone()).folder;
+        let folders = vec![root.join(&config.folder), root.join(legacy)];
         let read = cx.background_spawn(async move {
             // Before the tasks: a branch that moves while they are read is seen as moved after.
             let refs = repo.as_ref().and_then(|repo| branch_tips(repo));
@@ -323,7 +327,7 @@ pub trait WorkTasks: WorkWindow {
                     && let Some(panel) = work.panel.as_mut()
                 {
                     if let Some(project) = &snapshot.project {
-                        panel.folder = project.join(&snapshot.folder);
+                        panel.folders = vec![project.join(&snapshot.folder)];
                     }
                     match &mut panel.result {
                         // A failed read keeps the tasks last read, as in Work.
@@ -356,7 +360,7 @@ pub trait WorkTasks: WorkWindow {
             .map(|panel| (panel.result, panel.links))
             .unwrap_or_default();
         self.work_mut().panel = Some(PanelSnapshot {
-            folder,
+            folders,
             result,
             links,
             stale: false,

@@ -2,8 +2,45 @@
 //! draws its next view.
 use super::*;
 use glint_agent_ui::agent::panel::Answer;
+use glint_base::panel::StateFile;
+use glint_tabs::items::extension_panel::{Gesture, Interaction};
+use glint_work::host::work_asks::WorkWindow as _;
+use gpui_kit::Focusable as _;
 use std::cell::RefCell;
 use std::rc::Rc;
+
+const GONE: &str = "This request is no longer available.";
+
+fn error(tab: &Entity<PanelItem>, app: &mut App) -> Option<String> {
+    tab.read_with(app.cx, |tab, cx| tab.error(cx).map(str::to_owned))
+}
+
+/// Whether the panel itself has the keyboard, so that letters are its keys.
+fn listens(tab: &Entity<PanelItem>, app: &mut App) -> bool {
+    common::frame(app.cx);
+    let focus = tab.read_with(app.cx, |tab, cx| tab.focus_handle(cx));
+    app.cx.update(|window, _| focus.is_focused(window))
+}
+
+/// A trusted window on `project` that shows no Work, so a panel reads the tasks itself.
+fn without_work<'a>(project: &'a Project, cx: &'a mut TestAppContext) -> App<'a> {
+    cx.executor().allow_parking();
+    let mut options = common::options();
+    options.watch = true;
+    let (workspace, cx) = common::window(None, options, cx);
+    common::settings(
+        r#"{"glint.agents.mainChat":false,"glint.layout.left":["files"],"glint.layout.right":["outline"]}"#,
+        cx,
+    );
+    let mut app = App {
+        project,
+        workspace,
+        cx,
+    };
+    app.act(|ws, w, cx| ws.open_project(project.root(), w, cx));
+    common::trust(&app.workspace, app.cx);
+    app
+}
 
 /// Whether the panel had a view at each change of what it shows.
 fn views(
@@ -33,7 +70,7 @@ fn goes_on(app: &mut App, ms: u64) {
     common::frame(app.cx);
 }
 
-fn expand(app: &mut App, tab: &Entity<PanelItem>, chat: &Entity<AgentView>) {
+pub(super) fn expand(app: &mut App, tab: &Entity<PanelItem>, chat: &Entity<AgentView>) {
     let id = format!("chat-{}", chat.entity_id().as_u64());
     app.until("the question row", |app| {
         rows(tab, app.cx).iter().any(|r| r.0 == id && r.2)
@@ -63,6 +100,127 @@ fn undo_works_as_a_command_right_after_submit(cx: &mut TestAppContext) {
     );
     goes_on(&mut app, 3000);
     assert!(app.waits(&chat), "nothing was sent");
+}
+
+#[gpui_kit::test]
+fn undo_gives_the_keyboard_back_to_the_field(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-again");
+    let chat = app.new_chat("corrected", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    expand(&mut app, &tab, &chat);
+    app.click_drawn("panel-input-0");
+    common::typed("abc", app.cx);
+    common::keys("enter", app.cx);
+    assert!(app.draws("extension-panel-undo"));
+    assert!(listens(&tab, &mut app), "the panel's keys work meanwhile");
+    app.run("glint.extensions.undoPanelReply");
+    assert!(!app.draws("extension-panel-undo"));
+    common::typed("def", app.cx);
+    common::keys("enter", app.cx);
+    assert!(app.draws("extension-panel-undo"));
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    receives(&mut app, "corrected", "abcdef");
+    app.until("the answered question leaves", |app| {
+        rows(&tab, app.cx).iter().all(|r| !r.2)
+    });
+    assert!(
+        listens(&tab, &mut app),
+        "a reply that went does not give the keyboard back"
+    );
+}
+
+#[gpui_kit::test]
+fn an_answer_from_elsewhere_does_not_turn_typing_into_panel_keys(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-elsewhere");
+    let chat = app.new_chat("elsewhere", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    expand(&mut app, &tab, &chat);
+    app.click_drawn("panel-input-0");
+    common::typed("abc", app.cx);
+    app.with(&chat, |v, _, cx| {
+        let q = v.panel_questions().remove(0);
+        assert!(v.answer_panel(&q, &[Answer::Choice(vec![1])], cx));
+    });
+    app.until("the question leaves", |app| {
+        rows(&tab, app.cx).iter().all(|r| !r.2)
+    });
+    assert!(
+        !listens(&tab, &mut app),
+        "the rest of the sentence is not for the panel"
+    );
+}
+
+#[gpui_kit::test]
+fn an_extensions_error_does_not_hide_what_came_of_a_gesture(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let store = Installed::new("review-error");
+    store.add("panel");
+    let file = StateFile::new(&store.0, "panel", "panel.show").expect("the panel's data");
+    file.save(&json!({"scope":"all"})).expect("a state");
+    let folder = store.0.join("panel-state/panel");
+    let mut inside = folder.read_dir().expect("a folder");
+    let path = inside.next().expect("a panel").expect("its path").path();
+    // Nothing the extension is asked for can work while its state cannot be read.
+    std::fs::write(path.join("state.json"), "{").expect("broken data");
+    store.read(app.cx);
+    app.run("panel.show");
+    click("extension-panel-grant", app.cx);
+    let tab = tabs(&app.workspace, app.cx).remove(0);
+    app.until("the extension's error", |app| error(&tab, app).is_some());
+    let own = error(&tab, &mut app);
+    let content = tab.read_with(app.cx, |tab, _| tab.content().clone());
+    app.cx.update(|window, cx| {
+        let window = window.window_handle();
+        content.update(cx, |content, cx| {
+            cx.emit(Gesture {
+                window,
+                revision: content.revision,
+                action: Interaction::Open("chat-0".into()),
+            })
+        })
+    });
+    assert_eq!(error(&tab, &mut app).as_deref(), Some(GONE));
+    // Another chat asks the extension again, and it fails again.
+    let chat = app.new_chat("later", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    app.until("the question", |app| app.waits(&chat));
+    goes_on(&mut app, 1000);
+    assert_eq!(error(&tab, &mut app).as_deref(), Some(GONE));
+    app.run("panel.show");
+    app.run("glint.extensions.refreshPanel");
+    app.until("the extension's error is still there", |app| {
+        error(&tab, app) == own
+    });
+}
+
+#[gpui_kit::test]
+fn opening_another_folder_does_not_hide_that_a_reply_did_not_go(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    let other = Project::new(&[]);
+    let mut app = App::open(&project, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let (_store, tab) = install(&mut app, "review-moved");
+    let chat = app.new_chat("left", &[question()]);
+    app.with(&chat, |v, _, cx| v.send("Column", cx));
+    answer(&mut app, &tab, &chat);
+    // No window may show the panel until the person trusts the new folder.
+    app.act(|ws, w, cx| ws.open_project(other.root(), w, cx));
+    common::settle(app.cx);
+    common::trust(&app.workspace, app.cx);
+    app.run("panel.show");
+    let tab = tabs(&app.workspace, app.cx).remove(0);
+    app.until("the panel of the new folder", |app| {
+        tab.read_with(app.cx, |tab, cx| tab.view(cx).is_some())
+    });
+    assert_eq!(error(&tab, &mut app).as_deref(), Some(GONE));
 }
 
 #[gpui_kit::test]
@@ -115,6 +273,9 @@ fn typing_goes_on_while_another_question_is_answered(cx: &mut TestAppContext) {
     app.with(&b, |v, _, cx| {
         let q = v.panel_questions().remove(0);
         assert!(v.answer_panel(&q, &[Answer::Choice(vec![1])], cx));
+    });
+    app.until("the other question leaves", |app| {
+        rows(&tab, app.cx).iter().filter(|r| r.2).count() == 1
     });
     goes_on(&mut app, 1500);
     assert!(
@@ -177,21 +338,7 @@ fn a_saved_file_does_not_blank_a_task_panel(cx: &mut TestAppContext) {
     )
     .expect("a task");
     project.commit();
-    cx.executor().allow_parking();
-    let mut options = common::options();
-    options.watch = true;
-    let (workspace, cx) = common::window(None, options, cx);
-    common::settings(
-        r#"{"glint.agents.mainChat":false,"glint.layout.left":["files"],"glint.layout.right":["outline"]}"#,
-        cx,
-    );
-    let mut app = App {
-        project: &project,
-        workspace,
-        cx,
-    };
-    app.act(|ws, w, cx| ws.open_project(project.root(), w, cx));
-    common::trust(&app.workspace, app.cx);
+    let mut app = without_work(&project, cx);
     let store = Installed::new("review-saved");
     store.add("panel");
     store.read(app.cx);
@@ -231,4 +378,20 @@ fn a_saved_file_does_not_blank_a_task_panel(cx: &mut TestAppContext) {
         seen.borrow()
     );
     assert_eq!(rows(&tab, app.cx).len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_change_while_old_tasks_are_read_is_read_too(cx: &mut TestAppContext) {
+    let task = "tasks/001-old/task.md";
+    let project = Project::new(&[(task, "---\nstage: inbox\n---\n# Old\n")]);
+    let mut app = without_work(&project, cx);
+    let path = project.path(task);
+    // Only the read tells that the tasks are in the folder of an earlier Glint.
+    let again = app.act(|ws, _, cx| {
+        ws.read_panel_tasks(cx);
+        assert!(!ws.work().panel_snapshot_expired());
+        ws.work_files_changed(&[glint_project::ProjectEvent::Modified { path }], cx);
+        ws.work().panel_snapshot_expired()
+    });
+    assert!(again, "the read may have missed the change");
 }

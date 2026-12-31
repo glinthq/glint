@@ -173,3 +173,48 @@ fn a_passive_task_retains_its_waiting_chat_and_saved_review(cx: &mut TestAppCont
         json!({"number":45,"state":"open","checks":null})
     );
 }
+
+#[gpui_kit::test]
+fn a_closed_folder_takes_its_words_away_and_leaves_a_draft(cx: &mut TestAppContext) {
+    let first = Project::new(&[]);
+    let second = Project::new(&[]);
+    let mut app = App::open(&first, json!({"glint.agents.mainChat":false}), cx);
+    common::trust(&app.workspace, app.cx);
+    let mut other = app.window(Some(second.root()));
+    common::trust(&other.workspace, other.cx);
+    let (_store, tab) = install(&mut app, "closed-folder");
+    let stays = app.new_chat("stays", &[question()]);
+    app.with(&stays, |v, _, cx| v.send("First", cx));
+    let goes = other.new_chat("goes", &[question()]);
+    other.with(&goes, |v, _, cx| v.send("Second", cx));
+    app.until("both waiting", |app| {
+        rows(&tab, app.cx).iter().filter(|r| r.2).count() == 2
+    });
+    updates::expand(&mut app, &tab, &stays);
+    app.click_drawn("panel-input-0");
+    common::typed("abc", app.cx);
+    let item = other.tab(&goes);
+    drop(goes);
+    let view = |app: &mut App| tab.read_with(app.cx, |tab, cx| tab.view(cx));
+    // The extension's next view is not in between the two: it needs a turn of the executor.
+    let ws = other.workspace.clone();
+    other
+        .cx
+        .update(|w, cx| ws.update(cx, |ws, cx| ws.close_item(item, w, cx)));
+    common::frame(other.cx);
+    assert_eq!(rows(&tab, app.cx).len(), 1, "its last chat went");
+    assert!(view(&mut app).is_some(), "the folder is still open");
+    // The window goes once nothing keeps its workspace.
+    let App { workspace, cx, .. } = other;
+    drop((ws, workspace));
+    cx.update(|w, _| w.remove_window());
+    assert!(
+        view(&mut app).is_none(),
+        "a title or a status may still name what is in the closed folder"
+    );
+    app.until("the next view", |app| view(app).is_some());
+    common::typed("def", app.cx);
+    app.click_drawn("panel-submit");
+    app.cx.executor().advance_clock(Duration::from_secs(4));
+    receives(&mut app, "stays", "abcdef");
+}

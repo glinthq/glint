@@ -134,7 +134,15 @@ pub struct PanelItem {
     folded: HashMap<String, bool>,
     details: HashSet<(String, usize)>,
     form: Option<Form>,
+    away: Option<Away>,
     _watch: Subscription,
+}
+
+/// The field the person was writing in, while the panel does not draw it.
+struct Away {
+    field: FocusHandle,
+    /// Its answer was submitted: only Undo gives the field back.
+    submitted: bool,
 }
 
 impl EventEmitter<ItemEvent> for PanelItem {}
@@ -180,10 +188,11 @@ impl PanelItem {
             this.collapse(window, cx)
         });
         let watch = cx.observe_in(&content, window, |this, data, window, cx| {
-            let answering = this
+            let field = this
                 .form
                 .as_ref()
-                .is_some_and(|form| form.has_keyboard(window, cx));
+                .filter(|form| form.has_keyboard(window, cx))
+                .and_then(|_| window.focused(cx));
             let shown = data.read(cx);
             if let Some(view) = &shown.view {
                 let has = |id: &str| {
@@ -219,10 +228,22 @@ impl PanelItem {
             } else {
                 this.form = this.form.take().filter(|f| f.still_current(&shown.targets));
             }
-            // A sent or withdrawn question takes its field off the screen. The panel gets the
-            // keyboard, or its keys and commands, Undo first of all, would reach nothing.
-            if answering && (this.form.is_none() || shown.undo.is_some()) {
+            // A submitted answer and a view that is drawn anew take the field off the screen for
+            // a while. The panel keeps the keyboard, or Undo and its other keys would reach
+            // nothing. A question that someone else answered or withdrew does not give it to
+            // the panel: the rest of a sentence would run the actions of its rows.
+            let submitted = shown.undo.is_some();
+            let hidden = submitted || shown.view.is_none();
+            if hidden && let Some(field) = field.filter(|_| this.form.is_some()) {
+                this.away = Some(Away { field, submitted });
                 window.focus(&this.focus, cx);
+            } else if !hidden
+                && let Some(away) = this.away.take()
+                && !away.submitted
+                && this.form.is_some()
+                && this.focus.is_focused(window)
+            {
+                window.focus(&away.field, cx);
             }
             cx.notify();
         });
@@ -237,6 +258,7 @@ impl PanelItem {
             folded: HashMap::new(),
             details: HashSet::new(),
             form: None,
+            away: None,
             _watch: watch,
         }
     }
@@ -294,6 +316,18 @@ impl PanelItem {
     }
     fn event(&self, event: Value, window: &Window, cx: &mut App) {
         self.send(Interaction::Event(event), window, cx)
+    }
+    /// Takes back the pending reply. The person goes on in the field they submitted it from.
+    fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.read(cx).undo.is_none() {
+            return;
+        }
+        self.send(Interaction::Undo, window, cx);
+        if let Some(away) = self.away.take()
+            && self.form.is_some()
+        {
+            window.focus(&away.field, cx);
+        }
     }
     /// Open a row by its stable key, as a click does.
     pub fn reveal(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -638,11 +672,7 @@ impl Render for PanelItem {
                     this.event(json!({"type":"refresh"}), window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &UndoReply, window, cx| {
-                if this.content.read(cx).undo.is_some() {
-                    this.send(Interaction::Undo, window, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &UndoReply, window, cx| this.undo(window, cx)))
             .on_action(
                 cx.listener(|this, _: &list::SelectNext, w, cx| this.move_cursor(1, false, w, cx)),
             )
@@ -754,9 +784,7 @@ impl Render for PanelItem {
                             .small()
                             .outline()
                             .label(tr!(locale, "Undo"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.send(Interaction::Undo, window, cx)
-                            }))]),
+                            .on_click(cx.listener(|this, _, window, cx| this.undo(window, cx)))]),
                 ),
             );
         }
