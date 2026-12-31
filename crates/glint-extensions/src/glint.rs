@@ -37,8 +37,6 @@ pub mod component;
 pub mod download;
 pub mod installed;
 pub mod manifest;
-#[cfg(test)]
-mod panels;
 pub mod permissions;
 pub mod stand_in;
 

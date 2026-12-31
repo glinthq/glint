@@ -1,6 +1,6 @@
 //! The entry point, permissions and component must agree before a panel can run.
-use super::{Manifest, System, link_folder, permissions::sentences, test_host};
-use crate::store::permissions::{identities, new_sentences};
+use super::permissions::{identities, new_sentences};
+use crate::glint::{Manifest, System, installed, link_folder, permissions::sentences, test_host};
 use crate::tools::Arch;
 use glint_l10n::Locale;
 use glint_platform::Platform;
@@ -122,7 +122,7 @@ fn linking_checks_the_panel_function_before_installing() {
     )
     .expect("an ordinary component");
     link_folder(&source, &root, &test_host()).expect_err("no panel export");
-    assert!(super::installed::records(&root).is_empty());
+    assert!(installed::records(&root).is_empty());
     std::fs::write(
         &wasm,
         include_bytes!("../../../glint-extension-host/tests/fixtures/panel.wasm"),
@@ -130,7 +130,7 @@ fn linking_checks_the_panel_function_before_installing() {
     .expect("a panel component");
     let installed = link_folder(&source, &root, &test_host()).expect("install");
     assert_eq!(installed.manifest.panels.len(), 1);
-    assert_eq!(super::installed::records(&root).len(), 1);
+    assert_eq!(installed::records(&root).len(), 1);
 }
 
 #[test]
@@ -151,13 +151,11 @@ fn a_linked_manifest_cannot_gain_panel_access_at_reload() {
     raw["contributes"]["panels"][0]["access"] = json!(["chats", "reply"]);
     std::fs::write(&manifest, raw.to_string()).expect("changed");
     assert!(
-        super::installed::list(&root, &test_host())[0]
-            .extension
-            .is_err(),
+        installed::list(&root, &test_host())[0].extension.is_err(),
         "an unreviewed capability must not run"
     );
     link_folder(&source, &root, &test_host()).expect("explicit reinstall");
-    super::installed::list(&root, &test_host())[0]
+    installed::list(&root, &test_host())[0]
         .extension
         .as_ref()
         .expect("a reviewed change");
