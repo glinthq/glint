@@ -3255,6 +3255,12 @@ pub struct GlintSettings {
     /// off for itself with the crosshair under its field, and keeps that across restarts.
     #[serde(rename = "glint.agent.followByDefault")]
     pub agent_follow_by_default: bool,
+    /// How wide a chat's messages and replies are at most, in pixels: in a wider panel they stand
+    /// in the middle, with the message field under them. `0` takes the whole panel, and any other
+    /// number is at least 320.
+    #[serde(rename = "glint.agent.maxWidth")]
+    #[schemars(range(min = 0))]
+    pub agent_max_width: f32,
     /// Your MCP servers, by name, handed to every agent chat: the shape of `.mcp.json` and Claude
     /// Desktop (`command`, `args`, `env`; or `type`, `url`, `headers`), with `signIn`, `enabled`,
     /// `disabledTools` and `from` beside it. `${env:NAME}`, `${secret:NAME}` and
@@ -3550,6 +3556,7 @@ impl Default for GlintSettings {
             agents_main_chat: true,
             agent_follow_up: AgentFollowUp::Queue,
             agent_follow_by_default: false,
+            agent_max_width: 720.0,
             mcp_servers: BTreeMap::new(),
             mcp_project_servers: true,
             mcp_registry: true,
@@ -3727,6 +3734,7 @@ mod tests {
             "glint.agent.childChats",
             "glint.agent.followUp",
             "glint.agent.maxChildChats",
+            "glint.agent.maxWidth",
             "glint.agent.preventSleep",
             "glint.agent.skills",
             "glint.agents.mainChat",

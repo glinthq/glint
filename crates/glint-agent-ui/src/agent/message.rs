@@ -546,9 +546,10 @@ fn message_style(t: &glint_theme::Theme, line: Pixels) -> TextViewStyle {
         .with_dark(t.appearance == glint_theme::Appearance::Dark)
 }
 
-/// Records how wide one window's conversation is drawn. Another width (or the first) asks
-/// for the chat to be drawn again, once this frame is done: its messages are wrapped
-/// anew, and what was measured at the old width no longer counts.
+/// Records how wide one window's conversation is drawn: its panel, or the most a chat takes of it
+/// (see [`width`](super::width)). Another width (or the first) asks for the chat to be drawn
+/// again, once this frame is done: its messages are wrapped anew, and what was measured at the old
+/// width no longer counts.
 pub(super) fn record_chat_width(
     messages: &Messages,
     bounds: Bounds<Pixels>,
@@ -556,7 +557,7 @@ pub(super) fn record_chat_width(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let width = Some(bounds.size.width);
+    let width = Some(super::width::within(bounds.size.width, cx));
     LAST_WIDTH.with(|last| last.set(width));
     let mut cache = messages.borrow_mut();
     if cache.width != width {

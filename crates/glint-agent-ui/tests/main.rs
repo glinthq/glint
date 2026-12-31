@@ -18,6 +18,7 @@ mod long_chat;
 mod agents;
 mod cards;
 mod chat_search;
+mod chat_width;
 mod children;
 mod codex_commands;
 mod comments;
