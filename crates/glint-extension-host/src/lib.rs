@@ -405,9 +405,20 @@ impl Extension {
     /// Runs the pure panel export with a host-provided snapshot. The caller
     /// checks the granted data sources and validates the returned view.
     pub fn update_panel(&self, id: &str, input: &serde_json::Value) -> Reply<serde_json::Value> {
+        self.update_panel_while(id, input.clone(), || true)
+    }
+
+    /// A snapshot can be revoked while a command ahead of it waits for the
+    /// person or while the component loads. Check on the extension's thread
+    /// before loading and again before giving the snapshot to the guest.
+    pub fn update_panel_while(
+        &self,
+        id: &str,
+        input: serde_json::Value,
+        allowed: impl Fn() -> bool + Send + 'static,
+    ) -> Reply<serde_json::Value> {
         let id = id.to_owned();
-        let input = input.clone();
-        self.submit(move |runner| runner.update_panel(&id, &input))
+        self.submit(move |runner| runner.update_panel(&id, &input, allowed))
     }
 
     fn submit<T: Send + 'static>(

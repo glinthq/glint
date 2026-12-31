@@ -81,3 +81,53 @@ fn the_panel_contract_matches_the_sdk() {
         std::fs::read_to_string(guest).expect("the guest's world")
     );
 }
+
+#[test]
+fn the_panel_example_localizes_the_state_but_keeps_user_text() {
+    let folders = common::folders("panel_locale", "example-panel");
+    let app = common::App::new();
+    let host = common::host(&app, &folders);
+    let mut info = common::views(&folders);
+    info.panels = vec!["probe.activity".into()];
+    let extension = host.extension(info);
+    let input = json!({"locale":"ru","tasks":[{"id":"one","title":"Build","project":"Demo","status":"idle","stage":"plan"}],
+        "chats":[{"id":"two","title":"Choose","project":"Demo","status":"waiting"}]});
+    let result = extension
+        .update_panel("probe.activity", &input)
+        .wait()
+        .expect("a view");
+    assert_eq!(result["sections"][0]["rows"][0]["meta"], "Ждёт");
+    assert_eq!(result["sections"][1]["rows"][0]["meta"], "План");
+    assert_eq!(result["sections"][1]["rows"][0]["title"], "Build");
+}
+
+#[test]
+fn a_revoked_snapshot_never_reaches_the_guest() {
+    let folders = common::folders("panels_revoke", "panel");
+    let app = common::App::new();
+    let host = common::host(&app, &folders);
+    let mut info = common::views(&folders);
+    info.panels = vec!["probe.activity".into()];
+    let extension = host.extension(info);
+    let call = extension.update_panel_while("probe.activity", json!({"test":"trap"}), || false);
+    assert!(matches!(call.wait(), Err(CallError::Off)));
+    assert!(
+        extension.origin().is_none(),
+        "do not load a cancelled panel"
+    );
+    let call = extension.update_panel_while("probe.activity", json!({"test":"trap"}), {
+        let allowed = std::sync::atomic::AtomicBool::new(true);
+        move || allowed.swap(false, std::sync::atomic::Ordering::Relaxed)
+    });
+    assert!(matches!(call.wait(), Err(CallError::Off)));
+    assert!(
+        extension.origin().is_some(),
+        "revoked while the component loaded"
+    );
+    assert!(matches!(
+        extension
+            .update_panel("probe.activity", &json!({"test":"long-error"}))
+            .wait(),
+        Err(CallError::Unusable(_))
+    ));
+}

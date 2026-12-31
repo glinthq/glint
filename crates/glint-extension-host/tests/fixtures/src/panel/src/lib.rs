@@ -9,11 +9,42 @@ struct Panel;
 impl Extension for Panel {
     fn update_panel(id: String, input: String) -> Result<String, String> {
         let request: Value = serde_json::from_str(&input).map_err(|e| e.to_string())?;
+        if id == "probe.clock" {
+            let mut count = request["state"]["count"].as_u64().unwrap_or(0);
+            let mut next = request["memory"]["next"].as_u64();
+            let mut notify = None;
+            match request["event"]["type"].as_str() {
+                Some("timer") => {
+                    count += 1;
+                    next = None;
+                    notify = Some("Timer fired");
+                }
+                Some("action") => next = request["now"].as_u64().map(|now| now + 60_000),
+                _ => {}
+            }
+            return Ok(json!({
+                "title": format!("Count {count}"), "wakeAt":next,
+                "memory":{"next":next}, "state":{"count":count}, "notify":notify,
+                "actions":[{"id":"start","label":"Start","key":"s"}]
+            })
+            .to_string());
+        }
+        if id == "probe.error" {
+            return Err("This example needs a different data source.".into());
+        }
+        if id == "probe.sources" {
+            return Ok(json!({"memory":{
+                "chats":request["chats"],"tasks":request["tasks"],
+                "partial":request["partial"],"event":request["event"]
+            }})
+            .to_string());
+        }
         match request["test"].as_str() {
             Some("bad") => return Ok("not json".into()),
             Some("large") => return Ok("x".repeat(2 * 1024 * 1024)),
             Some("trap") => panic!("a broken panel"),
             Some("fail") => return Err("no panel".into()),
+            Some("long-error") => return Err("x".repeat(2 * 1024 * 1024)),
             Some("isolation") => {
                 static CALLED: AtomicBool = AtomicBool::new(false);
                 let first = !CALLED.swap(true, Ordering::Relaxed);

@@ -292,7 +292,11 @@ impl Runner {
         &mut self,
         id: &str,
         input: &serde_json::Value,
+        allowed: impl Fn() -> bool,
     ) -> Result<serde_json::Value, CallError> {
+        if !allowed() {
+            return Err(CallError::Off);
+        }
         let info = &self.context().info;
         if !info.panels.iter().any(|known| known == id) {
             return Err(CallError::Refused(format!(
@@ -308,9 +312,18 @@ impl Runner {
         }
         let text = self
             .call(Kind::Panel, |store, instance| {
-                instance.update_panel(store, id, &input)
+                allowed()
+                    .then(|| instance.update_panel(store, id, &input))
+                    .transpose()
             })?
-            .map_err(CallError::Failed)?;
+            .ok_or(CallError::Off)?
+            .map_err(|why| {
+                if why.len() <= 4096 {
+                    CallError::Failed(why)
+                } else {
+                    CallError::Unusable(format!("Panel {id} returned an oversized error."))
+                }
+            })?;
         if text.len() > 1024 * 1024 {
             return Err(CallError::Unusable(format!(
                 "Panel {id} returned more than 1 MB."
