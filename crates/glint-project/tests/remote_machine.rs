@@ -19,8 +19,10 @@ const SSH_URL: &str = "git@github.com:glinthq/glint.git";
 /// The same repository by another URL.
 const HTTPS_URL: &str = "https://github.com/glinthq/glint.git";
 
-fn git(dir: &Path, args: &[&str]) -> String {
-    let output = glint_platform::command("git")
+/// Runs git in `dir` as somebody of its own: nothing of this machine's settings is read, and the
+/// machine may have no name and address for a commit or a merge.
+fn git_output(dir: &Path, args: &[&str]) -> std::process::Output {
+    glint_platform::command("git")
         .current_dir(dir)
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -30,7 +32,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@t")
         .output_alone()
-        .expect("git");
+        .expect("git")
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = git_output(dir, args);
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "git {args:?}: {said}");
     String::from_utf8_lossy(&output.stdout).into_owned()
@@ -731,11 +737,7 @@ fn what_stands_in_the_way_there() {
     there.write("README.md", "side\n");
     there.commit("side");
     git(&there.dir, &["checkout", "glint/fix"]);
-    let merge = glint_platform::command("git")
-        .current_dir(&there.dir)
-        .args(["merge", "side"])
-        .output_alone()
-        .expect("git");
+    let merge = git_output(&there.dir, &["merge", "side"]);
     assert!(!merge.status.success());
     let obstacles = there.bring().obstacles;
     assert_eq!(obstacles, [Obstacle::WorktreeInProgress(Operation::Merge)]);
