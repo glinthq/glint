@@ -38,7 +38,7 @@ pub(crate) fn parse(text: &str) -> Result<Value, SyntaxError> {
 }
 
 /// The file at `path`, parsed as JSON with comments.
-pub(crate) fn read(path: &Path) -> Result<Value, Error> {
+pub fn read(path: &Path) -> Result<Value, Error> {
     let text = std::fs::read_to_string(path).map_err(|source| Error::Read {
         path: path.to_path_buf(),
         source,

@@ -1995,7 +1995,7 @@ fn is_sha512_integrity(integrity: &str) -> bool {
 }
 
 /// The oldest version `range` takes, when it says one.
-pub(crate) fn minimum(range: &semver::VersionReq) -> Option<semver::Version> {
+pub fn minimum(range: &semver::VersionReq) -> Option<semver::Version> {
     use semver::Op;
     range
         .comparators

@@ -1,0 +1,33 @@
+[package]
+name = "glint-previews"
+description = "Colors of themes and samples of icon packs for the website, made by the extension store with Glint's own code."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+glint-extensions.workspace = true
+glint-platform.workspace = true
+glint-theme.workspace = true
+glint-ui.workspace = true
+anyhow.workspace = true
+base64.workspace = true
+image.workspace = true
+# The library that GPUI draws an SVG with, at its version.
+resvg = { version = "0.49.0", default-features = false, features = ["raster-images", "text"] }
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+glint-syntax.workspace = true
+
+[[test]]
+name = "tests"
+path = "tests/main.rs"

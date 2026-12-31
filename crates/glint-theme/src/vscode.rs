@@ -82,7 +82,7 @@ impl VsCodeTheme {
 }
 
 /// `top` painted over `bottom` (either may be translucent).
-fn over(bottom: Hsla, top: Hsla) -> Hsla {
+pub fn over(bottom: Hsla, top: Hsla) -> Hsla {
     if top.a >= 1. {
         return top;
     }

@@ -3068,6 +3068,25 @@ name = "glint-platform"
 version = "0.12.0"
 
 [[package]]
+name = "glint-previews"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "glint-extensions",
+ "glint-platform",
+ "glint-syntax",
+ "glint-theme",
+ "glint-ui",
+ "gpui-kit",
+ "image",
+ "resvg",
+ "semver",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "glint-project"
 version = "0.12.0"
 dependencies = [

@@ -179,6 +179,11 @@ const STARTS: &[(&str, usize, Gets)] = &[
         Gets::Own("a system program that holds sleep back, found where the system keeps it"),
     ),
     (
+        "crates/glint-previews/src/store.rs",
+        1,
+        Gets::Own("this program itself, once for each pack: it starts no other."),
+    ),
+    (
         "crates/glint-shot/src/demo.rs",
         4,
         Gets::Own(
