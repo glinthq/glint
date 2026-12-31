@@ -365,6 +365,37 @@ fn a_new_start_is_not_taken_up() {
     assert!(!told.contains(&note), "{told:?}");
 }
 
+/// Its worktree went while its agent was at work: nothing is taken up in it after a restart.
+#[test]
+fn a_chat_whose_worktree_is_over_is_not_taken_up() {
+    let mut steps = starts();
+    steps.extend([
+        hears("hi"),
+        fake::session_started("s-1"),
+        note(LinkNote::Took(1_000_000)),
+        says("one"),
+        note(LinkNote::At(100)),
+        wait("never"),
+    ]);
+    let mut first = chat(Agent::Claude, "link-over", &steps);
+    first.say("hi");
+    first.until("the reply", |chat| chat.told().len() == 2);
+    first.worktree_there_is(Over::Gone);
+    let chat = reopened(first, &starts());
+    assert_eq!(chat.there().and_then(|there| there.over), Some(Over::Gone));
+    assert!(!chat.holds_a_place());
+    assert!(!chat.thread().is_running(), "{:?}", chat.told());
+
+    // The end alone is kept too, with nothing said since the chat was opened.
+    let mut chat = reopened(chat, &starts());
+    chat.worktree_there_is(Over::Removed);
+    let chat = reopened(chat, &starts());
+    assert_eq!(
+        chat.there().and_then(|there| there.over),
+        Some(Over::Removed)
+    );
+}
+
 /// Glint closed before the machine had the message: it goes from where the machine stopped.
 #[test]
 fn what_the_machine_missed_goes_when_it_is_taken_up() {
@@ -445,21 +476,6 @@ fn an_idle_chat_gives_its_place_back() {
     let mut steps = starts();
     steps.extend([hears("more"), says("again"), result()]);
     fake::write(&chat.dir, &steps).expect("the script");
-    eprintln!(
-        "DBG {:?} {:?} {:?}",
-        chat.told(),
-        chat.queued(),
-        sessions(&chat, "begun")
-    );
-    chat.say("more");
-    std::thread::sleep(std::time::Duration::from_secs(2));
-    chat.pump(Instant::now());
-    eprintln!(
-        "DBG {:?} {:?} {:?}",
-        chat.told(),
-        sessions(&chat, "begun"),
-        fake::received(&chat.dir)
-    );
     chat.turn("more");
     assert_eq!(
         chat.told(),

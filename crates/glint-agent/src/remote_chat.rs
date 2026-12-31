@@ -469,6 +469,16 @@ pub fn record_of(name: &str) -> Option<&str> {
     Some(record)
 }
 
+/// Whether the chat `id` has a record in `folder`, one that cannot be read included. Blocking.
+pub fn has(folder: &Path, id: &str) -> bool {
+    // What is not known to be gone is there.
+    let is_there = |ending| {
+        let file = folder.join(format!("{id}.{ending}"));
+        !matches!(file.try_exists(), Ok(false))
+    };
+    is_there(LOG) || is_there(HEAD)
+}
+
 /// The records in `folder`, the newest first, each with its head. One that cannot be read is left
 /// out. Blocking.
 pub fn list(folder: &Path) -> Vec<(Record, Head)> {

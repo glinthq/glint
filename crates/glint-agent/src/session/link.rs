@@ -157,7 +157,7 @@ impl Session {
     ///
     /// A Claude Code that was at work is taken up from where the chat is, and `note` says so. What
     /// else still runs there is ended: Claude Code without work, which the next message starts
-    /// again, and Codex, whose turn was cut when Glint closed.
+    /// again, Codex, whose turn was cut when Glint closed, and either in a worktree that is over.
     pub fn reopen(
         kept: Kept,
         remote: Option<Remote>,
@@ -215,8 +215,9 @@ impl Session {
             };
         }
         let runs_in = state.runs_in.filter(|_| session.remote.is_some());
+        let over = session.there().is_some_and(|there| there.over.is_some());
         match runs_in {
-            Some(id) if works && state.reached && agent == Agent::Claude => {
+            Some(id) if works && !over && state.reached && agent == Agent::Claude => {
                 session.initialize_request = state.initialize_request;
                 session.take_up_there(id, note);
             }
@@ -674,7 +675,18 @@ impl Session {
         let models = (link.kept.models != self.models).then(|| self.models.clone());
         link.kept.stale = false;
         link.kept.urgent = false;
-        if said || state != link.kept.state || commands.is_some() || models.is_some() {
+        // The person's title is the record's own.
+        let known = Head {
+            renamed: None,
+            ..link.kept.head.clone()
+        };
+        let new_head = (head != known).then(|| head.clone());
+        if said
+            || state != link.kept.state
+            || new_head.is_some()
+            || commands.is_some()
+            || models.is_some()
+        {
             let commit = Commit::of(
                 &self.thread,
                 link.kept.mark,
@@ -682,13 +694,7 @@ impl Session {
                 commands,
                 models,
             );
-            // The person's title is the record's own.
-            let known = Head {
-                renamed: None,
-                ..link.kept.head.clone()
-            };
-            link.record
-                .keep(commit, (head != known).then(|| head.clone()));
+            link.record.keep(commit, new_head);
         }
         link.kept.when = Some(now);
         link.kept.mark = Some(self.thread.change_mark());
