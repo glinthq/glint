@@ -137,3 +137,6 @@
 @font-face { font-family: 'JetBrains Mono Variable'; font-weight: 600; src: url('/fonts/JetBrainsMono-SemiBold.ttf') }
 @font-face { font-family: 'JetBrains Mono Variable'; font-weight: 700; src: url('/fonts/JetBrainsMono-Bold.ttf') }
 html { font-size: 14px; -webkit-font-smoothing: antialiased }
+/* A switch's track is given in px and its thumb in rem, which are made for each other at 16 px to a
+   rem: on the smaller scale the thumb would stop short of the track's end. Both are as on the web. */
+[data-slot="switch"] { --spacing: 4px }
