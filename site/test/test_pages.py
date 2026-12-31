@@ -1061,6 +1061,11 @@ class Pages(SiteTest):
                 size = cards[name].find("small").text()
                 self.assertEqual(int(size.split()[0]), len(variants) if len(variants) > 1 else variants[0]["count"], name)
                 self.assertEqual(len(cards[name].find(".x-cells").find_all("i")), 18, name)
+            # Beside the filters is how much there is.
+            total = sum(map(len, THEME_PACKS.values())) + len(STAYS)
+            for kind, said in (("themes", {"en": f"{total} themes in {len(THEME_PACKS) + len(STAYS)} packs", "ru": f"{total} тем в {len(THEME_PACKS) + len(STAYS)} наборах"}),
+                               ("icons", {"en": f"{len(ICON_PACKS)} packs", "ru": f"{len(ICON_PACKS)} наборов"})):
+                self.assertEqual(self.page(f"{home}{kind}/").find(lambda n: "data-listed" in n.attrs).text(), said[lang])
             # The window has the first set on, and beside it is where that stands in the list.
             for kind, name, place in (("themes", "Catppuccin", f"1 # {len(THEME_PACKS) + len(STAYS)}"), ("icons", "Catppuccin Icons", f"2 # {len(ICON_PACKS)}")):
                 stage = self.page(f"{home}{kind}/").find(".x-stage")
@@ -1270,12 +1275,13 @@ class Pages(SiteTest):
                 if themes and len(themes) == 1:
                     self.assertEqual(line, t["pack_themes_light" if themes[0]["light"] else "pack_themes_one"])
                 else:
-                    self.assertEqual(int(line.split()[0]), len(variants) if len(variants) > 1 else variants[0]["count"])
+                    many, said = (len(variants), "pack_themes" if themes else "pack_icon_sets") if len(variants) > 1 else (variants[0]["count"], "pack_icons")
+                    self.assertIn(line, [form.replace("{count}", str(many)) for form in t[said].split("|")])
                 title, metas = page.head()
                 self.assertEqual(title, t[f"pack_title_{kind}"].replace("{name}", says["name"]))
                 self.assertIn(line, metas["description"])
                 [window] = page.find_all(".x-win")
-                self.assertIn(first if themes else says["name"], window.attrs["aria-label"])
+                self.assertIn(first if themes or len(variants) > 1 else says["name"], window.attrs["aria-label"])
                 # It wears the pack's first variant: the last of its sheets that has a place for it.
                 sheets = [n.attrs["href"] for n in page.find("head").find_all(lambda n: n.attrs.get("rel") == "stylesheet") if "/a/wear/" in n.attrs["href"]]
                 self.assertIn(f"{name}.0.css", {sheet.split("/")[-1] for sheet in sheets})

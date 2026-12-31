@@ -94,6 +94,12 @@
   gap: 8px;
   margin-bottom: 16px;
 }
+.x-grounds small {
+  align-self: center;
+  margin-inline-start: auto;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
 .page button.chip {
   cursor: pointer;
   white-space: nowrap;
@@ -106,7 +112,7 @@
   color: var(--foreground);
 }
 .x-stage {
-  --h: clamp(300px, var(--vh) - 330px, 600px);
+  --h: clamp(240px, var(--vh) - 330px, 600px);
   position: sticky;
   top: 88px;
   min-width: 0;
@@ -153,6 +159,12 @@
 }
 .x-turn button:hover {
   border-color: var(--input);
+}
+/* The space above the window is that of the chips, which need a script. */
+@media not (scripting: enabled) {
+  .x-worn {
+    margin-bottom: 16px;
+  }
 }
 /* As high with one variant as with twenty-four. It is wider than the window by the space for the focus ring. */
 .x-chips {
@@ -215,7 +227,7 @@
   color: var(--muted-foreground);
   font-size: 14px;
 }
-/* Always two rows, so that a long name changes no height. */
+/* Always two rows, so that a long name changes no height: the words of the longest fit in one. */
 .x-below p {
   flex: 1 0 100%;
 }
@@ -235,14 +247,17 @@
     padding-inline-end: 12px;
   }
   .x-split {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: minmax(0, 10fr) minmax(0, 21fr);
   }
   .x-split .x-packs {
     --columns: 1;
   }
+  .x-grounds small {
+    flex: 0 0 100%;
+  }
   .x-stage {
     top: 144px;
-    --h: clamp(260px, var(--vh) - 390px, 600px);
+    --h: clamp(210px, var(--vh) - 390px, 600px);
   }
   .x-icons {
     --h: clamp(140px, var(--vh) - 624px, 420px);
@@ -261,6 +276,16 @@
   }
   .x-split .x-pack {
     scroll-margin-top: 156px;
+  }
+}
+/* The longest words go in one line here too. */
+@container (max-width: 960px) {
+  .page .x-below p,
+  .page .x-below p :is(kbd, code) {
+    font-size: 12px;
+  }
+  .page .x-below p kbd {
+    padding: 0 4px;
   }
 }
 /* On a phone the window is at the top, and the list goes under it. */
@@ -334,17 +359,34 @@
     font-size: 13px;
   }
   .page .x-below .x-button {
+    flex: none;
     height: 32px;
     padding: 0 12px;
     font-size: 13px;
+  }
+  /* A long name goes on two lines, so that the button beside it stays on the screen. */
+  .page .x-below [data-put] {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 14px;
+    text-align: start;
+    white-space: normal;
   }
   [data-searching] .x-stage {
     display: none;
   }
 }
-/* A phone on its side has no room for a window that stays. */
-@media (max-height: 560px) {
-  @container (max-width: 960px) {
+/* A phone on its side has no room for a window that stays, nor has a wide screen as low. The height of the screen is not
+   zoomed as the page's contents are (globals.css), so the wider it is the sooner it is a low one. */
+@media (max-height: 570px), (min-width: 1700px) and (max-height: 680px), (min-width: 2000px) and (max-height: 780px),
+  (min-width: 2400px) and (max-height: 860px) {
+  .x-stage {
+    position: static;
+  }
+}
+@media (max-height: 600px) {
+  @container (min-width: 861px) and (max-width: 1180px) {
     .x-stage {
       position: static;
     }
@@ -366,7 +408,8 @@
   }
 }
 /* On a low screen File icons have the samples alone, as on a phone: under them no window would be more than its title. */
-@media (max-height: 700px) {
+@media (max-height: 700px), (min-width: 1700px) and (max-height: 780px), (min-width: 2000px) and (max-height: 880px),
+  (min-width: 2400px) and (max-height: 950px) {
   .x-icons .x-win {
     display: none;
   }

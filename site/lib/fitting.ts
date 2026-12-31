@@ -48,7 +48,13 @@ export function wornNames(fitting: Fitting, lang: CatalogLang) {
   };
 }
 
-export const windowLabel = (fitting: Fitting, lang: CatalogLang) => fill(catalogTexts(lang).window, wornNames(fitting, lang));
+/** What the window is said to wear: of a pack of icons with several variants, that variant. */
+export function windowLabel(fitting: Fitting, lang: CatalogLang): string {
+  const { theme, icons } = wornNames(fitting, lang);
+  const { id, n } = fitting.worn.icons;
+  const labels = packWith(fitting, id)?.labels ?? [];
+  return fill(catalogTexts(lang).window, { theme, icons: labels.length > 1 ? labels[n] : icons });
+}
 
 export const isLight = (fitting: Fitting) => packWith(fitting, fitting.worn.theme.id)!.themes[fitting.worn.theme.n].light;
 
@@ -89,6 +95,7 @@ export function roomOf(fitting: Fitting, lang: CatalogLang, page: Room["page"], 
     names: { ...Object.fromEntries(names), [OWN_ICONS.id]: t.own_icons },
     words: {
       window: t.window, found: t.found, all_found: t.all_found, place: t.place, dark: t.dark, light: t.light, put_on: t.put_on,
+      count_themes: t.count_themes, count_packs: t.count_packs, in_packs: t.in_packs,
       with: kind === "icons" ? t.worn_theme : t.worn_icons, to_page: t.to_page, to_vsx: t.to_vsx,
     },
   };

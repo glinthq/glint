@@ -11,6 +11,7 @@ import type { System } from "@/lib/os";
 import { pairOf, type Outfit, type Pack } from "@/lib/packs";
 import { CATEGORIES, type Category, type Index } from "@/lib/store";
 import { rich } from "@/lib/strings";
+import { listed } from "@/lib/words";
 import { isLong, samePick, serializePicked, shortLabels } from "@/lib/wear";
 import { GlintWindow, PackCard, packHref, Samples, wearing } from "./coat";
 import { FittingRoom } from "./fitting-room";
@@ -267,6 +268,7 @@ export function KindPage({ lang, system, index, fitting, kind }: Shown & { kind:
                   {grounds.map(([ground, name, on]) => (
                     <button key={ground} type="button" className="chip" data-ground={ground} aria-pressed={on}>{name}</button>
                   ))}
+                  <small data-listed="">{listed(lang, t, packs, fitting.packs[packs].map(({ lights }) => lights))}</small>
                 </div>
                 <Found lang={lang} />
                 <ul className={packs === "icons" ? "x-packs coat" : "x-packs"} data-group={packs}>

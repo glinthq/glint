@@ -1,7 +1,9 @@
 // What the catalog's pages do with a script: the search, trying on, the filters and the keys. The server has drawn every
 // pack, and dressed the window in what the visitor picked last; this only hides, marks and dresses what is there. Two
 // things are kept apart: what is picked, which the cookie remembers, and what a filter forces on the window.
+import type { CatalogLang } from "./catalog.ts";
 import { foundVariant, splitNames, typedWords, variantWords } from "./search.ts";
+import { fill, listed } from "./words.ts";
 import { CARD_COLORS, COLORS, colorOf, dotOf, DOTS, isLong, parsePicked, pickedIn, samePick, shortLabels, wearCookie, wearPath,
   type IconRow, type Pick, type Picked, type Table, type ThemeRow } from "./wear.ts";
 
@@ -27,7 +29,8 @@ export type Room = {
   pairs: Record<string, string>;
   /** The names of the packs that can come on and are not in this page's list. */
   names: Record<string, string>;
-  words: Record<"window" | "found" | "all_found" | "place" | "dark" | "light" | "put_on" | "with" | "to_page" | "to_vsx", string>;
+  words: Record<"window" | "found" | "all_found" | "place" | "dark" | "light" | "put_on" | "with" | "to_page" | "to_vsx"
+    | "count_themes" | "count_packs" | "in_packs", string>;
 };
 
 /** What a list shows: a pack, a connector, a language. */
@@ -44,7 +47,6 @@ type Card = Entry & { id: string; kind: "themes" | "icons"; link: HTMLAnchorElem
 const SHELF = 6;
 const NARROW = "(max-width: 860px)";
 
-const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, name: string) => `${values[name]}`);
 const url = (path: string) => `url(${path})`;
 
 function entryOf(el: HTMLElement): Entry {
@@ -108,12 +110,14 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     const { id, n } = worn(partOf(entry));
     return id === entry.id ? n : -1;
   }
-  /** Whether a card shows what the window wears. */
-  const isOn = (card: Card) => card.n >= 0 && card.n === variantOn(card);
+  /** Where the pack that is worn stands among the cards, whichever variant its card shows, or -1. */
+  const standsAt = (shown: Card[]) => shown.findIndex((card) => variantOn(card) >= 0);
   // A pack's own page wears that pack, picked or not.
   for (const part of ["theme", "icons"] as const) if (!samePick(room.worn[part], base(part))) forced[part] = room.worn[part];
   /** What the filter of the themes asks for: "0" dark, "1" light, as in `lights`. */
   let ground = "";
+  /** Whether something was looked for since the last pick. */
+  let sought = false;
 
   let table: Table | null = null;
   let loading: Promise<boolean> | null = null;
@@ -139,6 +143,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     for (const [part, value] of Object.entries(what) as [Part, Pick | null][]) [picked[part], forced[part]] = [value, null];
     // The other part stays as the cookie has it, also when the store could not show it as the page was drawn.
     document.cookie = wearCookie({ ...pickedIn(document.cookie), ...what });
+    sought = false;
     // The menu reloads a page that Back restores when the cookie is not the one it was drawn with: this one knows.
     dispatchEvent(new Event("change"));
   }
@@ -194,8 +199,8 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   const typed = () => typedWords(field?.value ?? "");
   const shownCards = () => groups.flatMap(({ shown }) => shown.filter(isCard));
 
-  /** Shows what the words and the filter leave, and returns how many there are. */
-  function list(): number {
+  /** Shows what the words and the filter leave. */
+  function list() {
     const words = typed();
     let count = 0;
     for (const { el, entries, more, shown } of groups) {
@@ -218,12 +223,14 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     // The words go along to another kind.
     const query = words.length ? `?q=${encodeURIComponent(field!.value.trim())}` : "";
     for (const link of [...all<HTMLAnchorElement>("kind"), ...groups.flatMap(({ more }) => more ?? [])]) link.href = link.pathname + query;
-    return count;
+    const much = one("listed");
+    if (much) much.textContent = listed(document.documentElement.lang as CatalogLang, say, page, shownCards().map(({ lights }) => lights), ground);
   }
 
   function drawCard(card: Card) {
     const { n } = card;
-    const isWorn = isOn(card);
+    // The search can have found another variant of the pack that is worn: its card is not what the window shows.
+    const isWorn = n === variantOn(card);
     const rows = card.kind === "themes" ? table!.themes[card.id] : table!.icons[card.id];
     if (card.bare || !rows) return;
     card.el.classList.toggle("coat", isWorn);
@@ -282,7 +289,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   const nameOf = (id: string) => room.names[id] ?? cards.find((card) => card.id === id)?.link.textContent ?? "";
   const place = () => {
     const shown = shownCards();
-    const at = shown.findIndex(isOn);
+    const at = standsAt(shown);
     return at < 0 ? "" : fill(say.place, { at: at + 1, all: shown.length });
   };
 
@@ -331,7 +338,9 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     const values = { ...Object.fromEntries(COLORS.map((name) => [`--c-${name}`, colorOf(colors, name)])), ...looks };
     coat.replaceSync(`.coat{${Object.entries(values).map(([name, value]) => `${name}:${value}`).join(";")}}`);
     root.toggleAttribute("data-light", light === 1);
-    one("window")!.ariaLabel = fill(say.window, { theme: label, icons: nameOf(worn("icons").id) });
+    const { id } = worn("icons");
+    // Of a pack with several variants of its icons the name says which.
+    one("window")!.ariaLabel = fill(say.window, { theme: label, icons: icons && table.icons[id].length > 1 ? icons[0] : nameOf(id) });
     // One that the words do not find is not seen, and shows no variant until it is.
     for (const card of cards) if (card.n >= 0) drawCard(card);
     if (page === "themes" || page === "icons") {
@@ -352,7 +361,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   /** The list is one stop of the Tab key: what is worn, else the first. */
   function tabStop() {
     const shown = shownCards();
-    const stop = shown.find(isOn) ?? shown[0];
+    const stop = shown[Math.max(standsAt(shown), 0)];
     for (const card of shown) card.link.tabIndex = card === stop ? 0 : -1;
   }
 
@@ -400,8 +409,11 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   function step(by: number) {
     const shown = shownCards().filter(({ bare }) => !bare);
     if (!shown.length) return;
-    const at = shown.findIndex(isOn);
-    goTo(shown[at < 0 ? (by > 0 ? 0 : shown.length - 1) : (at + by + shown.length) % shown.length]);
+    const at = standsAt(shown);
+    const own = shown[at];
+    // What the words found of the pack that is worn comes before the packs beside it.
+    if (own && sought && own.n !== variantOn(own)) goTo(own);
+    else goTo(shown[at < 0 ? (by > 0 ? 0 : shown.length - 1) : (at + by + shown.length) % shown.length]);
     tell(`${nameOf(worn(mine).id)}, ${place()}`);
   }
 
@@ -417,6 +429,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
       list();
       force(value);
       render();
+      if (typed().length) nothing();
     },
     clear: () => {
       field!.value = "";
@@ -479,10 +492,11 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   // ------------------------------------------------------------------ the search
 
   /** When this kind has nothing, the kinds that have it, each from its page; "Other" is on the page with every kind. */
-  async function elsewhere(words: string[]) {
-    const line = one("elsewhere");
-    if (!line) return;
+  async function nothing() {
+    const line = one("elsewhere")!;
     line.hidden = true;
+    if (page === "all" || one("empty")!.hidden) return;
+    const words = typed();
     const kinds = all<HTMLAnchorElement>("kind").filter((link) => !link.ariaCurrent);
     const counts = await Promise.all(kinds.map(async (link) => {
       const there = await pageAt(link.pathname).catch(() => null);
@@ -509,10 +523,11 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     if (!words.length) return tell("");
     // What was found is right under the bar.
     if (page === "all" || narrow.matches || top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start", behavior: "instant" });
+    sought = true;
     if (!whole) return void gather().then(() => { if (whole && typed().length) search(); });
     const count = groups.reduce((sum, { entries }) => sum + entries.filter(({ n }) => n >= 0).length, 0);
     tell(`${say.found} ${count}`);
-    if (!count && page !== "all") void elsewhere(words);
+    void nothing();
   }
 
   /** What a finger or the mouse is on, from the press to the release. */

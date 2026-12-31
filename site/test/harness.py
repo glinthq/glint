@@ -119,8 +119,8 @@ CATALOG_PAGES = [prefix(lang) + CATALOG for lang in CATALOG_LANGS]
 KINDS = ["themes", "icons", "connectors", "languages"]
 KIND_PAGES = [prefix(lang) + f"{CATALOG}{kind}/" for kind in KINDS for lang in CATALOG_LANGS]
 EXTENSION_PAGES = [prefix(lang) + f"{CATALOG}{entry['id']}/" for entry in STORE["extensions"] for lang in CATALOG_LANGS]
-# Packs of one, two and twenty-four themes, and one of icons, stand for the pages of all.
-SOME_PACKS = ["theme-nord", "theme-flexoki", "theme-ascii-colors", "icons-intellij"]
+# Packs of one, two and twenty-four themes, and of one set of icons and of two, stand for the pages of all.
+SOME_PACKS = ["theme-nord", "theme-flexoki", "theme-ascii-colors", "icons-intellij", "icons-ascii"]
 PACK_PAGES = [prefix(lang) + f"{CATALOG}{pack}/" for pack in SOME_PACKS for lang in CATALOG_LANGS]
 ALL_PAGES = [prefix(lang) + base for lang in LANGS for base in PAGES] + GUIDE_PAGES + CATALOG_PAGES + KIND_PAGES \
     + EXTENSION_PAGES + PACK_PAGES

@@ -10,6 +10,8 @@ import { LOGOS, type Logo } from "./logos.ts";
 import { searchable } from "./search.ts";
 import { signIn, toolsOf, type Category, type Extension, type Index } from "./store.ts";
 
+export { fill, plural } from "./words.ts";
+
 /** The languages the catalog is written in. */
 export type CatalogLang = "en" | "ru";
 export type CatalogTexts = typeof en;
@@ -22,20 +24,6 @@ export function catalogTexts(lang: CatalogLang): CatalogTexts {
 /** What the menu and the footer call the catalog, in a language that has it. */
 export function catalogName(lang: Lang): string | undefined {
   return lang === "en" || lang === "ru" ? TEXTS[lang].nav : undefined;
-}
-
-/** `text` with its `{names}` filled in. */
-export function fill(text: string, values: Record<string, string | number>): string {
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole));
-}
-
-const RULES = { en: new Intl.PluralRules("en"), ru: new Intl.PluralRules("ru") };
-const FORMS: Record<CatalogLang, Intl.LDMLPluralRule[]> = { en: ["one", "other"], ru: ["one", "few", "many"] };
-
-/** The form of `forms`, `{count} theme|{count} themes`, that goes with `count`. */
-export function plural(lang: CatalogLang, forms: string, count: number): string {
-  const all = forms.split("|");
-  return fill(all[FORMS[lang].indexOf(RULES[lang].select(count))] ?? all[all.length - 1], { count });
 }
 
 /** Words, and whether they are in English on a page in another language. */
