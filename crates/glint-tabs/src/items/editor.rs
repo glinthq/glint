@@ -40,6 +40,7 @@ use glint_base::item::{
 };
 use glint_base::persistence::SerializedItem;
 pub use glint_project_host::documents::{Documents, GitGutter, gutter_hunks};
+use glint_project_host::file_views::{self, FileView};
 use glint_project_host::project_host::ProjectHost;
 
 /// Delay between the last reparse and the outline refresh (Structure, ⌘K `@`). The
@@ -386,6 +387,8 @@ pub struct EditorItem {
     editor: Entity<Editor>,
     gutter: Option<Entity<GitGutter>>,
     root: Option<PathBuf>,
+    /// The view of an extension the file has, when it was last looked for.
+    file_view: Option<FileView>,
     /// The agent worktree the file is in: its folder and branch.
     worktree: Option<(PathBuf, SharedString)>,
     pending: Option<Pending>,
@@ -421,9 +424,20 @@ impl EditorItem {
     }
 
     /// The view of an extension that shows the file as something else, if one does.
-    pub fn file_view(&self, cx: &App) -> Option<glint_project_host::file_views::FileView> {
-        let path = self.editor.read(cx).path(cx)?;
-        glint_project_host::file_views::view_of(path, self.root.as_deref(), cx)
+    pub fn file_view(&self, cx: &App) -> Option<FileView> {
+        let view = self.file_view.clone()?;
+        (!glint_project_host::extension_host::is_off(&view.extension, cx)).then_some(view)
+    }
+
+    /// Finds the file's view again: the extensions, the settings or the file's name changed. The
+    /// header asks for it at every frame, and the search may read the project's settings file.
+    fn find_file_view(&mut self, cx: &mut Context<Self>) {
+        let path = self.editor.read(cx).path(cx);
+        let view = path.and_then(|path| file_views::view_of(path, self.root.as_deref(), cx));
+        if view != self.file_view {
+            self.file_view = view;
+            cx.emit(ItemEvent::Changed);
+        }
     }
 
     /// A tab over `document` with `options` (the document is shared with other tabs).
@@ -507,6 +521,7 @@ impl EditorItem {
                         // arrives as this event too).
                         glint_project_host::language::apply(&this.document(cx), cx);
                         this.reapply_options(cx);
+                        this.find_file_view(cx);
                         cx.emit(ItemEvent::Changed);
                         cx.emit(ItemEvent::StatusChanged);
                     }
@@ -517,6 +532,8 @@ impl EditorItem {
                     _ => {}
                 },
             ),
+            cx.observe_global::<glint_base::extensions::GlintExtensions>(Self::find_file_view),
+            cx.observe_global::<glint_base::config::AppConfig>(Self::find_file_view),
         ];
         let mut subscriptions = subscriptions;
         if let Some(gutter) = &gutter {
@@ -530,6 +547,7 @@ impl EditorItem {
             editor,
             gutter,
             root,
+            file_view: None,
             worktree: None,
             pending: None,
             symbols: Vec::new(),
@@ -545,6 +563,7 @@ impl EditorItem {
             item.refresh_symbols(cx);
         }
         item.refresh_blame(cx);
+        item.find_file_view(cx);
         item
     }
 

@@ -1300,6 +1300,12 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
         false,
     ),
     (
+        "glint.extensions.retryView",
+        "Try Again to Show the File",
+        C::Extensions,
+        false,
+    ),
+    (
         "glint.extensions.nodeInstallGuide",
         "Node.js Install Guide",
         C::Extensions,
@@ -3484,12 +3490,12 @@ list.focusDown                             ctrl+n                -              
 
     /// And what a button, a menu of a row or an open list runs. A keymap can still name each.
     #[rustfmt::skip]
-    const RUN_BY_A_BUTTON: [&str; 43] = [
+    const RUN_BY_A_BUTTON: [&str; 44] = [
         "acceptSelectedCodeAction", "acceptSelectedSuggestion", "filesExplorer.cancelCut",
         "glint.agent.removeAgent", "glint.agent.use", "glint.agents.openWindow",
         "glint.extensions.ignoreRecommendation", "glint.extensions.moreReviews",
         "glint.extensions.nodeInstallGuide", "glint.extensions.reportReview", "glint.extensions.retryDownload",
-        "glint.extensions.retryReview", "glint.extensions.retryStore", "glint.extensions.stopInstall",
+        "glint.extensions.retryReview", "glint.extensions.retryStore", "glint.extensions.retryView", "glint.extensions.stopInstall",
         "glint.github.cancelSelectedRun", "glint.github.openSelectedOnGitHub", "glint.github.openStartedRun",
         "glint.github.openTokenSettings", "glint.github.rerunSelectedFailedJobs", "glint.github.rerunSelectedRun",
         "glint.github.retryLastAction", "glint.github.runSelectedWorkflow", "glint.keepLocalChanges",

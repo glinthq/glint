@@ -23,7 +23,7 @@ const TEXT_COMMAND: &str = "workbench.action.reopenTextEditor";
 /// "Toggle Editor Type": the text of such a file becomes what it was, and back.
 const TOGGLE_COMMAND: &str = "workbench.action.toggleEditorType";
 
-/// The text editors here that may still turn into a view by themselves.
+/// The tabs here that may still turn into a view by themselves.
 #[derive(Default)]
 pub(super) struct FileViews {
     /// Opened before the installed extensions were read: which view each file has is not known yet.
@@ -50,7 +50,11 @@ impl Workspace {
             && !file_views::opens_as_text(path, cx)
         {
             let path = path.to_path_buf();
-            return Box::new(cx.new(|cx| MediaItem::new(path, kind, root, cx)));
+            let item = cx.new(|cx| MediaItem::new(path, kind, root, cx));
+            if extensions::glint_extensions_pending(cx) {
+                self.tooling.file_views.undecided.insert(item.entity_id());
+            }
+            return Box::new(item);
         }
         let editor = self.new_editor(path, window, cx);
         if extensions::glint_extensions_pending(cx) {
@@ -156,22 +160,30 @@ impl Workspace {
         let Some(view) = editor.read(cx).file_view(cx) else {
             return;
         };
-        self.editor_becomes(&editor, view, window, cx);
+        if let Some(path) = editor.read(cx).project_path(cx) {
+            self.tab_becomes(editor.entity_id(), &path, view, window, cx);
+        }
     }
 
-    /// Puts `view` in the place of `editor`, over the same document: what is not saved stays.
-    fn editor_becomes(
+    /// `glint.extensions.retryView`: the view in front draws again after its extension was stopped.
+    pub(super) fn retry_file_view(&mut self, cx: &mut Context<Self>) {
+        if let Some(view) = self.active_file_view(cx) {
+            view.update(cx, |view, cx| view.try_again(cx));
+        }
+    }
+
+    /// Puts `view` in the place of the tab `item`, which shows `path`, over the document the file's
+    /// tabs share: what is not saved stays.
+    fn tab_becomes(
         &mut self,
-        editor: &Entity<EditorItem>,
+        item: EntityId,
+        path: &Path,
         view: FileView,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = editor.read(cx).project_path(cx) else {
-            return;
-        };
-        let view = self.new_file_view(&path, view, window, cx);
-        self.replace_tab(editor.entity_id(), Box::new(view), window, cx);
+        let view = self.new_file_view(path, view, window, cx);
+        self.replace_tab(item, Box::new(view), window, cx);
     }
 
     /// The island with the tab `item`, and the tab's place in it.
@@ -211,9 +223,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The extensions changed, or were read at last. An editor opened before they were known
-    /// becomes the view its file has, and so does one whose extension this window offered. Every
-    /// other editor stays text: the person may have chosen it.
+    /// The extensions changed, or were read at last. A tab opened before they were known becomes the
+    /// view its file has, and so does an editor whose extension this window offered, once: when that
+    /// is first on. Every other editor stays text: the person may have chosen it.
     pub(super) fn file_views_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if extensions::glint_extensions_pending(cx) {
             return;
@@ -222,26 +234,34 @@ impl Workspace {
         if undecided.is_empty() && self.tooling.file_views.offered.is_empty() {
             return;
         }
-        let mut shown = Vec::new();
+        let root = self.root(cx);
+        for picture in self.items_of::<MediaItem>(cx) {
+            if undecided.contains(&picture.entity_id())
+                && let Some(path) = picture.read(cx).project_path(cx)
+                && let Some(view) = file_views::opens_in(&path, root.as_deref(), cx)
+            {
+                self.tab_becomes(picture.entity_id(), &path, view, window, cx);
+            }
+        }
         for editor in self.items_of::<EditorItem>(cx) {
             let Some(path) = editor.read(cx).project_path(cx) else {
                 continue;
             };
             let waited = undecided.contains(&editor.entity_id());
-            let root = self.root(cx);
             match file_views::opens_in(&path, root.as_deref(), cx) {
                 Some(view)
                     if waited || self.tooling.file_views.offered.contains(&view.extension) =>
                 {
-                    shown.push(view.extension.clone());
-                    self.editor_becomes(&editor, view, window, cx);
+                    self.tab_becomes(editor.entity_id(), &path, view, window, cx);
                 }
                 None if waited => self.offer_view(&path, cx),
                 _ => {}
             }
         }
-        for extension in shown {
-            self.tooling.file_views.offered.remove(&extension);
+        let listed = extensions::glint_extensions(cx);
+        for extension in extensions::switched_on(&listed, cx) {
+            let offered = &mut self.tooling.file_views.offered;
+            offered.remove(&extension.manifest.id);
         }
     }
 
@@ -275,26 +295,39 @@ impl Workspace {
     /// Leaves in ⇧⌘P only those of the two commands that do something for the tab in front, the
     /// second with the name of what it opens: "Open as Drawing".
     pub(super) fn keep_view_commands(&self, commands: &mut Vec<CommandEntry>, cx: &App) {
-        let text_offered = self
-            .item_in_front(cx)
-            .is_some_and(|item| shows_no_text(&*item));
+        let front = self.item_in_front(cx);
+        let text_offered = front.as_ref().is_some_and(|item| shows_no_text(&**item));
+        // As the tab's own button says: only an SVG among the pictures and sounds is text.
+        let binary = front
+            .and_then(|item| item.to_any_entity().downcast::<MediaItem>().ok())
+            .is_some_and(|item| item.read(cx).kind() != media::MediaKind::Svg);
+        let locale = glint_ui::locale(cx);
+        let rename = |entry: &mut CommandEntry, what: &dyn Fn(glint_l10n::Locale) -> String| {
+            let named = |locale| {
+                let category = glint_l10n::category_name(locale, "View");
+                SharedString::from(format!("{category}: {}", what(locale)))
+            };
+            let english = named(glint_l10n::Locale::En);
+            entry.label = named(locale);
+            entry.alias = (entry.label != english).then_some(english);
+        };
         let view = self
             .active_editor(cx)
             .and_then(|editor| editor.read(cx).file_view(cx));
         commands.retain_mut(|entry| match entry.id.as_ref() {
-            TEXT_COMMAND => text_offered,
+            TEXT_COMMAND => {
+                if binary {
+                    rename(entry, &|locale| {
+                        glint_l10n::tr!(locale, "Open as Binary").to_string()
+                    });
+                }
+                text_offered
+            }
             TOGGLE_COMMAND => {
                 let Some(view) = &view else { return false };
-                let locale = glint_ui::locale(cx);
-                let named = |locale| {
-                    let title = view.title(locale);
-                    let what = glint_l10n::tr!(locale, "Open as {view}", view = title);
-                    let category = glint_l10n::category_name(locale, "View");
-                    SharedString::from(format!("{category}: {what}"))
-                };
-                let english = named(glint_l10n::Locale::En);
-                entry.label = named(locale);
-                entry.alias = (entry.label != english).then_some(english);
+                rename(entry, &|locale| {
+                    glint_l10n::tr!(locale, "Open as {view}", view = view.title(locale))
+                });
                 true
             }
             _ => true,
@@ -316,7 +349,7 @@ impl Workspace {
 }
 
 /// Whether `item` shows a file as something else than its text.
-fn shows_no_text(item: &dyn ItemHandle) -> bool {
+pub(super) fn shows_no_text(item: &dyn ItemHandle) -> bool {
     let item = item.to_any_entity();
     item.clone().downcast::<ExtensionView>().is_ok() || item.downcast::<MediaItem>().is_ok()
 }

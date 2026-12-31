@@ -1612,6 +1612,8 @@ impl Workspace {
     pub fn save_active_as(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.active_editor(cx) {
             editor.update(cx, |e, cx| e.save_as_prompt(window, cx));
+        } else if let Some(view) = self.active_file_view(cx) {
+            view.update(cx, |view, cx| view.save_as(cx));
         }
     }
 

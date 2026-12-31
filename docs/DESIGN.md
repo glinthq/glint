@@ -1941,7 +1941,7 @@ text stays. The picture follows the text as it is typed; zoom and place stay. Th
 shows a spinner after 300 ms, with "Preparing Excalidraw…" while the extension's code is compiled.
 When there is no picture, the extension's sentence stands in the middle with Open as Text, and Try
 Again if the extension was stopped. When a later text cannot be drawn, the last picture stays,
-dimmed, and the sentence takes the place of the size in the toolbar, in amber. When the extension
+dimmed, and the sentence takes the place of the size in the toolbar, in amber. The whole of it is in its tooltip. When the extension
 goes, the tab becomes the text editor. A `.excalidraw` file with no extension for it opens as text
 and offers the extension, by the rules of the TypeScript offer.
 

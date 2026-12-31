@@ -435,7 +435,8 @@ fn draw(view: String, file: ViewFile) -> Result<Picture, String> {
 ```
 
 - The extension gets the file's name and text, not its path, and needs no `files` permission for
-  it. While it draws, only `log`, `setting` and `platform` answer.
+  it. While it draws, and while it starts for a drawing, only
+  `log`, `setting` and `platform` answer.
 - It gives an SVG, of at most 32 MB. Glint draws it: its texts in the view's `fonts` first, then in
   the system's, so do not write fonts into it. A picture in it must be written into it (`data:`):
   Glint opens no file and no address an SVG names.

@@ -455,10 +455,10 @@ impl MediaItem {
         let path = self.path.clone();
         let encoded = cx.background_spawn(async move {
             if let Some(format) = as_file {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(&path)?;
                 return Ok(gpui_kit::Image::from_bytes(format, bytes));
             }
-            let raster = raster.ok_or_else(|| "the image is not loaded yet".to_string())?;
+            let raster = raster.ok_or(viewer::CopyError::NotLoaded)?;
             viewer::clipboard_png(&raster)
         });
         viewer::copy(encoded, cx);

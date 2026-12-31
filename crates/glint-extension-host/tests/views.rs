@@ -145,15 +145,19 @@ fn a_drawing_gets_only_the_text() {
     app.set_download("server", &folders.root);
     let host = common::host(&app, &folders);
     let views = host.extension(common::views(&folders));
-    let Err(CallError::Failed(said)) = draw(&views, "asks") else {
-        panic!("it says what it was refused");
-    };
-    assert_eq!(
-        said,
-        "not permitted: read a.txt while drawing; \
-         not permitted: download server while drawing; none; none; \
-         not permitted: edits outside a command; none; none; \
-         not permitted: opening a file outside a command"
-    );
+    // Also when it asks as it starts, which its first drawing makes it do.
+    for when in ["asked-at-start", "asks"] {
+        let Err(CallError::Failed(said)) = draw(&views, when) else {
+            panic!("it says what it was refused");
+        };
+        assert_eq!(
+            said,
+            "not permitted: read a.txt while drawing; \
+             not permitted: download server while drawing; none; none; \
+             not permitted: edits outside a command; none; none; \
+             not permitted: opening a file outside a command",
+            "{when}"
+        );
+    }
     assert_eq!(app.asked(), Vec::new(), "the app is asked for nothing");
 }

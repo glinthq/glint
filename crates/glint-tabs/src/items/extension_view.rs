@@ -280,7 +280,16 @@ impl ExtensionView {
         }
     }
 
-    fn try_again(&mut self, cx: &mut Context<Self>) {
+    /// Whether the extension's code was stopped, so that only [`Self::try_again`] draws.
+    pub fn is_stopped(&self) -> bool {
+        matches!(self.trouble, Some(NoPicture::Stopped(_)))
+    }
+
+    /// Draws again after the extension's code was stopped.
+    pub fn try_again(&mut self, cx: &mut Context<Self>) {
+        if !self.is_stopped() {
+            return;
+        }
         self.trouble = None;
         self.stale = true;
         cx.notify();
@@ -292,8 +301,11 @@ impl ExtensionView {
         self.stale |= dark != self.dark;
         // Code that was stopped is not run again by each letter typed: it would be off after
         // three. Try Again runs it.
-        let stopped = matches!(self.trouble, Some(NoPicture::Stopped(_)));
-        if !self.stale || stopped || self.drawing.is_some() || self.document.read(cx).is_loading() {
+        if !self.stale
+            || self.is_stopped()
+            || self.drawing.is_some()
+            || self.document.read(cx).is_loading()
+        {
             return;
         }
         self.stale = false;
@@ -437,9 +449,7 @@ impl ExtensionView {
         let drawing = shown.drawing.clone();
         let scale = drawing.raster_scale(shown.scale.max(COPY_SCALE));
         let encoded = cx.background_spawn(async move {
-            let raster = drawing
-                .raster(scale)
-                .ok_or_else(|| "the picture has no pixels".to_string())?;
+            let raster = drawing.raster(scale).ok_or(viewer::CopyError::NoPixels)?;
             viewer::clipboard_png(&raster)
         });
         viewer::copy(encoded, cx);
@@ -451,7 +461,9 @@ impl ExtensionView {
         let Some(path) = document.path().map(Path::to_path_buf) else {
             return;
         };
-        let unsaved = document.is_dirty().then(|| document.text().clone());
+        let unsaved = document
+            .is_dirty()
+            .then(|| (document.buffer().snapshot(), document.encoding()));
         viewer::save_as(path, unsaved, cx);
     }
 
@@ -479,7 +491,7 @@ impl ExtensionView {
     }
 
     fn try_again_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        matches!(self.trouble, Some(NoPicture::Stopped(_))).then(|| {
+        self.is_stopped().then(|| {
             Button::new("view-try-again")
                 .outline()
                 .small()

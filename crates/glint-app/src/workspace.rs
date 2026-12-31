@@ -1898,32 +1898,36 @@ impl Workspace {
         // Already open in an editor pane? (Any spelling of the file: a symlink or `..`
         // path finds the tab of the same document.)
         let open_document = self.folder.documents.get(path).map(|(d, _)| d.entity_id());
-        for id in self.center.panes() {
-            let Some(pane) = self.panes.get(&id).cloned() else {
-                continue;
-            };
-            let found = pane.read(cx).tabs().iter().position(|t| {
-                t.item.project_path(cx).as_deref() == Some(path)
-                    || open_document
-                        .is_some_and(|doc| Self::is_file_tab_of(t.item.as_ref(), doc, cx))
+        let found = |shows_place: bool, cx: &App| {
+            self.center.panes().into_iter().find_map(|id| {
+                let pane = self.panes.get(&id)?;
+                let ix = pane.read(cx).tabs().iter().position(|t| {
+                    let shown = t.item.project_path(cx).as_deref() == Some(path)
+                        || open_document
+                            .is_some_and(|doc| Self::is_file_tab_of(t.item.as_ref(), doc, cx));
+                    shown && (!shows_place || !file_views::shows_no_text(t.item.as_ref()))
+                })?;
+                Some((id, pane.clone(), ix))
+            })
+        };
+        // A place in the file is for its text, also when a picture of it stands before the text.
+        let text = position.and_then(|_| found(true, cx));
+        if let Some((id, pane, ix)) = text.or_else(|| found(false, cx)) {
+            let item = pane.read(cx).tabs()[ix].item.boxed_clone();
+            pane.update(cx, |pane, cx| {
+                pane.activate(ix, cx);
+                if mode == OpenMode::Permanent {
+                    pane.pin(item.item_id(), cx);
+                }
             });
-            if let Some(ix) = found {
-                let item = pane.read(cx).tabs()[ix].item.boxed_clone();
-                pane.update(cx, |pane, cx| {
-                    pane.activate(ix, cx);
-                    if mode == OpenMode::Permanent {
-                        pane.pin(item.item_id(), cx);
-                    }
-                });
-                if focus {
-                    self.active_pane = id;
-                }
-                if let Some((line, column)) = position {
-                    item.navigate_to(line, column, window, cx);
-                }
-                self.after_open(path, &pane, mode, focus, window, cx);
-                return Some((id, item.item_id()));
+            if focus {
+                self.active_pane = id;
             }
+            if let Some((line, column)) = position {
+                item.navigate_to(line, column, window, cx);
+            }
+            self.after_open(path, &pane, mode, focus, window, cx);
+            return Some((id, item.item_id()));
         }
         let item = self.new_file_item(path, window, cx);
         if let Some((line, column)) = position {

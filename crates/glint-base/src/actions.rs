@@ -119,6 +119,8 @@ gpui_kit::actions!(
         ReopenTextEditor,
         /// A file with a view of an extension: its text becomes the view, the view its text.
         ToggleEditorType,
+        /// Try Again on a view whose extension was stopped.
+        RetryFileView,
         /// Locks the active Markdown preview to its file, or lets it follow.
         ToggleMarkdownPreviewLock,
         /// Split the editor area downwards.
@@ -751,6 +753,7 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn Action>)> {
             "workbench.action.toggleEditorType",
             Box::new(ToggleEditorType),
         ),
+        ("glint.extensions.retryView", Box::new(RetryFileView)),
         (
             "markdown.preview.toggleLock",
             Box::new(ToggleMarkdownPreviewLock),

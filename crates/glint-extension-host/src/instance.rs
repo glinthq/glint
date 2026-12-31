@@ -5,7 +5,7 @@ use wasmtime::component::{Component, Linker};
 use wasmtime::{Result, Store};
 
 use crate::state::State;
-use crate::v0_1::types;
+use crate::v0_1::{Answer, types};
 use crate::{Api, Picture, ViewFile, v0_1, v0_2};
 
 /// A component linked to Glint's functions, ready to start.
@@ -39,9 +39,6 @@ pub(crate) enum Instance {
     V0_1(v0_1::Bindings),
     V0_2(v0_2::Bindings),
 }
-
-/// What a function with a `result<_, string>` answers.
-type Answer<T> = std::result::Result<T, String>;
 
 impl Instance {
     pub(crate) fn language_server_command(

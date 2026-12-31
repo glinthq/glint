@@ -2,6 +2,7 @@
 //! rest is what it is about. It writes every drawing to its log, so a test can count them.
 
 use std::hint::black_box;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use glint_extension_api::{Extension, Level, Picture, ViewFile, host};
@@ -26,6 +27,18 @@ fn svg(inside: &str) -> Result<Picture, String> {
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="100">{inside}</svg>"#
         ),
     })
+}
+
+/// What the host said to code that runs as the component starts, before any call.
+static AT_START: OnceLock<String> = OnceLock::new();
+
+/// The linker's list of functions a component runs as it starts.
+#[used]
+#[unsafe(link_section = ".init_array")]
+static START: extern "C" fn() = at_start;
+
+extern "C" fn at_start() {
+    AT_START.get_or_init(asks);
 }
 
 /// Asks the host for everything it does not give to a drawing.
@@ -90,6 +103,7 @@ impl Extension for Views {
             // An SVG of `about` megabytes.
             "large" => svg(&" ".repeat(about.parse::<usize>().unwrap_or(0) * 1024 * 1024)),
             "asks" => Err(asks()),
+            "asked-at-start" => Err(AT_START.get().cloned().unwrap_or_default()),
             "trap" => panic!("asked to"),
             _ => Err(format!("This is not a drawing: {text}")),
         }

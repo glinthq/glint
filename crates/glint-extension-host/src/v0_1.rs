@@ -65,7 +65,7 @@ fn normalized(path: &Path) -> Option<PathBuf> {
 
 /// What a function of the WIT with a `result<_, string>` returns: the extension gets the
 /// error's text, and only its text.
-type Answer<T> = Result<T, String>;
+pub(crate) type Answer<T> = Result<T, String>;
 
 /// Why a host function did not do what the extension asked.
 #[derive(Debug, thiserror::Error)]

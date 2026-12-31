@@ -137,7 +137,13 @@ impl Runner {
                 let mut store = Store::new(&host.engine, State::new(self.shared.context.clone()));
                 store.limiter(|state| &mut state.limiter);
                 store.epoch_deadline_callback(|hook| hook.data().deadline());
-                store.data_mut().begin(Kind::Start, budget);
+                // What the component does as it starts is part of the call that started it: a
+                // drawing gets no more by asking early.
+                let starting = match kind {
+                    Kind::Draw => Kind::Draw,
+                    Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
+                };
+                store.data_mut().begin(starting, budget);
                 store.set_epoch_deadline(budget);
                 let made = pre.instantiate(&mut store);
                 store.data_mut().flush_output();

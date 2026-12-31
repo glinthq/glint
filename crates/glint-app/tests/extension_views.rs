@@ -331,17 +331,22 @@ fn opens_everywhere(cx: &mut TestAppContext) {
 /// drawing when they are, behind the tab in front too, and nothing else moves.
 #[gpui_kit::test]
 fn a_tab_restored_before_the_extensions_are_read_becomes_the_drawing(cx: &mut TestAppContext) {
-    let project = Project::new(&[("board.excalidraw", "fill red"), ("notes.txt", "hello\n")]);
+    let project = Project::new(&[
+        ("board.excalidraw", "fill red"),
+        ("logo.svg", "fill green"),
+        ("notes.txt", "hello\n"),
+    ]);
     let extensions = Extensions::none("restored");
     let (workspace, cx) = window(&project, &extensions, cx);
     extensions.link("excalidraw", "Excalidraw", "*.excalidraw", &[]);
+    extensions.link("logos", "Logos", "*.svg", &[]);
     let board = project.path("board.excalidraw");
-    // The reading runs in the background, after both files are open.
+    // The reading runs in the background, after the files are open.
     cx.update(|window, cx| {
         extensions::load_glint_extensions(cx);
         workspace.update(cx, |ws, cx| {
-            for path in [&board, &project.path("notes.txt")] {
-                ws.open_path(path, OpenMode::Permanent, None, window, cx);
+            for path in ["board.excalidraw", "logo.svg", "notes.txt"].map(|it| project.path(it)) {
+                ws.open_path(&path, OpenMode::Permanent, None, window, cx);
             }
             assert!(ws.items_of::<ExtensionView>(cx).is_empty());
         });
@@ -350,12 +355,14 @@ fn a_tab_restored_before_the_extensions_are_read_becomes_the_drawing(cx: &mut Te
     assert_eq!(text_in_front(&workspace, cx).as_deref(), Some("hello\n"));
     assert_eq!(
         common::tabs(&workspace, cx),
-        ["board.excalidraw", "notes.txt"]
+        ["board.excalidraw", "logo.svg", "notes.txt"]
     );
-    show(&board, &workspace, cx);
-    let view = drawn(&workspace, cx);
-    assert_eq!(color(&view, cx), RED);
-    assert_eq!(common::tabs(&workspace, cx).len(), 2);
+    for (path, drawn_in) in [(&project.path("logo.svg"), GREEN), (&board, RED)] {
+        show(path, &workspace, cx);
+        let view = drawn(&workspace, cx);
+        assert_eq!(color(&view, cx), drawn_in);
+    }
+    assert_eq!(common::tabs(&workspace, cx).len(), 3);
 }
 
 /// `workbench.editorAssociations`: the text for a pattern, or another extension's view by its id.
@@ -643,6 +650,16 @@ fn says_what_went_wrong(cx: &mut TestAppContext) {
     settled(&view, cx);
     assert_eq!((color(&view, cx), trouble(&view, cx)), (GREEN, None));
 
+    // The same by its command.
+    write(&document, "loop", cx);
+    until(cx, "it is stopped again", |cx| {
+        trouble(&view, cx).as_deref() == Some(stopped)
+    });
+    write(&document, "fill green", cx);
+    run("glint.extensions.retryView", &workspace, cx);
+    settled(&view, cx);
+    assert_eq!((color(&view, cx), trouble(&view, cx)), (GREEN, None));
+
     // Turned off, uninstalled: the text takes its place, and what was not saved stays.
     show(&project.path("notes.txt"), &workspace, cx);
     let off = r#"{ "glint.extensions.disabled": ["excalidraw"] }"#;
@@ -722,6 +739,8 @@ fn text_and_back(cx: &mut TestAppContext) {
     let project = Project::new(&[
         ("a.txt", "a\n"),
         ("board.excalidraw", "fill red"),
+        ("logo.png", "no picture"),
+        ("logo.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>"),
         ("z.txt", "z\n"),
     ]);
     let extensions = Extensions::drawing("text-and-back");
@@ -737,6 +756,12 @@ fn text_and_back(cx: &mut TestAppContext) {
         show(&project.path(file), &workspace, cx);
     }
     assert_eq!(offered(cx), [""; 0]);
+    // A picture's command says what its button does: only an SVG is text.
+    for (file, says) in [("logo.png", "Binary"), ("logo.svg", "Text")] {
+        show(&project.path(file), &workspace, cx);
+        assert_eq!(offered(cx), [format!("View: Open as {says}")]);
+        run("workbench.action.closeActiveEditor", &workspace, cx);
+    }
     show(&project.path("board.excalidraw"), &workspace, cx);
     let tabs = ["a.txt", "board.excalidraw", "z.txt"];
     assert_eq!(common::tabs(&workspace, cx), tabs);
@@ -784,6 +809,79 @@ fn text_and_back(cx: &mut TestAppContext) {
 
     settings(r#"{ "locale": "ru" }"#, cx);
     assert_eq!(offered(cx), ["Вид: Открыть как рисунок"]);
+}
+
+/// An offer counts once: when its extension is on, with no tab of its files open then. A text the
+/// person asked for later stays when any extension changes.
+#[gpui_kit::test]
+fn a_chosen_text_stays_when_the_extensions_change(cx: &mut TestAppContext) {
+    let project = Project::new(&[("board.excalidraw", "fill red")]);
+    let extensions = Extensions::none("chosen");
+    let (workspace, cx) = window(&project, &extensions, cx);
+    common::trust(&workspace, cx);
+    let board = project.path("board.excalidraw");
+    show(&board, &workspace, cx);
+    assert_eq!(offers(&workspace, cx), 1);
+    run("workbench.action.closeAllEditors", &workspace, cx);
+
+    extensions.link("excalidraw", "Excalidraw", "*.excalidraw", &[]);
+    cx.update(|_, cx| extensions::load_glint_extensions(cx));
+    common::settle(cx);
+    show(&board, &workspace, cx);
+    drawn(&workspace, cx);
+    run(OPEN_AS_TEXT, &workspace, cx);
+    extensions.link("other", "Other", "*.other", &[]);
+    cx.update(|_, cx| extensions::load_glint_extensions(cx));
+    common::settle(cx);
+    assert_eq!(text_in_front(&workspace, cx).as_deref(), Some("fill red"));
+}
+
+/// Save As of a drawing (⇧⌘S) writes a copy as the text editor would: what is not saved, with the
+/// file's own line ends.
+#[gpui_kit::test]
+fn save_as_keeps_the_line_ends(cx: &mut TestAppContext) {
+    let project = Project::new(&[("board.excalidraw", "fill red\r\n")]);
+    let extensions = Extensions::drawing("save-as");
+    let (workspace, cx) = window(&project, &extensions, cx);
+    show(&project.path("board.excalidraw"), &workspace, cx);
+    let view = drawn(&workspace, cx);
+    write(&document_of(&view, cx), "fill green\n", cx);
+    run("workbench.action.files.saveAs", &workspace, cx);
+    let copy = project.path("copy.excalidraw");
+    let chosen = copy.clone();
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    until(cx, "the copy is written", |_| copy.exists());
+    assert_eq!(project.read("copy.excalidraw"), "fill green\r\n");
+    assert_eq!(project.read("board.excalidraw"), "fill red\r\n");
+}
+
+/// A place in a file goes to its text when that is open, also with the drawing in an island before.
+#[gpui_kit::test]
+fn a_place_goes_to_the_open_text(cx: &mut TestAppContext) {
+    let project = Project::new(&[("board.excalidraw", "fill red\n\nlast\n")]);
+    let extensions = Extensions::drawing("place");
+    let (workspace, cx) = window(&project, &extensions, cx);
+    let board = project.path("board.excalidraw");
+    show(&board, &workspace, cx);
+    let view = drawn(&workspace, cx);
+    run("workbench.action.splitEditor", &workspace, cx);
+    run(OPEN_AS_TEXT, &workspace, cx);
+    let editor = common::active_editor(&workspace, cx);
+    settled(&view, cx);
+    common::frame(cx);
+    let picture = cx.debug_bounds("media-image").expect("the drawing");
+    cx.simulate_click(picture.center(), Modifiers::default());
+    common::settle(cx);
+    drawn(&workspace, cx);
+    cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.open_path(&board, OpenMode::Permanent, Some((2, 1)), window, cx);
+        });
+    });
+    common::settle(cx);
+    assert_eq!(common::active_editor(&workspace, cx), editor);
+    let row = editor.read_with(cx, |item, cx| item.editor().read(cx).cursor_position(cx).0);
+    assert_eq!(row, 3);
 }
 
 /// Closing the only tab of a changed file asks, also when it is the drawing; with its text open

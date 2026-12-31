@@ -4,7 +4,7 @@
 use wasmtime::component::Linker;
 
 use crate::state::State;
-use crate::v0_1::{HostFunctions, types};
+use crate::v0_1::{Answer, HostFunctions, types};
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -40,7 +40,7 @@ impl host::Host for State {
         HostFunctions::setting(self, key)
     }
 
-    fn download(&mut self, name: String) -> Result<String, String> {
+    fn download(&mut self, name: String) -> Answer<String> {
         HostFunctions::download(self, name)
     }
 
@@ -48,7 +48,7 @@ impl host::Host for State {
         HostFunctions::which(self, project, name)
     }
 
-    fn read_file(&mut self, project: String, path: String) -> Result<String, String> {
+    fn read_file(&mut self, project: String, path: String) -> Answer<String> {
         HostFunctions::read_file(self, project, path)
     }
 
@@ -56,7 +56,7 @@ impl host::Host for State {
         HostFunctions::active_document(self)
     }
 
-    fn apply_edits(&mut self, path: String, edits: Vec<types::TextEdit>) -> Result<(), String> {
+    fn apply_edits(&mut self, path: String, edits: Vec<types::TextEdit>) -> Answer<()> {
         HostFunctions::apply_edits(self, path, edits)
     }
 
@@ -73,7 +73,7 @@ impl host::Host for State {
         HostFunctions::pick(self, title, items)
     }
 
-    fn open(&mut self, path: String, offset: Option<u64>) -> Result<(), String> {
+    fn open(&mut self, path: String, offset: Option<u64>) -> Answer<()> {
         HostFunctions::open(self, path, offset)
     }
 }

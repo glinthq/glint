@@ -454,6 +454,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("glint.extensions.disable", "Отключить расширение"),
     ("glint.extensions.enable", "Включить расширение"),
     ("glint.extensions.retryDownload", "Повторить загрузку"),
+    ("glint.extensions.retryView", "Показать файл ещё раз"),
     (
         "glint.extensions.nodeInstallGuide",
         "Как установить Node.js",

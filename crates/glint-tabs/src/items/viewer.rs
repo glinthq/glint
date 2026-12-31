@@ -9,10 +9,11 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use glint_editor::Encoding;
 use glint_kit::button::Button;
 use glint_l10n::tr;
 use glint_platform::num::saturate;
-use glint_text::Rope;
+use glint_text::BufferSnapshot;
 use glint_ui::Says as _;
 use glint_ui::{FileIcon, IconButton, IconName};
 use gpui_kit::{
@@ -486,6 +487,7 @@ pub(super) fn toolbar(name: String, info: String, tone: Info, cx: &App) -> Div {
                 )
                 .child(
                     div()
+                        .id("media-info")
                         .flex_1()
                         .min_w_0()
                         .truncate()
@@ -495,6 +497,13 @@ pub(super) fn toolbar(name: String, info: String, tone: Info, cx: &App) -> Div {
                             Info::Warning => t.status.warning,
                         })
                         .debug_selector(|| "media-info".into())
+                        // A reason may be longer than a narrow island: its end says where.
+                        .when(tone == Info::Warning, |line| {
+                            let whole = info.clone();
+                            line.tooltip(move |window, cx| {
+                                glint_ui::tooltip(whole.clone()).build(window, cx)
+                            })
+                        })
                         .child(info),
                 ),
         )
@@ -562,20 +571,31 @@ pub(super) fn png_from_bgra(bgra: &[u8], width: u32, height: u32) -> Option<Vec<
     Some(png)
 }
 
+/// Why a picture was not copied.
+#[derive(Debug, thiserror::Error)]
+pub(super) enum CopyError {
+    #[error(transparent)]
+    Unreadable(#[from] std::io::Error),
+    #[error("the image is not loaded yet")]
+    NotLoaded,
+    #[error("the image has no pixels")]
+    NoPixels,
+    #[error("the image could not be encoded")]
+    NotEncoded,
+}
+
 /// `raster` as a PNG for the clipboard.
-pub(super) fn clipboard_png(raster: &RenderImage) -> Result<gpui_kit::Image, String> {
+pub(super) fn clipboard_png(raster: &RenderImage) -> Result<gpui_kit::Image, CopyError> {
     let size = raster.size(0);
-    let bgra = raster
-        .as_bytes(0)
-        .ok_or_else(|| "the image has no pixels".to_string())?;
+    let bgra = raster.as_bytes(0).ok_or(CopyError::NoPixels)?;
     let png = png_from_bgra(bgra, saturate(size.width.0), saturate(size.height.0))
-        .ok_or_else(|| "the image could not be encoded".to_string())?;
+        .ok_or(CopyError::NotEncoded)?;
     Ok(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png))
 }
 
 /// Puts the picture that `encoded` becomes on the clipboard, and says so.
 pub(super) fn copy<T: EventEmitter<ItemEvent>>(
-    encoded: Task<Result<gpui_kit::Image, String>>,
+    encoded: Task<Result<gpui_kit::Image, CopyError>>,
     cx: &mut Context<T>,
 ) {
     cx.spawn(async move |this, cx| {
@@ -586,7 +606,7 @@ pub(super) fn copy<T: EventEmitter<ItemEvent>>(
                 cx.emit(ItemEvent::Notify(Notification::success("Image copied")));
             }
             Err(error) => cx.emit(ItemEvent::Notify(
-                Notification::error("Could not copy the image").message(error),
+                Notification::error("Could not copy the image").message(error.to_string()),
             )),
         })
         .ok();
@@ -598,7 +618,7 @@ pub(super) fn copy<T: EventEmitter<ItemEvent>>(
 /// not on disk yet.
 pub(super) fn save_as<T: EventEmitter<ItemEvent>>(
     source: PathBuf,
-    unsaved: Option<Rope>,
+    unsaved: Option<(BufferSnapshot, Encoding)>,
     cx: &mut Context<T>,
 ) {
     let directory = source.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -616,7 +636,10 @@ pub(super) fn save_as<T: EventEmitter<ItemEvent>>(
         let copy = cx
             .background_spawn(async move {
                 match unsaved {
-                    Some(text) => std::fs::write(&target, text.to_string()),
+                    // As the text editor writes it: with the file's line ends and encoding.
+                    Some((text, encoding)) => {
+                        glint_editor::io::save_as(&target, &text, encoding).map(|_| ())
+                    }
                     None => std::fs::copy(&source, &target).map(|_| ()),
                 }
                 .map(|()| target)
