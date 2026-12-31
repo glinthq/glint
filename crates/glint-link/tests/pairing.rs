@@ -149,6 +149,18 @@ fn wrong_codes() {
     assert_eq!(lefts, vec![2, 1, 0], "the host's page hears each wrong try");
 }
 
+/// An address where nothing answers says nothing about a code, so the host's next one is asked.
+#[test]
+fn an_address_that_does_not_answer_says_nothing_of_a_code() {
+    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let nobody = free.local_addr().expect("its address");
+    drop(free);
+    assert_eq!(
+        glint_link::pairing::shows_code(nobody, glint_link::VERSION),
+        None
+    );
+}
+
 /// Asking whether a host shows a code uses up none of its tries, however often it is asked.
 #[test]
 fn a_host_that_shows_a_code_says_so() {
@@ -156,15 +168,15 @@ fn a_host_that_shows_a_code_says_so() {
     let host = host("shows-a-code", &clock);
     let events = host.subscribe();
     let shows = || glint_link::pairing::shows_code(address(&host), glint_link::VERSION);
-    assert!(!shows(), "none was asked for");
+    assert_eq!(shows(), Some(false), "none was asked for");
     let (code, _) = host.new_code().expect("a code");
     for _ in 0..5 {
-        assert!(shows());
+        assert_eq!(shows(), Some(true));
     }
     me("Mac")
         .pair(address(&host), &code)
         .expect("the code pairs still");
-    assert!(!shows(), "it is used");
+    assert_eq!(shows(), Some(false), "it is used");
     while let Ok(event) = events.try_recv() {
         assert!(!matches!(event, HostEvent::WrongCode { .. }), "{event:?}");
     }
