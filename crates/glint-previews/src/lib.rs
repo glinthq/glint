@@ -42,7 +42,8 @@ pub fn said(error: &Error) -> String {
 }
 
 /// `reason` on one line and not longer than a person reads. It may have words of a pack in it, such
-/// as a path with line breaks, and a line of its own in a log of GitHub Actions can be a command.
+/// as a path with line breaks, and in a log of GitHub Actions a line that starts with `::` can be a
+/// command, and so can `##[` anywhere in a line.
 fn on_one_line(reason: &str) -> String {
     let mut line = String::new();
     for c in reason.trim().chars() {
@@ -56,7 +57,7 @@ fn on_one_line(reason: &str) -> String {
             line.push(c);
         }
     }
-    line
+    line.replace("##[", r"##\[")
 }
 
 /// Refuses a folder that has a link in it, as the store does. A path through a link is one file for

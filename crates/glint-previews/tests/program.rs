@@ -7,8 +7,11 @@ use base64::Engine as _;
 use glint_previews::store::{self, Painter};
 use glint_previews::{colors, icons};
 use glint_theme::{Theme, hex};
+use glint_ui::style::sizes;
 use glint_ui::{FileType, IconName};
-use gpui_kit::Rgba;
+use gpui_kit::{AssetSource as _, Pixels, Rgba};
+use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::usvg;
 use serde_json::{Value, json};
 
 use crate::support::{
@@ -259,8 +262,45 @@ fn a_bad_pack_holds_nobody() {
     ] });
     large = with(large, json!({ "contributes": contributes }));
     store.publish(&large);
-    // The name of a file that is not there, with a command for GitHub Actions on a line of its own.
-    let command = "none\n::error::theme-first is broken\u{1b}[2J.svg";
+    // Icons that no PNG makes small, another one for each name: their picture is larger than the site takes.
+    let names = icons::names();
+    let mut noise = 1_u32;
+    let noisy: Vec<(String, Vec<u8>)> = names
+        .iter()
+        .map(|name| {
+            let picture = image::RgbImage::from_fn(40, 40, |_, _| {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let [r, g, b, _] = noise.to_be_bytes();
+                image::Rgb([r, g, b])
+            });
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            picture
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .expect("a PNG");
+            (format!("{}.png", name.replace('/', "")), bytes.into_inner())
+        })
+        .collect();
+    let definitions: serde_json::Map<String, Value> = noisy
+        .iter()
+        .map(|(path, _)| (path.clone(), json!({ "iconPath": path })))
+        .collect();
+    let by_name: serde_json::Map<String, Value> = names
+        .iter()
+        .filter(|name| !name.ends_with('/'))
+        .map(|name| (name.clone(), json!(format!("{name}.png"))))
+        .collect();
+    let noisy: Vec<(&str, &[u8])> = noisy
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect();
+    store.publish(&icon_pack(
+        "icons-noise",
+        &json!({ "iconDefinitions": definitions, "fileNames": by_name }),
+        &noisy,
+    ));
+    // The name of a file that is not there, with commands for GitHub Actions: one on a line of its own, and
+    // one of the older kind, which counts anywhere in a line.
+    let command = "none\n::error::theme-first is broken\u{1b}[2J ##[error]so.svg";
     store.publish(&icon_pack("icons-command", &icon_at(command), &[]));
 
     store.publish(&squares("icons-good", &square("#ff0000")));
@@ -297,8 +337,9 @@ fn a_bad_pack_holds_nobody() {
         ("theme-large", "more than the 1000000 that one pack may"),
         (
             "icons-command",
-            r"none\n::error::theme-first is broken\u{1b}[2J.svg",
+            r"none\n::error::theme-first is broken\u{1b}[2J ##\[error]so.svg",
         ),
+        ("icons-noise", "more than the 100000 that the site takes"),
     ] {
         let name = format!("{id}-1.0.0.tar.gz: ");
         let line = complaint.lines().find(|line| line.contains(&name));
@@ -308,7 +349,7 @@ fn a_bad_pack_holds_nobody() {
         );
     }
     // Each pack is one line after the first one, and each reason is said once.
-    assert_eq!(complaint.lines().count(), 1 + 18, "{complaint}");
+    assert_eq!(complaint.lines().count(), 1 + 19, "{complaint}");
     let broken = complaint.lines().find(|line| line.contains("theme-broken"));
     let broken = broken.expect("its line");
     assert_eq!(broken.matches("line 1 column").count(), 1, "{broken}");
@@ -455,6 +496,34 @@ fn a_strange_index_is_refused() {
     said(&store.run("list", &[], false));
 }
 
+/// How solid each pixel of a sample is with the glyph at `path` in its middle, `size` large in the slot
+/// of a file's icon. None for a glyph that comes closer than a pixel to the sample's edge: such a one is
+/// moved or made smaller.
+fn shape_of(path: &str, size: Pixels) -> Option<Vec<u8>> {
+    let svg = glint_ui::Assets.load(path).expect("read").expect("an icon");
+    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).expect("an SVG");
+    let (width, height) = (tree.size().width(), tree.size().height());
+    let scale = size / sizes::FILE_ICON * 40. / width.max(height);
+    let to_middle = Transform::from_scale(scale, scale)
+        .post_translate((40. - width * scale) / 2., (40. - height * scale) / 2.);
+    let shape = tree
+        .root()
+        .abs_stroke_bounding_box()
+        .transform(to_middle)
+        .expect("its place");
+    let free = 1.;
+    if shape.left() < free
+        || shape.top() < free
+        || shape.right() > 40. - free
+        || shape.bottom() > 40. - free
+    {
+        return None;
+    }
+    let mut tile = Pixmap::new(40, 40).expect("a sample");
+    resvg::render(&tree, to_middle, &mut tile.as_mut());
+    Some(tile.pixels().iter().map(|pixel| pixel.alpha()).collect())
+}
+
 #[test]
 fn folder_and_own() {
     // The same theme, from the store and from an extension of VS Code with its label elsewhere.
@@ -509,8 +578,24 @@ fn folder_and_own() {
             };
             (name, glyph.to_string(), color)
         });
+        let mut compared = Vec::new();
         for (name, glyph, color) in &glints {
             let tile = sample(&picture, name);
+            // The glyph that Glint has for the name, as large as Glint draws it.
+            let size = if name.ends_with('/') {
+                sizes::ICON_SM
+            } else {
+                sizes::FILE_GLYPH
+            };
+            if let Some(shape) = shape_of(glyph, size) {
+                let differs =
+                    |(pixel, solid): (&image::Rgba<u8>, u8)| pixel.0[3].abs_diff(solid) > 2;
+                assert!(
+                    !tile.pixels().zip(shape).any(differs),
+                    "{ground} {name} is not {glyph}"
+                );
+                compared.push(name.as_str());
+            }
             let solid = tile.pixels().find(|pixel| pixel.0[3] == 255);
             let [r, g, b, _] = solid
                 .unwrap_or_else(|| panic!("{ground} {name}: nothing"))
@@ -532,5 +617,9 @@ fn folder_and_own() {
                 }
             }
         }
+        // Both folders and most files: few glyphs stick out of their slot.
+        assert!(compared.contains(&"src/"), "{compared:?}");
+        assert!(compared.contains(&"node_modules/"), "{compared:?}");
+        assert!(compared.len() > 20, "{compared:?}");
     }
 }
