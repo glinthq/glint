@@ -97,8 +97,8 @@ export function WorkDemo({ system, s, ru }: Props) {
                     {roles.map(([agent, state], i) => (
                       <div className="role" key={i}><small>{(ru ? ["План", "Сборка", "Ревью"] : ["Plan", "Build", "Review"])[i]}</small>{agent}<small className="gs">{state[l]}</small></div>
                     ))}
+                    <div className="role"><small>{ru ? "Где" : "Where"}</small>{machine ?? here}</div>
                   </div>
-                  <div><b>{ru ? "Где" : "Where"}</b><div className="role">{machine ?? here}</div></div>
                 </div>
               </div>
             );
@@ -185,13 +185,9 @@ export function ChatsDemo({ system, s, ru }: Props) {
   );
 }
 
-/** How much of an account's limit is used, as the status bar shows it. */
+/** The percent of an account's fullest limit, as the status bar shows it. Only an added profile has a name. */
 const limit = (mark: React.ReactNode, used: number, profile = "") => (
-  <span className="limit">
-    {mark}
-    <svg width="24" height="4" fill="currentColor" aria-hidden><rect width="24" height="4" rx="2" opacity=".3" /><rect width={used * .24} height="4" rx="2" /></svg>
-    {`${used}% ${profile}`}
-  </span>
+  <span className="limit">{mark}{`${profile} ${used}%`.trim()}</span>
 );
 
 /** The narrow chat island from the project window, over its status bar. */
@@ -208,7 +204,7 @@ export function ChatDemo({ system, s, ru }: Props) {
         </div>
       ))}
       <div className="status">
-        {limit(agentMark(tasks[0]), 62, ru ? "Личный" : "Personal")}
+        {limit(agentMark(tasks[0]), 62)}
         {limit(agentMark(tasks[0]), 18, ru ? "Рабочий" : "Work")}
         {limit(agentMark(tasks[1]), 41)}
       </div>

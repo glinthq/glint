@@ -96,7 +96,9 @@ def make_previews(image):
             ImageDraw.Draw(mask).rounded_rectangle((0, 0, *window.size), radius=14, fill=255)
             canvas.paste(window, (560, 230), mask)
             ImageDraw.Draw(canvas).rounded_rectangle((560, 230, 560 + 760, 230 + 475), radius=14, outline=(212, 212, 212), width=2)
-            canvas = canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT)
+            # Median cut alone may merge the few red and yellow points of the window's buttons into one brown;
+            # two rounds of k-means move the colors to what is there.
+            canvas = canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT, kmeans=2)
             canvas.save(SITE / "app" / name, optimize=True)
             print(f"app/{name}: {(SITE / 'app' / name).stat().st_size} bytes")
 
