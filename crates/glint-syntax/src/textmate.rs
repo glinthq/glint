@@ -21,6 +21,15 @@ pub struct Error {
     source: Arc<syntactic::Error>,
 }
 
+/// The tokens around a comment, as an extension declares them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Comments {
+    /// Comments out the rest of a line.
+    pub line: Option<String>,
+    /// Opens and closes a comment.
+    pub block: Option<(String, String)>,
+}
+
 /// One selectable language from an extension. Compiling its private dependencies is lazy.
 #[derive(Debug)]
 pub struct Language {
@@ -28,6 +37,8 @@ pub struct Language {
     pub id: String,
     /// Name for the status bar and the language picker.
     pub label: String,
+    /// What the comment commands write. A grammar only colors comments and cannot say it.
+    pub comments: Comments,
     scope: String,
     sources: Arc<[Arc<str>]>,
     compiled: OnceLock<Result<Arc<Grammar>, Error>>,
@@ -35,10 +46,17 @@ pub struct Language {
 
 impl Language {
     /// Declares a root `scope` among the JSON grammars in `sources`. Does no parsing.
-    pub fn new(id: String, label: String, scope: String, sources: Arc<[Arc<str>]>) -> Arc<Self> {
+    pub fn new(
+        id: String,
+        label: String,
+        comments: Comments,
+        scope: String,
+        sources: Arc<[Arc<str>]>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             id,
             label,
+            comments,
             scope,
             sources,
             compiled: OnceLock::new(),
@@ -65,8 +83,10 @@ impl Language {
 /// All offsets are relative to the line. Inserting a line moves no token.
 struct Line {
     state: LineState,
-    spans: Box<[HighlightSpan]>,
+    spans: Spans,
 }
+
+type Spans = Arc<[HighlightSpan]>;
 
 /// The cached lines and the lengths of the unchanged prefix and suffix.
 /// They overlap only when no edit has been made since the last parse.
@@ -75,6 +95,9 @@ pub struct Snapshot {
     language: Arc<Language>,
     lines: Arc<[Arc<Line>]>,
     prefix: usize,
+    /// The colors of the rows between the two, moved along with the text. Only for painting
+    /// until the next parse, which takes nothing from them.
+    edited: Vec<Spans>,
     suffix: usize,
     rows: usize,
 }
@@ -86,25 +109,61 @@ impl Snapshot {
             language,
             lines: Arc::default(),
             prefix: 0,
+            edited: Vec::new(),
             suffix: 0,
             rows: 0,
         }
     }
 
     /// Apply edits in the same successive coordinates as [`crate::SyntaxTree::edit`].
-    /// Changed lines cannot be painted from the old text, even while a parse is in flight.
+    /// The text around an edit keeps its colors while the parse is in flight: without them the
+    /// line would blink at every key.
     pub fn edit(&mut self, edits: &[TextEdit]) {
+        if self.lines.is_empty() {
+            return;
+        }
         for edit in edits {
-            let old = edit.old_end_point.row;
-            self.prefix = self.prefix.min(edit.start_point.row);
-            self.suffix = self
+            let (start, old) = (edit.start_point.row, edit.old_end_point.row);
+            if self.prefix + self.suffix > self.rows {
+                self.prefix = start.min(self.rows);
+                self.suffix = self.rows - self.prefix;
+            }
+            let prefix = self.prefix.min(start);
+            let suffix = self
                 .suffix
                 .min(self.rows.saturating_sub(old.saturating_add(1)));
-            self.rows = self
-                .rows
-                .saturating_sub(old)
-                .saturating_add(edit.new_end_point.row);
+            let above: Vec<_> = (prefix..self.prefix).map(|row| self.spans(row)).collect();
+            let below: Vec<_> = (self.rows - self.suffix..self.rows - suffix)
+                .map(|row| self.spans(row))
+                .collect();
+            self.edited.splice(0..0, above);
+            self.edited.extend(below);
+            (self.prefix, self.suffix) = (prefix, suffix);
+
+            let end = (old - prefix + 1).min(self.edited.len());
+            let replaced = (start - prefix).min(end)..end;
+            let moved = moved(&self.edited[replaced.clone()], edit);
+            self.edited.splice(replaced, moved);
+            self.rows = prefix + self.edited.len() + suffix;
         }
+    }
+
+    /// The spans to paint in a row of the current text.
+    fn spans(&self, row: usize) -> Spans {
+        let line = if row < self.prefix {
+            self.lines.get(row)
+        } else if row < self.rows && self.rows - row <= self.suffix {
+            (self.lines.len() + row)
+                .checked_sub(self.rows)
+                .and_then(|row| self.lines.get(row))
+        } else {
+            return self
+                .edited
+                .get(row - self.prefix)
+                .cloned()
+                .unwrap_or_default();
+        };
+        line.map(|line| line.spans.clone()).unwrap_or_default()
     }
 
     /// Re-tokenize from the first changed line until the state passed to the next untouched
@@ -150,6 +209,7 @@ impl Snapshot {
         }
         self.lines = lines.into();
         self.prefix = rows;
+        self.edited.clear();
         self.suffix = rows;
         self.rows = rows;
         Ok(true)
@@ -167,23 +227,14 @@ impl Snapshot {
         let last = text.byte_to_line_idx(end - 1, LineType::LF);
         let mut start = text.line_to_byte_idx(first, LineType::LF);
         for row in first..=last {
-            let old = if row < self.prefix {
-                Some(row)
-            } else if row < self.rows && self.rows - row <= self.suffix {
-                self.lines.len().checked_sub(self.rows - row)
-            } else {
-                None
-            };
-            if let Some(line) = old.and_then(|i| self.lines.get(i)) {
-                for span in &line.spans {
-                    let range = (start + span.range.start).max(range.start)
-                        ..(start + span.range.end).min(end);
-                    if !range.is_empty() {
-                        out.push(HighlightSpan {
-                            range,
-                            kind: span.kind,
-                        });
-                    }
+            for span in self.spans(row).iter() {
+                let range =
+                    (start + span.range.start).max(range.start)..(start + span.range.end).min(end);
+                if !range.is_empty() {
+                    out.push(HighlightSpan {
+                        range,
+                        kind: span.kind,
+                    });
                 }
             }
             start += text.line(row, LineType::LF).len();
@@ -191,7 +242,63 @@ impl Snapshot {
     }
 }
 
-fn colored(tokens: &[syntactic::Token]) -> Box<[HighlightSpan]> {
+/// The colors of the rows an edit leaves in place of `replaced`: the start of the first and the
+/// end of the last. A key typed at the end of a token takes the token's color, as in VS Code.
+fn moved(replaced: &[Spans], edit: &TextEdit) -> Vec<Spans> {
+    let (start, old, new) = (
+        edit.start_point.column,
+        edit.old_end_point.column,
+        edit.new_end_point.column,
+    );
+    let mut head: Vec<HighlightSpan> = Vec::new();
+    for span in replaced.first().into_iter().flat_map(|spans| spans.iter()) {
+        if span.range.start < start {
+            head.push(HighlightSpan {
+                range: span.range.start..span.range.end.min(start),
+                kind: span.kind,
+            });
+        }
+    }
+    let tail = replaced
+        .last()
+        .into_iter()
+        .flat_map(|spans| spans.iter())
+        .filter(|span| span.range.end > old)
+        .map(|span| HighlightSpan {
+            range: new + span.range.start.saturating_sub(old)..new + (span.range.end - old),
+            kind: span.kind,
+        });
+    let added = edit.new_end_point.row.saturating_sub(edit.start_point.row);
+    if added > 0 {
+        let mut rows = vec![Spans::default(); added];
+        rows[0] = head.into();
+        rows.push(tail.collect());
+        return rows;
+    }
+    if let Some(last) = head.last_mut()
+        && last.range.end == start
+    {
+        last.range.end = new;
+    }
+    for span in tail {
+        push(&mut head, span);
+    }
+    vec![head.into()]
+}
+
+/// Two touching spans of one kind are one span.
+fn push(out: &mut Vec<HighlightSpan>, span: HighlightSpan) {
+    if let Some(last) = out.last_mut()
+        && last.range.end == span.range.start
+        && last.kind == span.kind
+    {
+        last.range.end = span.range.end;
+    } else {
+        out.push(span);
+    }
+}
+
+fn colored(tokens: &[syntactic::Token]) -> Spans {
     static HIGHLIGHTER: LazyLock<Highlighter> = LazyLock::new(|| Highlighter::new(HIGHLIGHT_NAMES));
     let mut out: Vec<HighlightSpan> = Vec::new();
     for token in tokens {
@@ -205,17 +312,13 @@ fn colored(tokens: &[syntactic::Token]) -> Box<[HighlightSpan]> {
         if kind == HighlightKind::Text || token.start >= token.end {
             continue;
         }
-        if let Some(last) = out.last_mut()
-            && last.range.end == token.start
-            && last.kind == kind
-        {
-            last.range.end = token.end;
-        } else {
-            out.push(HighlightSpan {
+        push(
+            &mut out,
+            HighlightSpan {
                 range: token.start..token.end,
                 kind,
-            });
-        }
+            },
+        );
     }
     out.into()
 }
@@ -230,6 +333,7 @@ mod tests {
         Language::new(
             "sample".into(),
             "Sample".into(),
+            Comments::default(),
             "source.sample".into(),
             Arc::from([
                 Arc::from(
@@ -340,6 +444,61 @@ mod tests {
                     let mut fresh = Snapshot::new(lang.clone());
                     fresh.reparse(&rope, || false).unwrap();
                     assert_eq!(spans(&s, &rope), spans(&fresh, &rope), "{log:?}");
+                }
+            },
+        );
+    }
+
+    /// Between an edit and its parse, a line keeps the colors of the text around the edit.
+    /// The model is one color per byte.
+    #[test]
+    fn random_textmate_edits_move_the_colors_until_the_parse() {
+        fn painted(s: &Snapshot, text: &Rope) -> Vec<Option<Kind>> {
+            let mut out = vec![None; text.len()];
+            for span in spans(s, text) {
+                out[span.range].fill(Some(span.kind));
+            }
+            out
+        }
+        seeds::run(
+            env!("CARGO_PKG_NAME"),
+            "random_textmate_edits_move_the_colors_until_the_parse",
+            seeds::DEFAULT_ITERATIONS,
+            |rng| {
+                let mut s = Snapshot::new(grammar());
+                let mut plain = String::from("if 23\n/* π */ if\nif\n42\n\n7 if");
+                s.reparse(&Rope::from_str(&plain), || false).unwrap();
+                let mut model = painted(&s, &Rope::from_str(&plain));
+                let mut log = Vec::new();
+                for _ in 0..48 {
+                    let points: Vec<_> = plain
+                        .char_indices()
+                        .map(|(at, _)| at)
+                        .chain([plain.len()])
+                        .collect();
+                    let first = rng.below(points.len());
+                    // Mostly a key or a short selection, so that the lines are not all lost.
+                    let last = (first + rng.below(4)).min(points.len() - 1);
+                    let range = points[first]..points[last];
+                    let replacement = *rng
+                        .pick(&["i", "if", "\n", "😀", "2", "", "", "4\n\nif", "*/"])
+                        .unwrap();
+                    log.push((range.clone(), replacement));
+                    s.edit(&[TextEdit::replace(
+                        &Rope::from_str(&plain),
+                        range.clone(),
+                        replacement,
+                    )]);
+                    let before = range.start.checked_sub(1).and_then(|at| model[at]);
+                    let typed = before.filter(|_| !replacement.contains('\n'));
+                    model.splice(range.clone(), vec![typed; replacement.len()]);
+                    plain.replace_range(range, replacement);
+                    let rope = Rope::from_str(&plain);
+                    assert_eq!(painted(&s, &rope), model, "{log:?}");
+                    if rng.chance(20) {
+                        s.reparse(&rope, || false).unwrap();
+                        model = painted(&s, &rope);
+                    }
                 }
             },
         );

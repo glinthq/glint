@@ -914,6 +914,29 @@ mod tests {
             let changed = PACK.replace(valid, invalid);
             assert!(parse(&changed).is_err(), "{changed}");
         }
+        let commented = |comments: &str| {
+            parse(&PACK.replace(
+                r#""label":"Ada","#,
+                &format!(r#""label":"Ada","comments":{comments},"#),
+            ))
+        };
+        let both = commented(r#"{"lineComment":"--","blockComment":["{-","-}"]}"#).unwrap();
+        let ada = both.grammar_languages().next().unwrap();
+        assert_eq!(ada.comments.line.as_deref(), Some("--"));
+        assert_eq!(ada.comments.block, Some(("{-".into(), "-}".into())));
+        for invalid in [
+            "{}",
+            r#""--""#,
+            r#"{"lineComment":""}"#,
+            r#"{"lineComment":"-- "}"#,
+            r#"{"blockComment":["","-}"]}"#,
+            r#"{"lineComment":"--\n"}"#,
+            r#"{"lineComment":"--","blockComment":["{-"]}"#,
+            r#"{"blockComment":["{-","-}","-"]}"#,
+            r#"{"line":"--"}"#,
+        ] {
+            assert!(commented(invalid).is_err(), "{invalid}");
+        }
         let dir = TempDir::new("grammar-read");
         dir.write(FILE, &manifest("ada", "1.0.0", PACK));
         dir.write("ada.json", ADA);

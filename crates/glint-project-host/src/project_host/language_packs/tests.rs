@@ -145,6 +145,191 @@ fn automatic_language_does_not_add_a_redundant_offer(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn automatic_language_follows_the_key_that_turns_recommendations_off(cx: &mut TestAppContext) {
+    let store = StoreStandIn::start().unwrap();
+    let temp = glint_platform::temp::run_dir("automatic-off");
+    let [root, other] = ["project", "other"].map(|name| temp.join(name));
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        config::init_static(cx);
+        extensions::set_glint_extensions_dir(temp.join("store"), cx);
+        shop::use_store(store.store(), cx);
+    });
+    let key = |value: bool| format!(r#"{{"extensions.ignoreRecommendations":{value}}}"#);
+    // The person's key, the folder's, and the one of a folder opened after it.
+    for (user, folder, last, on) in [
+        (true, None, None, false),
+        (true, Some(false), None, false),
+        (false, Some(true), Some(false), false),
+        (false, None, Some(true), true),
+    ] {
+        for (dir, value) in [(&root, folder), (&other, last)] {
+            std::fs::create_dir_all(dir.join(".glint")).unwrap();
+            let text = value.map_or("{}".into(), key);
+            std::fs::write(dir.join(".glint/settings.json"), text).unwrap();
+        }
+        cx.update(|cx| {
+            config::set_user_settings_text(&key(user), cx);
+            config::set_project_root(Some(&root), cx);
+            config::set_project_root(Some(&other), cx);
+            shop::state(cx).looked_at = None;
+        });
+        let host = cx.new(|cx| ProjectHost::new(Some(root.clone()), true, cx));
+        host.update(cx, |h, _| h.trusted = std::cell::OnceCell::from(true));
+        let doc = cx.new(|cx| Document::new("text", None, cx));
+        doc.update(cx, |doc, cx| doc.set_path(root.join("file.demo"), cx));
+        let before = store.index_requests();
+        host.update(cx, |host, cx| host.language_opened(&doc, cx));
+        let until = Instant::now() + HANG_GUARD;
+        while on && store.index_requests() == before {
+            cx.run_until_parked();
+            assert!(Instant::now() < until, "the store is not asked");
+            std::thread::yield_now();
+        }
+        cx.run_until_parked();
+        let case = (user, folder, last);
+        assert_eq!(store.index_requests() > before, on, "{case:?}");
+        host.read_with(cx, |host, cx| {
+            assert!(!host.may_offer("typescript", cx), "nor offered: {case:?}")
+        });
+    }
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+/// A program Glint may run, under the name each system looks for.
+fn program(dir: &Path, name: &str) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join(format!("{name}.cmd")), "@exit 0\r\n").unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, "#!/bin/sh\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Finds only what the project and `path` have, whatever this machine has on its `PATH`.
+fn launcher_with(path: &Path) -> std::sync::Arc<glint_lsp::fake::FakeLauncher> {
+    let mut launcher = glint_lsp::fake::FakeLauncher::new(Default::default());
+    launcher.search_path = Some(path.into());
+    std::sync::Arc::new(launcher)
+}
+
+fn project_launcher() -> std::sync::Arc<glint_lsp::fake::FakeLauncher> {
+    launcher_with(Path::new(""))
+}
+
+/// The project's own server, one package's in a repository of several, and one on `PATH`.
+#[gpui_kit::test]
+fn automatic_language_leaves_a_project_with_its_own_server_alone(cx: &mut TestAppContext) {
+    let store = StoreStandIn::start().unwrap();
+    let temp = glint_platform::temp::run_dir("own-server");
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        config::init_static(cx);
+        extensions::set_glint_extensions_dir(temp.join("extensions"), cx);
+        shop::use_store(store.store(), cx);
+        // A look at the store that never ends: nothing here may wait for it.
+        shop::state(cx).loading = true;
+    });
+    for (name, server) in [
+        ("whole", "whole/node_modules/.bin"),
+        ("packages", "packages/a/node_modules/.bin"),
+        ("machine", "bin"),
+    ] {
+        let root = temp.join(name);
+        program(&temp.join(server), "typescript-language-server");
+        let host = cx.new(|cx| ProjectHost::new(Some(root.clone()), true, cx));
+        let launcher = launcher_with(&temp.join("bin"));
+        host.update(cx, |host, cx| {
+            host.trusted = std::cell::OnceCell::from(true);
+            host.lsp_unattended(Some(launcher.clone()), cx);
+        });
+        let open = |file: &str, cx: &mut TestAppContext| {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "let count=4;").unwrap();
+            let doc = cx.new(|cx| Document::open(path, cx));
+            cx.run_until_parked();
+            host.update(cx, |host, cx| {
+                host.language_opened(&doc, cx);
+                host.lsp_open(&doc, cx);
+            });
+            doc
+        };
+        // The one without a server of its own first, then together, then alone.
+        let mut docs = vec![open("b/one.ts", cx)];
+        docs.push(open("a/two.ts", cx));
+        cx.run_until_parked();
+        docs.push(open("b/three.ts", cx));
+        cx.run_until_parked();
+        host.read_with(cx, |host, _| {
+            assert!(host.language_pending.is_empty(), "{name}");
+            for doc in &docs {
+                assert!(host.lsp.docs.contains_key(&doc.entity_id()), "{name}");
+            }
+        });
+        let until = Instant::now() + HANG_GUARD;
+        while launcher.located().is_empty() {
+            cx.run_until_parked();
+            assert!(Instant::now() < until, "{name}: the server is not started");
+            std::thread::yield_now();
+        }
+        let started: Vec<_> = launcher.located().into_iter().map(|l| l.program).collect();
+        assert_eq!(started.len(), 1, "{name}: {started:?}");
+        assert!(started[0].starts_with(temp.join(server)), "{started:?}");
+        // The next folder finds nothing of this one's.
+        std::fs::remove_dir_all(temp.join(server)).unwrap();
+    }
+    assert_eq!(store.index_requests(), 0);
+    std::fs::remove_dir_all(temp).unwrap();
+}
+
+/// A file the settings give to a pack still waits for the pack when the folder's server for the
+/// language of its suffix is found.
+#[gpui_kit::test]
+fn automatic_language_keeps_waiting_for_a_pack_beside_a_found_server(cx: &mut TestAppContext) {
+    let root = glint_platform::temp::run_dir("pack-and-server");
+    program(
+        &root.join("node_modules/.bin"),
+        "typescript-language-server",
+    );
+    std::fs::create_dir_all(root.join(".glint")).unwrap();
+    std::fs::write(
+        root.join(".glint/settings.json"),
+        r#"{"files.associations":{"*.page.ts":"some-pack"}}"#,
+    )
+    .unwrap();
+    cx.update(|cx| {
+        config::init_static(cx);
+        extensions::set_glint_extensions_dir(root.join("store"), cx);
+        shop::state(cx).loading = true;
+    });
+    let host = cx.new(|cx| ProjectHost::new(Some(root.clone()), true, cx));
+    host.update(cx, |host, cx| {
+        host.trusted = std::cell::OnceCell::from(true);
+        host.lsp_unattended(Some(project_launcher()), cx);
+    });
+    let docs = ["one.page.ts", "two.ts"].map(|name| {
+        let doc = cx.new(|cx| Document::new("text", None, cx));
+        doc.update(cx, |doc, cx| doc.set_path(root.join(name), cx));
+        host.update(cx, |host, cx| host.language_opened(&doc, cx));
+        cx.run_until_parked();
+        doc
+    });
+    host.read_with(cx, |host, _| {
+        let waiting: Vec<_> = host
+            .language_pending
+            .iter()
+            .map(|r| r.doc.clone())
+            .collect();
+        assert_eq!(waiting, [docs[0].downgrade()]);
+    });
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[gpui_kit::test]
 fn automatic_language_never_delays_an_explicit_server(cx: &mut TestAppContext) {
     cx.update(|cx| {
         config::init_static(cx);
@@ -237,7 +422,10 @@ fn automatic_language_respects_project_associations_and_routes_its_notice(cx: &m
     });
     let host = cx.new(|cx| ProjectHost::new(Some(root.clone()), true, cx));
     cx.update(|cx| ProjectHost::remember(&host, cx));
-    host.update(cx, |h, _| h.trusted = std::cell::OnceCell::from(true));
+    host.update(cx, |h, cx| {
+        h.trusted = std::cell::OnceCell::from(true);
+        h.lsp_unattended(Some(project_launcher()), cx);
+    });
     let notified = Rc::new(RefCell::new(Vec::new()));
     let notices = notified.clone();
     let _events = cx.update(|cx| {
@@ -292,7 +480,6 @@ fn automatic_language_waits_for_the_index_before_starting_a_missing_server(
     cx: &mut TestAppContext,
 ) {
     use glint_extensions::store::{Lookup, State};
-    use glint_lsp::fake::{FakeLauncher, FakeOptions};
     let root = glint_platform::temp::run_dir("language-start");
     std::fs::create_dir_all(&root).unwrap();
     let path = root.join("main.ts");
@@ -310,9 +497,7 @@ fn automatic_language_waits_for_the_index_before_starting_a_missing_server(
     cx.run_until_parked();
     host.update(cx, |host, cx| {
         host.trusted = std::cell::OnceCell::from(true);
-        let mut launcher = FakeLauncher::new(FakeOptions::default());
-        launcher.search_path = Some(std::ffi::OsString::new());
-        host.lsp_unattended(Some(std::sync::Arc::new(launcher)), cx);
+        host.lsp_unattended(Some(project_launcher()), cx);
         host.language_opened(&doc, cx);
         host.lsp_open(&doc, cx);
         assert!(
@@ -375,7 +560,10 @@ fn automatic_language_installs_once_then_names_the_file_kind(cx: &mut TestAppCon
     host.update(cx, |host, cx| host.language_opened(&first, cx));
     cx.run_until_parked();
     assert_eq!(store.index_requests(), 0, "untrusted folder");
-    host.update(cx, |host, _| host.trusted = std::cell::OnceCell::from(true));
+    host.update(cx, |host, cx| {
+        host.trusted = std::cell::OnceCell::from(true);
+        host.lsp_unattended(Some(project_launcher()), cx);
+    });
     cx.update(|cx| {
         config::set_user_settings_text(r#"{"glint.extensions.autoInstallLanguages":false}"#, cx)
     });

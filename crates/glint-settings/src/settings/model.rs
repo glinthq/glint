@@ -80,7 +80,9 @@ pub struct ExtensionsSettings {
     #[serde(rename = "extensions.autoCheckUpdates")]
     pub auto_check_updates: bool,
     /// No offers to install an extension, such as the TypeScript extension when a
-    /// TypeScript or JavaScript file opens with no language server.
+    /// TypeScript or JavaScript file opens with no language server, and no automatic
+    /// installation of language extensions. A project can turn them off for its folder, never
+    /// back on for you.
     #[serde(rename = "extensions.ignoreRecommendations")]
     pub ignore_recommendations: bool,
 }
@@ -2804,7 +2806,8 @@ pub struct GlintSettings {
     #[serde(rename = "glint.extensions.disabled")]
     pub extensions_disabled: Vec<String>,
     /// Automatically install matching language packs and language servers published by Glint
-    /// when you open files in a trusted folder. Only your user settings can change this.
+    /// when you open files in a trusted folder. Only your user settings can change this key.
+    /// `extensions.ignoreRecommendations` turns it off too.
     #[serde(rename = "glint.extensions.autoInstallLanguages")]
     pub extensions_auto_install_languages: bool,
     /// The number of extension updates waiting, on the Extensions tool's tab.

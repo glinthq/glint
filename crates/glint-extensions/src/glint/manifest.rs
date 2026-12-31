@@ -15,7 +15,7 @@ mod grammars;
 
 #[cfg(any(test, feature = "fuzzing"))]
 pub(crate) use grammars::fuzz_grammar;
-pub use grammars::{GrammarContribution, GrammarError, GrammarLanguage};
+pub use grammars::{CommentTokens, GrammarContribution, GrammarError, GrammarLanguage};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

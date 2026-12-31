@@ -240,6 +240,8 @@ short "how to use" example. Names below are guidance; behavior is required.
 - Extension grammars live in `glint_syntax::textmate`. Each pack supplies a private set of
   JSON sources, shared by all documents. The document records edits on the foreground
   thread. A worker tokenizes changed lines and any lines whose input state changed.
+  Until it answers, a changed line is painted with the colors around the edit, moved with the
+  text: no pattern ever runs on the foreground thread.
   The result uses the same byte ranges and `HighlightKind` values as a built-in tree.
 - Per-buffer syntax state: full parse; `edit(&[TextEdit])` + incremental reparse from a rope
   (no full-text copies); tree is `Send + Clone` so parsing can move to a background thread.

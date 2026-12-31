@@ -36,6 +36,17 @@ pub struct GrammarLanguage {
     pub extensions: Vec<String>,
     /// Exact file names, without a folder.
     pub filenames: Vec<String>,
+    /// What the comment commands write.
+    pub comments: CommentTokens,
+}
+
+/// The tokens around a comment. A grammar only colors comments and cannot say it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CommentTokens {
+    /// Comments out the rest of a line.
+    pub line: Option<String>,
+    /// Opens and closes a comment.
+    pub block: Option<(String, String)>,
 }
 
 impl GrammarLanguage {
@@ -98,6 +109,7 @@ impl<'a> Reader<'a> {
                     "label",
                     "extensions",
                     "filenames",
+                    "comments",
                 ],
             )?;
             let path = self.inner_path(self.required(&fields, "path", object)?)?;
@@ -151,11 +163,16 @@ impl<'a> Reader<'a> {
                         "expected up to 256 literal file names or suffixes starting with a dot",
                     ));
                 }
+                let comments = match fields.get("comments") {
+                    Some(comments) => self.comments(comments)?,
+                    None => CommentTokens::default(),
+                };
                 Some(GrammarLanguage {
                     id,
                     label,
                     extensions,
                     filenames,
+                    comments,
                 })
             } else {
                 if fields.len() != 2 {
@@ -177,6 +194,41 @@ impl<'a> Reader<'a> {
             return Err(self.error(range_of(&prop.value), "no grammar declares a language"));
         }
         Ok(out)
+    }
+
+    /// `comments`, with the names VS Code gives them in a language's configuration.
+    fn comments(&self, prop: &ObjectProp<'a>) -> Result<CommentTokens, ReadError> {
+        let object = self.object(&prop.value, "the comment tokens")?;
+        let fields = self.fields(object, &["lineComment", "blockComment"])?;
+        // They are written into the person's file. Liquid's own has spaces inside.
+        let token = |token: &str| {
+            (1..=32).contains(&token.len())
+                && token.trim() == token
+                && !token.contains(char::is_control)
+        };
+        let line = match fields.get("lineComment") {
+            Some(line) => Some(self.text(line)?),
+            None => None,
+        };
+        let mut block = self.optional_strings(&fields, "blockComment")?;
+        let block = match (fields.get("blockComment"), block.pop(), block.pop()) {
+            (None, ..) => None,
+            (Some(_), Some(close), Some(open)) if block.is_empty() => Some((open, close)),
+            (Some(block), ..) => {
+                return Err(self.error(
+                    range_of(&block.value),
+                    "`blockComment` needs the opening and the closing token",
+                ));
+            }
+        };
+        let pair = block.iter().flat_map(|(open, close)| [open, close]);
+        if (line.is_none() && block.is_none()) || !line.iter().chain(pair).all(|t| token(t)) {
+            return Err(self.error(
+                range_of(&prop.value),
+                "expected comment tokens of up to 32 characters, with no space around them",
+            ));
+        }
+        Ok(CommentTokens { line, block })
     }
 }
 

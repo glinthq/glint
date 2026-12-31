@@ -23,7 +23,8 @@ struct Revision {
 pub(super) struct Pending {
     doc: WeakEntity<Document>,
     path: PathBuf,
-    inside: bool,
+    /// Checked: a file of this folder that no server here serves.
+    wanted: bool,
 }
 
 /// Resolve the file and its parent off the foreground thread. A new file may not have
@@ -79,8 +80,22 @@ impl ProjectHost {
         self.attended
             && self.folder_trusted()
             && config::settings(cx).glint.extensions_auto_install_languages
+            && !self.recommendations_ignored(cx)
             && shop::has_key(cx)
             && extensions::glint_extensions_dir(cx).is_some()
+    }
+
+    /// Who wants no offers wants nothing installed unasked either. The folder's own settings can
+    /// ask for that too, but not take back what the person asked for.
+    pub(super) fn recommendations_ignored(&self, cx: &App) -> bool {
+        let key = "extensions.ignoreRecommendations";
+        config::layer_value(glint_settings::LayerKind::User, key, cx)
+            .is_some_and(|value| value == true)
+            || self
+                .language_settings(cx)
+                .settings
+                .extensions
+                .ignore_recommendations
     }
 
     /// A missing parser can use a data pack. A language with a parser can still need
@@ -158,11 +173,15 @@ impl ProjectHost {
         let Some(folder) = self.root.clone() else {
             return;
         };
-        if Self::language_need(document, &profile.settings, cx).is_none() {
+        let Some((need, _)) = Self::language_need(document, &profile.settings, cx) else {
             return;
-        }
+        };
         let Some(path) = document.read(cx).path().map(Path::to_path_buf) else {
             return;
+        };
+        let server = match need {
+            LanguageNeed::Server(language) => Some(language),
+            LanguageNeed::Grammar(_) | LanguageNeed::Mode(_) => None,
         };
         let doc = document.downgrade();
         if self
@@ -175,21 +194,32 @@ impl ProjectHost {
         self.language_pending.push(Pending {
             doc: doc.clone(),
             path: path.clone(),
-            inside: false,
+            wanted: false,
         });
+        let search = server
+            .as_deref()
+            .map(|language| self.look_for_server(language, &path, &folder, &profile.settings));
         let inspect = cx.background_spawn(async move {
             let inside = inside_folder(&folder, &path);
-            (path, inside)
+            // The project's own server is the version the project runs elsewhere: nothing to
+            // install, and nothing for it to wait for.
+            let found = search.filter(|_| inside).and_then(|search| search());
+            (path, inside, found)
         });
         cx.spawn(async move |host, cx| {
-            let (path, inside) = inspect.await;
+            let (path, inside, found) = inspect.await;
+            let wanted = inside && found.is_none();
             host.update(cx, |host, cx| {
+                if let (Some(language), Some(file)) = (server, found) {
+                    host.found_server(&language, file);
+                    host.drop_served(&language, cx);
+                }
                 host.language_pending.retain_mut(|request| {
                     if request.doc != doc || request.path != path {
                         return true;
                     }
-                    request.inside = inside;
-                    inside
+                    request.wanted = wanted;
+                    wanted
                         && request
                             .doc
                             .upgrade()
@@ -200,6 +230,20 @@ impl ProjectHost {
             .ok();
         })
         .detach();
+    }
+
+    /// A server found for one file serves the others that were still waiting for the store.
+    fn drop_served(&mut self, language: &str, cx: &App) {
+        let profile = self.language_settings(cx);
+        let mut pending = std::mem::take(&mut self.language_pending);
+        pending.retain(|request| {
+            let need = request
+                .doc
+                .upgrade()
+                .and_then(|doc| Self::language_need(&doc, &profile.settings, cx));
+            !matches!(need, Some((LanguageNeed::Server(other), _)) if self.same_server(language, &other))
+        });
+        self.language_pending = pending;
     }
 
     /// Re-read the document and the folder's choices after both asynchronous reads.
@@ -221,7 +265,7 @@ impl ProjectHost {
         else {
             return;
         };
-        if !self.language_pending.iter().any(|request| request.inside)
+        if !self.language_pending.iter().any(|request| request.wanted)
             || !shop::language_index_ready(&root, cx)
         {
             return;
@@ -232,7 +276,7 @@ impl ProjectHost {
         let settings = &profile.settings;
         let pending = std::mem::take(&mut self.language_pending);
         for request in pending {
-            if !request.inside {
+            if !request.wanted {
                 self.language_pending.push(request);
                 continue;
             }

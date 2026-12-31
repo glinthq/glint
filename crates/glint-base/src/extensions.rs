@@ -218,6 +218,10 @@ fn pack_languages(listed: &[Listed]) -> Vec<Grammar> {
                 language: glint_syntax::textmate::Language::new(
                     files.id.clone(),
                     files.label.clone(),
+                    glint_syntax::textmate::Comments {
+                        line: files.comments.line.clone(),
+                        block: files.comments.block.clone(),
+                    },
                     grammar.scope_name.clone(),
                     sources.clone(),
                 ),

@@ -654,6 +654,30 @@ impl Document {
         self.grammar.as_ref()
     }
 
+    /// The language at `offset`: an embedded one inside its own part of the file.
+    pub(crate) fn language_at(&self, offset: usize) -> Option<LanguageId> {
+        self.syntax_tree()
+            .map(|tree| tree.language_at(offset))
+            .or(self.language)
+    }
+
+    /// The line and block comment tokens of `language`. A pack's own come first; it may
+    /// leave them to a language Glint knows by the same id.
+    pub(crate) fn comment_tokens(
+        &self,
+        language: Option<LanguageId>,
+    ) -> (Option<&str>, Option<(&str, &str)>) {
+        let pack = self.grammar.as_ref().map(|grammar| &grammar.comments);
+        let line = pack
+            .and_then(|comments| comments.line.as_deref())
+            .or_else(|| language?.line_comment());
+        let block = pack
+            .and_then(|comments| comments.block.as_ref())
+            .map(|(open, close)| (open.as_str(), close.as_str()))
+            .or_else(|| language?.block_comment());
+        (line, block)
+    }
+
     /// The language as presented to the person working with this document.
     pub fn language_name(&self) -> &str {
         self.grammar.as_ref().map_or_else(
@@ -1643,6 +1667,7 @@ mod textmate_tests {
         Language::new(
             "sample".into(),
             "Sample".into(),
+            Default::default(),
             "source.demo".into(),
             Arc::from([Arc::from(
                 r#"{"scopeName":"source.demo","patterns":[{"name":"keyword","match":"let"},{"name":"constant.numeric","match":"[0-9]+"}]}"#,
@@ -1757,6 +1782,7 @@ mod textmate_tests {
             let other = Language::new(
                 "sample".into(),
                 "Sample".into(),
+                Default::default(),
                 "source.demo".into(),
                 Arc::from([Arc::from(
                     r#"{"scopeName":"source.demo","patterns":[{"name":"comment","match":"let"}]}"#,
@@ -1771,5 +1797,31 @@ mod textmate_tests {
         });
         cx.run_until_parked();
         cx.update(|cx| assert!(doc.read(cx).syntax_tree().is_some()));
+    }
+
+    #[gpui_kit::test]
+    fn textmate_keeps_the_colors_of_a_line_while_it_is_typed(cx: &mut TestAppContext) {
+        let doc = cx.new(|cx| Document::new("let 7;", None, cx));
+        doc.update(cx, |doc, cx| {
+            doc.set_language_mode(None, Some(sample()), cx)
+        });
+        cx.run_until_parked();
+        // No worker has run yet: this is what the next frame draws.
+        let spans = doc.update(cx, |doc, cx| {
+            doc.edit(ChangeSet::insert(5, "1"), cx);
+            let mut spans = Vec::new();
+            doc.highlights_into(0..doc.len(), &mut spans);
+            spans
+                .into_iter()
+                .map(|s| (s.range, s.kind))
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            spans,
+            [
+                (0..3, HighlightKind::Keyword),
+                (4..6, HighlightKind::Number)
+            ]
+        );
     }
 }

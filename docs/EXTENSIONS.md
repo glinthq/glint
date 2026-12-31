@@ -286,7 +286,8 @@ manifest, its grammars and its licence and notices. Here is a complete manifest.
       "scopeName": "source.routes",
       "path": "routes.tmLanguage.json",
       "extensions": [".routes", ".api.routes"],
-      "filenames": ["Routesfile"]
+      "filenames": ["Routesfile"],
+      "comments": { "lineComment": "#" }
     }]
   }
 }
@@ -312,6 +313,11 @@ language ids must be unique within the pack. For an embedded grammar, declare
 only `scopeName` and `path`. A pattern can then include that scope. Each pack has
 its own registry, so an include cannot load a file or reach another pack.
 
+`comments` names the tokens that Toggle Line Comment and Toggle Block Comment write, as in a VS
+Code language configuration: `lineComment`, and `blockComment` with the opening and the closing
+token. Give at least one of them. Without `comments` the two commands do nothing in the language,
+unless Glint knows it by the same id.
+
 The scope in a file must match its declaration. A pack can name up to 32 grammar
 files, at most 2 MiB each and 4 MiB together. Glint checks them before replacing
 an installed version. The editor tokenizes lines in the background. Very long
@@ -332,12 +338,14 @@ match the file locally. It sends no file name, path or contents to the store.
 Only a compatible, available version marked as published by Glint can qualify.
 Extensions with code, connectors or unrelated contributions require manual
 installation. A server still needs Smart Mode and language servers enabled.
-The file stays open if the store is unavailable.
+The file stays open if the store is unavailable. A server the project or the person
+already has is used as it is, and nothing is installed for it.
 
 After a successful installation a notification names the file kind and the
 extension. Uninstalling it opts out for that id. To stop automatic installations
 altogether, set `"glint.extensions.autoInstallLanguages": false` in your user
-settings. A project cannot turn it back on.
+settings. `"extensions.ignoreRecommendations": true` stops them too, with every offer;
+a project's settings can say so for its folder. A project cannot turn either back on.
 
 ## MCP servers (connectors)
 

@@ -537,6 +537,7 @@ impl ProjectHost {
             .iter()
             .any(|(_, candidate)| *candidate == id);
         !(language && self.automatic_languages_enabled(cx))
+            && !self.recommendations_ignored(cx)
             && !self.language_settings(cx).disabled.contains(id)
             && glint_extensions_ui::extensions_store::offer_allowed(id, cx)
             && !self.lsp.offered.contains(id)

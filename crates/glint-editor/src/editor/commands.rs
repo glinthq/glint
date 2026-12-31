@@ -339,10 +339,8 @@ impl Editor {
         let token = {
             let doc = self.document.read(cx);
             let head = self.selections.primary().head;
-            doc.syntax_tree()
-                .map(|t| t.language_at(head))
-                .or(doc.language())
-                .and_then(|l| l.line_comment())
+            doc.comment_tokens(doc.language_at(head))
+                .0
                 .map(str::to_string)
         };
         let Some(token) = token else { return };
@@ -358,24 +356,17 @@ impl Editor {
         let (line, block) = {
             let doc = self.document.read(cx);
             let head = self.selections.primary().head;
-            let language = doc
-                .syntax_tree()
-                .map(|t| t.language_at(head))
-                .or(doc.language());
-            match language {
-                Some(l) => (l.line_comment(), l.block_comment()),
-                None => (None, None),
-            }
+            let (line, block) = doc.comment_tokens(doc.language_at(head));
+            (line.map(str::to_string), block.is_some())
         };
         match (line, block) {
             (Some(token), _) => {
-                let token = token.to_string();
                 self.edit(false, cx, |t, out| {
                     out.extend(t.toggle_line_comment(&token))
                 });
             }
-            (None, Some(_)) => self.toggle_block_comment(cx),
-            (None, None) => {}
+            (None, true) => self.toggle_block_comment(cx),
+            (None, false) => {}
         }
     }
 
@@ -383,16 +374,15 @@ impl Editor {
         let tokens = {
             let doc = self.document.read(cx);
             let head = self.selections.primary().head;
-            doc.syntax_tree()
-                .map(|t| t.language_at(head))
-                .or(doc.language())
-                .and_then(|l| l.block_comment())
+            doc.comment_tokens(doc.language_at(head))
+                .1
+                .map(|(open, close)| (open.to_string(), close.to_string()))
         };
         let Some((open, close)) = tokens else {
             return;
         };
         self.edit(false, cx, |t, out| {
-            out.extend(toggle_block_comment(t, open, close));
+            out.extend(toggle_block_comment(t, &open, &close));
         });
     }
 
