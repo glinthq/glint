@@ -674,7 +674,7 @@ fn a_new_task_runs_on_the_pc(cx: &mut TestAppContext) {
     let spec = std::fs::read_to_string(sent.task.join("spec.md")).expect("the spec here");
     assert_eq!(spec, "Say hello.\n");
     let prompt = sent.fakes.received(NEW, 1);
-    let copy = sent.copy().canonicalize().expect("the copy there");
+    let copy = sent.copy();
     assert!(prompt.contains(&copy.display().to_string()), "{prompt}");
     let here = sent.task.display().to_string();
     assert!(!prompt.contains(&here), "{prompt}");
