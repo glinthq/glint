@@ -358,6 +358,13 @@ pub(crate) fn scenes(_demo: &Demo) -> Vec<Scene> {
         fresh: true,
         ..scene("work-new-task-stage", stage)
     });
+    let mut reviewer = roles_steps(RolesShot::RolesProfiles);
+    reviewer.extend([step(|_, _, _| {}), click_on("task-role-review")]);
+    reviewer.push(step(|_, _, _| {}));
+    scenes.push(Scene {
+        fresh: true,
+        ..scene("work-roles-profiles-list", reviewer)
+    });
     scenes
 }
 

@@ -73,6 +73,19 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
             ..scene(name, send_steps(shot, locale))
         });
     }
+    // The list of Where of a task that runs on the PC: "Move to" over the machines.
+    for (name, locale) in [
+        ("send-where-list", glint_l10n::Locale::En),
+        ("ru-send-where-list", glint_l10n::Locale::Ru),
+    ] {
+        let mut steps = send_steps(SendShot::Where, locale);
+        steps.extend([click_on("task-where"), step(|_, _, _| {})]);
+        scenes.push(Scene {
+            fresh: true,
+            locale,
+            ..scene(name, steps)
+        });
+    }
     scenes.extend(page_scenes(open_files));
     scenes.extend(machine_scenes(open_files));
     scenes
