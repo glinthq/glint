@@ -290,7 +290,7 @@ impl Session {
                 let request = match request {
                     Ok(request) => request,
                     Err(error) => {
-                        this.publish(revision, Err(error.to_string()), cx);
+                        this.publish(revision, Err(error.into()), cx);
                         return None;
                     }
                 };
@@ -309,9 +309,9 @@ impl Session {
             let returned = job.await;
             let validated = cx
                 .background_spawn(async move {
-                    let value = returned.map_err(|why| why.to_string())?;
+                    let value = returned?;
                     View::read(value, &panel, |id| targets.get(id).copied())
-                        .map_err(|why| why.to_string())
+                        .map_err(anyhow::Error::from)
                 })
                 .await;
             this.update(cx, |this, cx| this.publish(revision, validated, cx))
@@ -360,7 +360,7 @@ impl Session {
         )
     }
 
-    fn publish(&mut self, revision: u64, view: Result<View, String>, cx: &mut Context<Self>) {
+    fn publish(&mut self, revision: u64, view: anyhow::Result<View>, cx: &mut Context<Self>) {
         if self.stopped {
             return;
         }
@@ -379,7 +379,7 @@ impl Session {
         let view = match view {
             Ok(view) => view,
             Err(error) => {
-                self.problem(error, cx);
+                self.problem(error.to_string(), cx);
                 if self.events.has_work() {
                     self.schedule(cx);
                 }
