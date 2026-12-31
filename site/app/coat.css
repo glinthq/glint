@@ -1,0 +1,424 @@
+/* What wears a theme and icons: the window, the sheet of samples and the cards of the packs. The colors (--c-*, --e, --a)
+   and the pictures (--p on a dark theme, --q on a light one) come from the sheets of /a/wear/ (lib/wardrobe.ts) and from
+   the script. `coat` is what the window wears, `wear-<id>` a pack's own. Without a picture there are Glint's own icons. */
+
+.cells {
+  --i: var(--p);
+}
+[data-light] .cells {
+  --i: var(--q);
+}
+/* One picture has every icon in a row. */
+:is(.cells, .x-swatch) [class^="ic"] {
+  display: inline-block;
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+  background: var(--i, url("../brand/samples-dark.png")) calc(var(--k, 0) * -1 * var(--ic)) 0 / calc(30 * var(--ic)) var(--ic) no-repeat;
+}
+:is([data-light] .cells, .x-swatch.on-light) [class^="ic"] {
+  background-image: var(--i, url("../brand/samples-light.png"));
+}
+.ic1 { --k: 1; }
+.ic2 { --k: 2; }
+.ic3 { --k: 3; }
+.ic4 { --k: 4; }
+.ic5 { --k: 5; }
+.ic6 { --k: 6; }
+.ic7 { --k: 7; }
+.ic8 { --k: 8; }
+.ic9 { --k: 9; }
+.ic10 { --k: 10; }
+.ic11 { --k: 11; }
+.ic12 { --k: 12; }
+.ic13 { --k: 13; }
+.ic14 { --k: 14; }
+.ic15 { --k: 15; }
+.ic16 { --k: 16; }
+.ic17 { --k: 17; }
+.ic18 { --k: 18; }
+.ic19 { --k: 19; }
+.ic20 { --k: 20; }
+.ic21 { --k: 21; }
+.ic22 { --k: 22; }
+.ic23 { --k: 23; }
+.ic24 { --k: 24; }
+.ic25 { --k: 25; }
+.ic26 { --k: 26; }
+.ic27 { --k: 27; }
+.ic28 { --k: 28; }
+.ic29 { --k: 29; }
+
+:is(.x-code, .x-win) i {
+  font-style: normal;
+}
+.k { color: var(--c-keyword); }
+.s { color: var(--c-string); }
+.f { color: var(--c-function); }
+.t { color: var(--c-type); }
+.n { color: var(--c-number); }
+.c { color: var(--c-comment); }
+
+/* ------------------------------------------------------------------ the window */
+
+.x-win {
+  --ic: 16px;
+  position: relative;
+  display: grid;
+  grid-template: 36px minmax(0, 1fr) 118px / var(--tree, 220px) minmax(0, 1fr);
+  gap: 0 8px;
+  height: var(--h, 560px);
+  padding: 0 8px 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-canvas);
+  color: var(--c-text);
+  font: 12.5px/20px var(--font-mono), ui-monospace, monospace;
+  box-shadow: 0 14px 28px -18px light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.8));
+  overflow: hidden;
+  user-select: none;
+}
+.x-win .w-title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--c-muted);
+}
+.x-win .w-fill {
+  flex: 1;
+}
+.x-win .w-name {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+}
+.x-win .w-dots {
+  display: flex;
+  gap: 8px;
+}
+.x-win .w-dots i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.x-win .w-dots :nth-child(2) {
+  background: #febc2e;
+}
+.x-win .w-dots :nth-child(3) {
+  background: #28c840;
+}
+.x-win .wb span {
+  display: inline-block;
+  width: 32px;
+  text-align: center;
+}
+.x-win .isl {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  background: var(--c-panel);
+  overflow: hidden;
+}
+.x-win .x-tree {
+  grid-row: 2 / 4;
+}
+.x-win .x-editor {
+  background: var(--c-editor);
+}
+.x-win .x-term {
+  margin-top: 8px;
+  background: var(--c-terminal);
+  color: var(--c-terminalText);
+}
+.x-win .tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--c-border);
+  background: var(--c-panel);
+  color: var(--c-muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.x-win .tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+.x-win .tab.on {
+  border-color: var(--c-border);
+  background: var(--c-selection);
+  color: var(--c-text);
+}
+.x-win .rows {
+  padding: 6px;
+}
+.x-win .row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.x-win .in {
+  padding-left: 22px;
+}
+.x-win .sel {
+  background: var(--c-selection);
+}
+.x-win .m > * {
+  color: var(--c-modified);
+}
+.x-win .a > * {
+  color: var(--c-added);
+}
+.x-win :is(u, s) {
+  text-decoration: none;
+}
+.x-win .row u {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.x-win .row b {
+  font-weight: 500;
+}
+.x-win .tw {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 10px;
+  color: var(--c-muted);
+}
+.x-win .tw::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid;
+  border-width: 0 1.3px 1.3px 0;
+  rotate: -45deg;
+}
+.x-win .open::before {
+  rotate: 45deg;
+}
+.x-win .no {
+  visibility: hidden;
+}
+.x-win .code {
+  padding: 10px 0;
+  overflow: hidden;
+}
+.x-win .cl {
+  display: block;
+  height: 21px;
+  line-height: 21px;
+  white-space: pre;
+}
+.x-win .cur {
+  background: var(--c-currentLine);
+}
+.x-win .cl s:first-child {
+  display: inline-block;
+  width: 46px;
+  padding-right: 16px;
+  color: var(--c-lineNumber);
+  text-align: right;
+}
+.x-win .v {
+  color: var(--c-property);
+}
+.x-win .caret {
+  display: inline-block;
+  width: 2px;
+  height: 16px;
+  background: var(--c-accent);
+  vertical-align: -3px;
+}
+.x-term pre {
+  padding: 8px 14px;
+  font: inherit;
+}
+.x-win .gn { color: var(--c-green); }
+.x-win .bl { color: var(--c-blue); }
+.x-win .yl { color: var(--c-yellow); }
+.x-win .cy { color: var(--c-cyan); }
+
+/* ------------------------------------------------------------------ the cards */
+
+.x-packs {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
+  gap: 16px;
+}
+.x-pack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+  scroll-margin: 100px 0 24px;
+}
+.x-pack:hover {
+  border-color: var(--input);
+}
+.x-pack:is(.coat, :has([aria-pressed="true"])) {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+:is(.x-code, .x-cells, .x-bare) {
+  border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--r-card) - 1px) calc(var(--r-card) - 1px) 0 0;
+  overflow: hidden;
+}
+.x-code {
+  padding: 16px;
+  background: var(--c-editor);
+  color: var(--c-text);
+  font: var(--code, 13px)/1.65 var(--font-mono), ui-monospace, monospace;
+}
+/* Its picture is asked for when the card comes near the screen: until then the browser does not look inside. */
+.x-cells {
+  --ic: 24px;
+  display: grid;
+  grid-template-columns: repeat(6, var(--ic));
+  justify-content: space-around;
+  align-content: space-between;
+  height: 128px;
+  padding: 16px 8px;
+  background: var(--c-panel);
+  content-visibility: auto;
+}
+.x-bare {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 96px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 32px;
+}
+.x-cap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  padding: 12px;
+}
+.x-packs .x-cap > :is(a, b) {
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.x-cap > small {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 24px;
+}
+/* A theme's dots or its one word have a line of their own, so that every card is as high. */
+[data-lights] .x-cap small {
+  flex-basis: 100%;
+}
+/* The whole card is the link, or the button. */
+.page .hit {
+  outline: 0;
+}
+button.hit {
+  position: absolute;
+  inset: 0;
+}
+.hit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-card);
+  cursor: pointer;
+}
+.hit:focus-visible::after {
+  outline: 2px solid var(--ring);
+  outline-offset: 5px;
+}
+.x-cap .dots {
+  position: relative;
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+}
+/* 24 px to aim at, 20 px to see. */
+.dots i {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--e) 50%, var(--a) 50%) padding-box;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.22));
+}
+.x-cap .dots {
+  z-index: 1;
+  pointer-events: none;
+}
+[data-ready] .x-cap .dots i {
+  cursor: pointer;
+  pointer-events: auto;
+}
+.dots [data-on] {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.x-cap .dots small {
+  flex-basis: auto;
+  margin-inline-start: 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+@container (max-width: 860px) {
+  .x-packs {
+    --columns: 2;
+    gap: 12px;
+  }
+  .x-code {
+    padding: 12px;
+    font-size: 10.5px;
+  }
+  .x-cells {
+    --ic: 18px;
+    height: 96px;
+    padding: 12px 4px;
+  }
+  .x-win {
+    height: var(--h, 420px);
+    grid-template: 36px minmax(0, 1fr) / 150px minmax(0, 1fr);
+    font-size: 11.5px;
+  }
+  .x-win .x-term {
+    display: none;
+  }
+  .x-win .x-tree {
+    grid-row: 2;
+  }
+  .x-win .cl s:first-child {
+    width: 34px;
+    padding-right: 10px;
+  }
+}

@@ -17,7 +17,8 @@ from pathlib import Path
 
 import chrome
 from harness import (
-    CATALOG_PAGES, CHANGELOG, GUIDE_PAGES, PAGES, RELEASED, SITE, UA, FakeSource, FakeStore, Server, release_of,
+    CATALOG_PAGES, CHANGELOG, DRESSED, FULL_STORE, GUIDE_PAGES, KIND_PAGES, PACK_PAGES, PAGES, PREVIEWS, RELEASED, SITE, UA, FakeSource,
+    FakeStore, Server, release_of,
 )
 
 
@@ -40,10 +41,10 @@ def main():
     if "--no-build" not in sys.argv:
         subprocess.run(["npm", "run", "build"], cwd=SITE, check=True, stdout=subprocess.DEVNULL)
     source = FakeSource(release_of("0.4.1"), CHANGELOG)
-    store = FakeStore()
-    server = Server(source, ready=RELEASED, store=store)
+    store = FakeStore(FULL_STORE, PREVIEWS)
+    server = Server(source, ready=[*RELEASED, *DRESSED], store=store)
     shots = []
-    for path in PAGES + ["/ru" + p for p in PAGES] + GUIDE_PAGES + CATALOG_PAGES + ["/extensions/figma/", "/ru/extensions/ruff/"]:
+    for path in PAGES + ["/ru" + p for p in PAGES] + GUIDE_PAGES + CATALOG_PAGES + KIND_PAGES + PACK_PAGES + ["/extensions/figma/", "/ru/extensions/ruff/"]:
         for width in (1440, 390):
             for scheme in ("dark", "light"):
                 shots.append((path, width, scheme, "mac"))

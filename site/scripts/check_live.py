@@ -34,6 +34,10 @@ STORE = os.environ.get("GLINT_STORE_SOURCE", "https://extensions.tryglint.dev").
 AGENT = "glint-site-check"
 
 
+# The kinds of extensions that have a page of their own.
+PAGED = ("themes", "icons", "connectors", "languages")
+
+
 class Failed(Exception):
     pass
 
@@ -61,15 +65,16 @@ def check(condition, message):
     print(f"ok  {message}")
 
 
-def store_ids():
-    """The extensions of the store's index that the site has to list, by the site's own rules (lib/store.ts): its
-    signature, its day, and what is withdrawn. Raises ValueError for an index that the site has to refuse."""
+def store_kinds():
+    """The extensions of the store's index that the site has to list, and the kind of each, by the site's own rules
+    (lib/store.ts): its signature, its day, and what is withdrawn. Raises ValueError for an index that the site has to
+    refuse."""
     script = """
         import { readFileSync } from "node:fs";
         import { parseIndex, storeKey } from "./lib/store.ts";
         try {
           const { extensions } = parseIndex(readFileSync(0, "utf8"), storeKey());
-          console.log(JSON.stringify(extensions.map(({ id }) => id)));
+          console.log(JSON.stringify(extensions.map(({ id, category }) => [id, category])));
         } catch (error) {
           console.error(error.message);
           process.exitCode = 1;
@@ -80,30 +85,58 @@ def store_ids():
     read = subprocess.run(["node", "--input-type=module", "-e", script], cwd=SITE, input=body, capture_output=True, timeout=60)
     if read.returncode:
         raise ValueError(read.stderr.decode().strip())
-    return set(json.loads(read.stdout))
+    return dict(json.loads(read.stdout))
 
 
 def check_catalog(origin):
     """The catalog names what the store's index has. A store that does not answer, or whose index
     cannot be trusted, is not this deploy's fault: the pages say so themselves, and nothing is
-    rolled back for it."""
+    rolled back for it. Nor for a ready set that the store does not have whole, or a pack whose
+    picture has not come: they are named."""
     if fetch(origin + "/extensions/", UA["mac"])[0] == 404:
         print("--  no catalog of extensions: a release from before it")
         return
     try:
-        names = store_ids()
+        kinds = store_kinds()
     except (OSError, ValueError) as error:
         print(f"--  the store has no index to compare the catalog with: {error}")
         return
-    for path in ("/extensions/", "/ru/extensions/"):
+
+    def lists(home, path, names, what):
+        """The page, which has to lead to each of `names`."""
         status, _, body = fetch(origin + path, UA["mac"])
         check(status == 200, f"{path} answers 200")
-        shown = set(re.findall(rf'href="{path}([a-z0-9-]+)/"', body.decode()))
+        text = body.decode()
         # The site reads the index every few minutes, so one published just now may not be there yet.
-        missing = sorted(names - shown)
-        check(len(missing) <= 1, f"{path} lists the store's {len(names)} extensions")
+        missing = sorted(names - set(re.findall(rf'href="{home}([a-z0-9-]+)/"', text)))
+        check(len(missing) <= 1, f"{path} lists the store's {len(names)} {what}")
         if missing:
             print(f"--  {path} does not have {missing[0]} yet")
+        return text
+
+    # A release from before the kinds has everything on one page, and going back to it is checked too.
+    by_kind = "tryglint.dev/extensions/connectors/<" in fetch(origin + "/sitemap.xml")[2].decode()
+    bare = set()
+    for home in ("/extensions/", "/ru/extensions/"):
+        if not by_kind:
+            lists(home, home, set(kinds), "extensions")
+            continue
+        text = lists(home, home, {name for name, kind in kinds.items() if kind not in PAGED}, "other extensions")
+        for sheet in re.findall(r'href="(/a/wear/[^"]+)"', text):
+            check(fetch(origin + sheet)[0] == 200, f"{sheet} answers 200")
+        for kind in PAGED:
+            names = {name for name, of in kinds.items() if of == kind}
+            # The themes of Open VSX that the site knows by itself are there without the store.
+            if names or kind == "themes":
+                text = lists(home, f"{home}{kind}/", names, kind)
+                bare |= {tag.group(1) for tag in re.finditer(r'<li [^>]*data-pack="([^"]+)"[^>]*>', text) if "data-bare" in tag.group()}
+    if by_kind:
+        sets = json.loads((SITE / "content" / "catalog.json").read_text(encoding="utf-8"))["sets"]
+        for each in sets:
+            if lacks := [name for name in (each["theme"], each["icons"]) if name not in kinds]:
+                print(f"--  the set {each['name']} is not shown: the store has no {' and no '.join(lacks)}")
+        for name in sorted(bare):
+            print(f"--  {name} has no picture yet")
 
 
 def main():

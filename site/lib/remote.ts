@@ -1,9 +1,10 @@
 // What the server reads from other addresses while it runs: the release and its notes, the extension
-// store's index, the stats' tracker.
+// store's index and its previews, the stats' tracker.
 //
 // A value is fresh for five minutes. Older, it is used at once while a new one is fetched in
 // the background, and a failed fetch keeps the last good value for up to a day. Before any
 // value has arrived, the pages go without it: nothing shows a number it does not have.
+// A source can have rules of its own (`SourceOptions`).
 
 const FRESH_MS = 5 * 60 * 1000;
 const STALE_MS = 24 * 60 * 60 * 1000;
@@ -18,6 +19,8 @@ type Entry<T> = {
   /** When the last fetch failed: the next waits `retryMs` after it. */
   failedAt: number;
   pending: Promise<T | null> | null;
+  /** A request has waited for the first value and went without it. */
+  waited: boolean;
 };
 
 type SourceOptions<T> = {
@@ -25,15 +28,34 @@ type SourceOptions<T> = {
   parse: (text: string) => T;
   fetchImpl?: typeof fetch;
   now?: () => number;
-  freshMs?: number;
+  /** How long a value is fresh, or how that follows from the value. */
+  freshMs?: number | ((value: T) => number);
   staleMs?: number;
   firstWaitMs?: number;
   retryMs?: number;
+  /** A larger body is a failed fetch, and is not read to its end. */
+  maxBytes?: number;
+  /** Once a request has waited for the first value in vain, no other waits for it. */
+  waitOnce?: boolean;
   /** Where a failed fetch is reported; console.error by default. */
   log?: (message: string) => void;
   /** What the log calls the value: `release source` by default. */
   name?: string;
 };
+
+/** The body as text, unless it is larger than `most` bytes. */
+async function read(response: Response, most: number): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  // Leaving the loop with an error cancels the rest of the body.
+  for await (const chunk of (response.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
+    size += chunk.byteLength;
+    if (size > most) throw new Error(`more than ${most} bytes`);
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
+}
 
 /**
  * A value read from `url`: `get()` answers with the freshest good value it has, by the rules
@@ -43,11 +65,11 @@ type SourceOptions<T> = {
 export function createSource<T>(options: SourceOptions<T>) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
-  const freshMs = options.freshMs ?? FRESH_MS;
+  const { freshMs = FRESH_MS } = options;
   const staleMs = options.staleMs ?? STALE_MS;
   const firstWaitMs = options.firstWaitMs ?? FIRST_WAIT_MS;
-  const retryMs = options.retryMs ?? Math.min(RETRY_MS, freshMs);
-  const entry: Entry<T> = { value: null, at: 0, failedAt: -Infinity, pending: null };
+  const retryMs = options.retryMs ?? Math.min(RETRY_MS, typeof freshMs === "number" ? freshMs : RETRY_MS);
+  const entry: Entry<T> = { value: null, at: 0, failedAt: -Infinity, pending: null, waited: false };
 
   function refresh(): Promise<T | null> {
     if (entry.pending) return entry.pending;
@@ -59,7 +81,7 @@ export function createSource<T>(options: SourceOptions<T>) {
           signal: AbortSignal.timeout(10_000),
         });
         if (!response.ok) throw new Error(`${options.url}: ${response.status}`);
-        const value = options.parse(await response.text());
+        const value = options.parse(await read(response, options.maxBytes ?? Infinity));
         entry.value = value;
         entry.at = now();
         entry.failedAt = -Infinity;
@@ -78,25 +100,30 @@ export function createSource<T>(options: SourceOptions<T>) {
 
   /** Whether the value may still be shown. */
   const usable = () => entry.value !== null && now() - entry.at < staleMs;
+  const fresh = (value: T) => now() - entry.at < (typeof freshMs === "number" ? freshMs : freshMs(value));
+  const mayTry = () => now() - entry.failedAt >= retryMs;
 
   return {
     async get(): Promise<T | null> {
       if (usable()) {
-        if (now() - entry.at >= freshMs && now() - entry.failedAt >= retryMs) {
-          void refresh();
-        }
+        if (!fresh(entry.value!) && mayTry()) void refresh();
         return entry.value;
       }
       // Nothing to show: wait a little for a value, then go without one.
-      if (!entry.pending && now() - entry.failedAt < retryMs) return null;
+      if (!entry.pending && !mayTry()) return null;
       const fetched = refresh();
+      if (options.waitOnce && entry.waited) return null;
       const timeout = new Promise<null>((resolve) => {
         const timer = setTimeout(() => resolve(null), firstWaitMs);
         timer.unref?.();
       });
       await Promise.race([fetched, timeout]);
-      return usable() ? entry.value : null;
+      if (usable()) return entry.value;
+      entry.waited = true;
+      return null;
     },
+    /** The last good value, without asking for a new one. */
+    peek: (): T | null => (usable() ? entry.value : null),
   };
 }
 

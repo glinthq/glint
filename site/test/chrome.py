@@ -57,7 +57,8 @@ EVENT_GUARD = 60
 HYDRATE_GUARD = 60
 
 # The keys the tests press, with the numbers Chrome knows them by.
-KEYS = {"Backspace": 8, "Enter": 13, "Escape": 27, "Tab": 9, "ArrowRight": 39}
+KEYS = {"Backspace": 8, "Enter": 13, "Escape": 27, "Tab": 9, "ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39,
+        "ArrowDown": 40, "Home": 36, "End": 35}
 
 
 def find_chrome():
@@ -211,7 +212,8 @@ class Tab(Session):
 
     def wait_hydrated(self):
         started = time.monotonic()
-        while not self.eval("(window.__reactEffects || 0) > 0"):
+        # A page of the catalog also waits for the script that its island brings.
+        while not self.eval("(window.__reactEffects || 0) > 0 && !document.querySelector('.x-room:not([data-ready])')"):
             if time.monotonic() - started > HYDRATE_GUARD:
                 raise TimeoutError(f"the page did not hydrate in {HYDRATE_GUARD} s")
             time.sleep(0.05)
@@ -224,9 +226,11 @@ class Tab(Session):
             raise RuntimeError(result["exceptionDetails"])
         return result["result"].get("value")
 
-    def click(self, selector):
+    def click(self, selector, scroll=True):
+        """Presses the middle of an element, which it scrolls to first unless the test has."""
         box = self.eval(
-            f"(() => {{ const e = document.querySelector({json.dumps(selector)}); e.scrollIntoView({{block: 'center'}});"
+            f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
+            f" if ({json.dumps(scroll)}) e.scrollIntoView({{block: 'center'}});"
             " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
         )
         for kind in ("mousePressed", "mouseReleased"):

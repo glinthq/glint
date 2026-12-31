@@ -23,11 +23,16 @@ const rightTools = <Tools icons={["bolt", "search", "bell", "gear"]} />;
 
 /** Window controls and project title shared by the landing page examples. The hero's names the
  * branch too, since picking a task there switches it. */
-export function TitleBar({ system, tools = false, branch = false }: { system: System; tools?: boolean; branch?: boolean }) {
-  return titleBar(shownSystem(system) === "mac", tools, branch);
+export function TitleBar({ system, name = "glint", tools = false, branch = false }: {
+  system: System;
+  name?: string;
+  tools?: boolean;
+  branch?: boolean;
+}) {
+  return titleBar(shownSystem(system) === "mac", name, tools, branch);
 }
 
-const titleBar = cache((mac: boolean, tools: boolean, branch: boolean) => {
+const titleBar = cache((mac: boolean, name: string, tools: boolean, branch: boolean) => {
   return (
     <div className="w-title">
       {mac ? (
@@ -35,7 +40,7 @@ const titleBar = cache((mac: boolean, tools: boolean, branch: boolean) => {
       ) : <span className="ib"><Menu size={15} /></span>}
       {tools ? leftTools : null}
       <span className="w-name">
-        glint
+        {name}
         {branch ? <span className="w-chip">
           {icon("branch")}
           {tasks.map(t => <span key={t.id} className={`example ex-${t.id}`}>{t.branch}</span>)}

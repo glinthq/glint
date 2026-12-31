@@ -1,7 +1,7 @@
-// Every page in each of its languages, with its hreflang alternates, and every extension of the
-// store, whose pages answer while the store's index is there.
+// Every page in each of its languages, with its hreflang alternates, and every kind and extension of
+// the store, whose pages answer while the store's index is there.
 import { ORIGIN } from "@/lib/addresses";
-import { CATALOG, CORE, GUIDE_PATHS, langsOf } from "@/lib/guides";
+import { CATALOG, CORE, GUIDE_PATHS, kindsIn, langsOf } from "@/lib/guides";
 import { LANG_INFO, pagePath } from "@/lib/langs";
 import { file } from "@/lib/respond";
 import { store } from "@/lib/sources";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const index = await store();
-  const catalog = index ? [CATALOG, ...index.extensions.map(({ id }) => `${CATALOG}${id}/`)] : [];
+  const catalog = index ? [CATALOG, ...[...kindsIn(index), ...index.extensions.map(({ id }) => id)].map((name) => `${CATALOG}${name}/`)] : [];
   const urls = [...CORE, ...GUIDE_PATHS, ...catalog].flatMap((path) => {
     const langs = langsOf(path);
     const alternates =

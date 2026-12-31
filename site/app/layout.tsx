@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { mono, sans } from "./fonts";
 import { ORIGIN } from "@/lib/addresses";
 import { ANALYTICS_TOKEN, STATS_WEBSITE } from "@/lib/content";
-import { LANG_INFO } from "@/lib/langs";
+import { CATALOG } from "@/lib/guides";
+import { LANG_INFO, pathInLang } from "@/lib/langs";
 import { icons } from "@/lib/meta";
 import { visit } from "@/lib/request";
 import { statsOf } from "@/lib/stats";
@@ -15,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const { lang, nonce } = await visit();
+  const { lang, path, nonce } = await visit();
   // Umami's tracker, from this origin, when the stats are on.
   const stats = statsOf(STATS_WEBSITE, process.env);
   return (
@@ -28,6 +29,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             src="/a/s.js"
             data-website-id={stats.website}
             data-host-url="/a"
+            // What is typed in the catalog's search goes along to another kind in the address, and to no statistic.
+            data-exclude-search={pathInLang(path).startsWith(CATALOG) ? "true" : undefined}
             nonce={nonce}
             suppressHydrationWarning
           />

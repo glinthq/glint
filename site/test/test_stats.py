@@ -14,7 +14,10 @@ import sys
 import time
 import unittest
 
-from harness import ALL_PAGES, REPO, SITE, STATS_ID, STORE, STATS_KEY, TRACKER, UA, FakeStore, SiteTest, fetch, site
+from harness import (
+    ALL_PAGES, CATALOG, CATALOG_LANGS, FULL_STORE, PREVIEWS, REPO, SITE, STATS_ID, STORE, STATS_KEY, TRACKER, UA, FakeStore, Quiet,
+    SiteTest, StandIn, base_of, fetch, prefix, site,
+)
 from page import SECURITY, Page
 
 
@@ -37,13 +40,14 @@ class Stats(SiteTest):
         return fetch(port or self.port, "/a/api/send", system="linux", method="POST", extra=extra, body=body)
 
     def test_the_tracker(self):
-        """Every page carries Umami's tracker once, from the site's own address. With the stats off there is
-        nothing of it."""
+        """Every page carries Umami's tracker once, from the site's own address. On the catalog's it is told to leave out
+        what follows an address, where the words of the search are. With the stats off there is nothing of it."""
         for path in ALL_PAGES + ["/nope/", "/ru/nope/"]:
             response = self.get(path)
             [tag] = trackers(response.text)
             self.assertIn(f"'nonce-{tag.pop('nonce')}'", response.header("content-security-policy"), path)
-            self.assertEqual(tag, {"defer": "", "src": "/a/s.js", "data-website-id": STATS_ID, "data-host-url": "/a"})
+            silent = {"data-exclude-search": "true"} if base_of(path).startswith(CATALOG) else {}
+            self.assertEqual(tag, {"defer": "", "src": "/a/s.js", "data-website-id": STATS_ID, "data-host-url": "/a", **silent}, path)
             self.assertIsNone(response.header("set-cookie"), path)
         # Umami's script byte for byte, kept for a day.
         for method, body in (("GET", TRACKER), ("HEAD", b"")):
@@ -198,7 +202,10 @@ class Stats(SiteTest):
         def check(why, port):
             done = run(site().store, "scripts/check_live.py", f"http://127.0.0.1:{port}")
             self.assertEqual(done.returncode, 0, f"{why}\n{done.stdout}{done.stderr}")
-            self.assertIn("/ru/extensions/ lists the store's 14 extensions", done.stdout, why)
+            for home in ("/extensions/", "/ru/extensions/"):
+                for kind, many in (("themes", 94), ("icons", 29), ("connectors", 10), ("languages", 4)):
+                    self.assertIn(f"{home}{kind}/ lists the store's {many} {kind}\n", done.stdout, why)
+            self.assertNotIn("--  ", done.stdout, why)
 
         def catalog(why, port, store, says, good=True):
             # Its part about the catalog alone: the rest was just checked.
@@ -225,8 +232,33 @@ class Stats(SiteTest):
         alone = self.server(store=empty).port
         catalog("no store", alone, empty, "the store has no index")
         catalog("an index the site has to refuse", alone, expired, "the index expired on 2026-12-01")
-        catalog("versions nobody is shown", self.port, early, "/ru/extensions/ lists the store's 14 extensions")
+        catalog("versions nobody is shown", self.port, early, "/ru/extensions/connectors/ lists the store's 10 connectors")
         catalog("a site without it", alone, site().store, "Failed: /extensions/ answers 200", good=False)
+        # What the store has not finished is named, and rolls nothing back; a pack that the site does not list does.
+        def a_store(*held):
+            store = FakeStore(*held)
+            self.addCleanup(store.close)
+            return store
+
+        lacking = a_store({**FULL_STORE, "extensions": [each for each in FULL_STORE["extensions"] if each["id"] != "icons-flexoki"]},
+                          {**PREVIEWS, "extensions": {name: pack for name, pack in PREVIEWS["extensions"].items() if name != "theme-nord"}})
+        port = self.server(store=lacking).port
+        for says in ("the set Flexoki is not shown: the store has no icons-flexoki\n", "theme-nord has no picture yet\n",
+                     "/extensions/icons/ lists the store's 28 icons\n"):
+            catalog("a store not finished", port, lacking, says)
+        catalog("a site that lists no packs", self.server(store=a_store()).port, site().store,
+                "Failed: /extensions/themes/ lists the store's 94 themes", good=False)
+
+        # A release from before the kinds has its one page, and going back to it is green.
+        class Before(Quiet):
+            def do_GET(self):
+                links = "".join(f'<a href="{self.path}{each["id"]}/">' for each in STORE["extensions"])
+                pages = {"/sitemap.xml": "<loc>https://tryglint.dev/extensions/figma/</loc>", **{prefix(lang) + CATALOG: links for lang in CATALOG_LANGS}}
+                self.answer(200 if self.path in pages else 404, "text/html", pages.get(self.path, "").encode())
+
+        before = StandIn(Before)
+        self.addCleanup(before.close)
+        catalog("a release from before the kinds", before.server_address[1], a_store(), "/ru/extensions/ lists the store's 14 extensions\n")
         self.assertEqual(len(self.umami.sent()), count, "it sends no event")
 
     def test_the_stats_check_here(self):

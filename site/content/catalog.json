@@ -1,0 +1,36 @@
+{
+  "sets": [
+    { "name": "Catppuccin", "theme": "theme-catppuccin", "icons": "icons-catppuccin" },
+    { "name": "Flexoki", "theme": "theme-flexoki", "icons": "icons-flexoki" },
+    { "name": "IntelliJ", "theme": "theme-intellij-new-ui", "icons": "icons-intellij" },
+    { "name": "Retro 98", "theme": "theme-retro-98", "icons": "icons-retro-98" },
+    { "name": "Christmas Aurora", "theme": "theme-christmas-aurora", "icons": "icons-christmas" },
+    { "name": "Monospace", "theme": "theme-monospace", "themeVariant": "Monospace Light", "icons": "icons-monospace" },
+    { "name": "New Year Lanterns", "theme": "theme-new-year-lanterns", "icons": "icons-lanterns" }
+  ],
+  "themes": [
+    "theme-catppuccin", "theme-solarized-light", "theme-gruvbox", "theme-github-defaults", "theme-tokyo-night",
+    "theme-rose-pine", "theme-dracula", "theme-one-dark-pro", "theme-nord", "theme-ayu", "theme-everforest",
+    "theme-vscode-defaults", "theme-kanagawa", "theme-monokai-pro-ce", "theme-night-owl", "theme-flexoki",
+    "theme-intellij-new-ui", "theme-claude", "theme-cobalt2", "theme-material-ocean", "theme-vesper",
+    "theme-solarized-dark", "theme-gruvbox-material", "theme-palenight", "theme-monospace", "theme-retro-98"
+  ],
+  "icons": [
+    "icons-material", "icons-catppuccin", "icons-symbols", "icons-intellij", "icons-flexoki", "icons-jetbrains",
+    "icons-charmed", "icons-monospace", "icons-claude", "icons-retro-98", "icons-omega"
+  ],
+  "pairs": {
+    "theme-catppuccin": "icons-catppuccin",
+    "theme-catppuccin-alternate": "icons-catppuccin",
+    "theme-flexoki": "icons-flexoki",
+    "theme-intellij-new-ui": "icons-intellij",
+    "theme-jb-style": "icons-jetbrains",
+    "theme-retro-98": "icons-retro-98",
+    "theme-christmas-aurora": "icons-christmas",
+    "theme-new-year-lanterns": "icons-lanterns",
+    "theme-monospace": "icons-monospace",
+    "theme-claude": "icons-claude",
+    "theme-claude-paper": "icons-claude-paper",
+    "theme-ascii-colors": "icons-ascii"
+  }
+}

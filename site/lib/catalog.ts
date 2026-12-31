@@ -4,10 +4,10 @@
 import en from "@/content/catalog.en.json";
 import ru from "@/content/catalog.ru.json";
 import known from "@/content/extensions.json";
-import themes from "@/content/themes.json";
 
 import type { Lang } from "./langs.ts";
 import { LOGOS, type Logo } from "./logos.ts";
+import { searchable } from "./search.ts";
 import { signIn, toolsOf, type Category, type Extension, type Index } from "./store.ts";
 
 /** The languages the catalog is written in. */
@@ -27,6 +27,15 @@ export function catalogName(lang: Lang): string | undefined {
 /** `text` with its `{names}` filled in. */
 export function fill(text: string, values: Record<string, string | number>): string {
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole));
+}
+
+const RULES = { en: new Intl.PluralRules("en"), ru: new Intl.PluralRules("ru") };
+const FORMS: Record<CatalogLang, Intl.LDMLPluralRule[]> = { en: ["one", "other"], ru: ["one", "few", "many"] };
+
+/** The form of `forms`, `{count} theme|{count} themes`, that goes with `count`. */
+export function plural(lang: CatalogLang, forms: string, count: number): string {
+  const all = forms.split("|");
+  return fill(all[FORMS[lang].indexOf(RULES[lang].select(count))] ?? all[all.length - 1], { count });
 }
 
 /** Words, and whether they are in English on a page in another language. */
@@ -52,11 +61,6 @@ export type Card = {
   find: string;
 };
 
-/** What the search compares: small letters, and «ё» as people type it, «е». */
-export function searchable(words: string[]): string {
-  return words.join(" ").toLowerCase().replaceAll("ё", "е");
-}
-
 export function cardOf(extension: Extension, lang: CatalogLang): Card {
   const { id, category, name, description, keywords } = extension;
   const { logo, files = [], ru: russian } = (Object.hasOwn(KNOWN, id) ? KNOWN[id] : {}) as Known;
@@ -75,7 +79,7 @@ export function cardOf(extension: Extension, lang: CatalogLang): Card {
     files,
     badge: category !== "connectors" ? undefined : ways.oauth ? t.badge_oauth : ways.token !== null ? t.badge_token : t.badge_none,
     tools: toolsOf(extension).map((tool) => ({ name: tool.name, description: say(own?.tools?.[tool.name], tool.description) })),
-    find: searchable([id, name, description, ...keywords, ...files, russian?.name ?? "", russian?.text ?? "", russian?.about ?? ""]),
+    find: searchable([id, name, description, ...keywords, ...files, russian?.name, russian?.text, russian?.about].filter(Boolean).join(" ")),
   };
 }
 
@@ -93,14 +97,3 @@ export function othersOf(card: Card, cards: Card[]): Card[] {
   const at = group.findIndex((it) => it.id === card.id);
   return [...group.slice(at + 1), ...group.slice(0, at)].slice(0, 4);
 }
-
-/** The themes of Open VSX picked for the catalog. The one at `i` is colored by `.th-<i + 1>` of app/themes.css. */
-export const THEMES = themes.map(({ id, name, search, light }, i) => ({
-  name,
-  /** What finds it in Glint: its name often does not. */
-  search,
-  light,
-  colors: `th-${i + 1}`,
-  href: `https://open-vsx.org/extension/${id.replace(".", "/")}`,
-  find: searchable([name, search, id, "theme тема", ...[en, ru].map((t) => (light ? t.light : t.dark))]),
-}));

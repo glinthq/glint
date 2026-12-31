@@ -8,21 +8,24 @@ import copy
 import getpass
 import gzip
 import json
+import math
 import re
 import struct
 import subprocess
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from harness import (
-    ALL_PAGES, CATALOG, CATALOG_LANGS, CATALOG_PAGES, CHANGELOG, EXTENSION_PAGES, GUIDE_PAGES, GUIDES, INDEXNOW_KEY, KEY_FILE, LANG_INFO, LANGS, MARKDOWN, OTHER_LANGS,
-    PAGES, REPOSITORY, SITE, STORE, TAG, FakeSource, FakeStore, SiteTest, base_of, fetch, lang_of, langs_of, plain,
-    prefix, release_of, strings,
+    ALL_PAGES, CATALOG, CATALOG_LANGS, CATALOG_PAGES, CATALOG_TEXTS, CHANGELOG, EXTENSION_PAGES, FULL_STORE,
+    GUIDE_PAGES, GUIDES, ICON_PACKS, INDEXNOW_KEY, KEY_FILE, KIND_PAGES, KINDS, LANG_INFO, LANGS, MARKDOWN,
+    OTHER_LANGS, PACK_PAGES, PACKS, PAGES, PICKED, PREVIEWS, REPOSITORY, SITE, STAYS, STORE, TAG, THEME_PACKS, THEMES,
+    FakeSource, FakeStore, SiteTest, base_of, fetch, lang_of, langs_of, plain, prefix, release_of, strings,
 )
 # harness.py puts scripts/ on the path.
-from assets import brand, fonts, languages as syntax, themes
+from assets import brand, fonts, languages as syntax
 from page import CSP, SECURITY, Page
 
 ALLOWED_HOSTS = {"tryglint.dev", "dl.tryglint.dev", "static.cloudflareinsights.com"}
@@ -53,10 +56,8 @@ COMMANDS = {"mac": "xattr -dr com.apple.quarantine /Applications/Glint.app",
             "windows": f"Get-FileHash $HOME\\Downloads\\{FILE['windows']}",
             "linux": "curl -fsSL https://tryglint.dev/install.sh | sh"}
 DOWNLOAD = "https://dl.tryglint.dev/download/"
-CATALOG_TEXTS = {lang: json.loads((SITE / "content" / f"catalog.{lang}.json").read_text(encoding="utf-8"))
-                 for lang in CATALOG_LANGS}
 KNOWN = json.loads((SITE / "content" / "extensions.json").read_text(encoding="utf-8"))
-THEMES = json.loads((SITE / "content" / "themes.json").read_text(encoding="utf-8"))
+DOTS = 8
 
 
 def links(node):
@@ -288,7 +289,7 @@ class Pages(SiteTest):
                 menu = [a for a in page.find(".navpill").find_all("a") if "l" in a.classes()]
                 # The catalog where the language has it. An extension's page is under it.
                 catalog = [(home + "extensions/", CATALOG_TEXTS[lang]["nav"],
-                            "page" if base == CATALOG else "true" if path in EXTENSION_PAGES else None)
+                            "page" if base == CATALOG else "true" if path in EXTENSION_PAGES + KIND_PAGES + PACK_PAGES else None)
                            for _ in (1,) if lang in CATALOG_LANGS]
                 self.assertEqual([(a.attrs["href"], a.text(), a.attrs.get("aria-current")) for a in menu],
                                  [(("" if path == home else home) + "#features", s["nav_features"], None), *catalog,
@@ -739,12 +740,13 @@ class Pages(SiteTest):
         """The files made for crawlers name every page, and only pages that answer."""
         self.assertEqual(self.get("/robots.txt").text,
                          "User-agent: *\nDisallow: /cdn-cgi/\nSitemap: https://tryglint.dev/sitemap.xml\n")
+        packs = [f"{prefix(lang)}{CATALOG}{pack}/" for pack in PACKS for lang in CATALOG_LANGS]
         entries = {}
         for block in re.findall(r"<url>.*?</url>", self.get("/sitemap.xml").text, re.S):
             path = re.search(r"<loc>https://tryglint\.dev([^<]+)</loc>", block)[1]
             entries[path] = re.findall(r'hreflang="([^"]+)" href="https://tryglint\.dev([^"]+)"', block)
         self.assertEqual(entries, {path: [(TAG[lang], prefix(lang) + base_of(path)) for lang in langs_of(base_of(path))]
-                                   + [("x-default", base_of(path))] for path in ALL_PAGES})
+                                   + [("x-default", base_of(path))] for path in {*ALL_PAGES, *packs}})
         self.assertRegex(INDEXNOW_KEY, r"^[0-9a-f]{32}$")
         self.assertEqual(self.get(KEY_FILE).text, INDEXNOW_KEY)
         llms = self.get("/llms.txt").text
@@ -787,7 +789,9 @@ class Pages(SiteTest):
         """Every answer has the security headers and its own caching."""
         kinds = {
             "private, no-cache": ALL_PAGES,
-            "public, max-age=31536000, immutable": sorted(references(self.page("/")) - {"/favicon.ico", "/a/s.js"}),
+            "public, max-age=31536000, immutable": sorted({ref for path in ("/", "/extensions/", "/extensions/icons-intellij/")
+                                                           for ref in references(self.page(path))} - {"/favicon.ico", "/a/s.js"})
+                                                   + [f"/a/wear/{name}.png" for name in PREVIEWS["pictures"]],
             "public, max-age=300": ["/llms.txt", "/install.sh", "/robots.txt", "/sitemap.xml", KEY_FILE] + MARKDOWN,
             "no-store": ["/nope/", "/lang/zh/"] + [f"/{lang}/nope/" for lang in OTHER_LANGS],
             None: ["/download/", "/install", "/ru", "/changelog", "/ru/download/"],
@@ -810,7 +814,23 @@ class Pages(SiteTest):
         # What a page needs is under a name with its hash, so that it can be kept for a year.
         for path in ALL_PAGES:
             for ref in references(self.page(path)) - {"/favicon.ico", "/a/s.js"}:
-                self.assertRegex(ref, r"^/_next/static/.*(^|[.\-_/])[0-9a-z_\-]{8,}\.[a-z0-9]+$", path)
+                self.assertRegex(ref, r"^/_next/static/.*(^|[.\-_/])[0-9a-z_\-]{8,}\.[a-z0-9]+$|^/a/wear/[0-9a-f]{12}[./]", path)
+        # What dresses the window is made by the server. A page that was open while the store changed asks by the old hash:
+        # it gets the colors of now, and nobody keeps them. A name that is nobody's is a 404.
+        [now] = {re.match(r"/a/wear/([0-9a-f]{12})", ref)[1] for ref in references(self.page(CATALOG)) if ref.startswith("/a/wear/")}
+        kinds = {".css": "text/css; charset=utf-8", "/theme-flexoki.css": "text/css; charset=utf-8",
+                 "/theme-flexoki.1.css": "text/css; charset=utf-8", "/icons-intellij.0.css": "text/css; charset=utf-8", ".json": "application/json"}
+        for rest, kind in kinds.items():
+            for name, cache in ((now, "public, max-age=31536000, immutable"), ("0" * 12, "no-store")):
+                response = self.get(f"/a/wear/{name}{rest}")
+                self.assertEqual((response.status, response.header("content-type"), response.header("cache-control")), (200, kind, cache), rest)
+                self.assertEqual({name: response.header(name) for name in SECURITY}, SECURITY, rest)
+            self.assertEqual(self.get(f"/a/wear/{now}{rest}").body, response.body, rest)
+        for name in (f"{now}/theme-flexoki.2.css", f"{now}/nope.css", f"{now}/theme-flexoki.css.json", f"{now}.txt", f"{now}/", "0" * 16 + ".png",
+                     "nope.css"):
+            response = self.get(f"/a/wear/{name}")
+            self.assertEqual(response.status, 404, name)
+            self.assertNotIn("immutable", response.header("cache-control") or "", name)
 
     def test_the_client_sets_no_status(self):
         """The marks that the proxy gives the server are the proxy's alone."""
@@ -881,9 +901,9 @@ class Pages(SiteTest):
             page = Page(text)
             # The release notes, a guide's sources and the catalog's themes may link anywhere, and say so with rel.
             marked = {a.attrs["href"] for a in page.find_all("a") if a.attrs.get("rel") == "nofollow noopener"}
-            if path in CATALOG_PAGES + EXTENSION_PAGES:
-                themes = {f"https://open-vsx.org/extension/{theme['id'].replace('.', '/')}" for theme in THEMES}
-                self.assertEqual(marked, themes if path in CATALOG_PAGES else set(), path)
+            if path.startswith(prefix(lang_of(path)) + CATALOG):
+                themes = {f"https://open-vsx.org/extension/{theme['id'].replace('.', '/')}" for theme in STAYS}
+                self.assertEqual(marked, themes if path in KIND_PAGES[:2] else set(), path)
             plain_text = {"https://schema.org", "https://www.apache.org/licenses/LICENSE-2.0", REPOSITORY}
             for url in set(re.findall(r"https?://[^\s\"'<>)\\]+", text)) - marked - plain_text:
                 self.assertIn(re.match(r"https?://([^/:]+)", url)[1], ALLOWED_HOSTS | {"www.w3.org"}, f"{path}: {url}")
@@ -901,27 +921,79 @@ class Pages(SiteTest):
     # ----------------------------------------------------------------- the catalog of extensions
 
     def cards(self, page, group):
-        """The extensions of a group of the catalog, by where they lead."""
-        part = page.find("#" + group)
-        return {a.attrs["href"]: a for a in part.find_all(lambda n: n.tag == "a" and "data-find" in n.attrs)} if part else {}
+        """The extensions of a group of the catalog that are no packs, by where they lead."""
+        parts = page.find_all(lambda n: n.attrs.get("data-group") == group)
+        return {a.attrs["href"]: a for part in parts for a in part.find_all(lambda n: n.tag == "a" and "data-find" in n.attrs)}
+
+    def packs(self, page, group):
+        """The cards of the packs of a kind, in their order, by the pack's id."""
+        parts = page.find_all(lambda n: n.attrs.get("data-group") == group)
+        return {li.attrs["data-pack"]: li for part in parts for li in part.find_all(lambda n: "data-pack" in n.attrs)}
+
+    def bar(self, page):
+        """The kinds in the bar: where each leads, what it says, and whether it is this page."""
+        return [(a.attrs["href"], a.text(), "aria-current" in a.attrs) for a in page.find(".x-kinds").find_all("a")]
+
+    def beside(self, page):
+        """What is offered beside the window of the first page."""
+        return [a.text() for a in page.find(".x-kits").find_all("a")]
+
+    def in_order(self, group, names):
+        """The packs of a kind as the catalog lists them: the picked ones first, then by name."""
+        first = [name for name in PICKED[group] if name in names]
+        rest = sorted(set(names) - set(first), key=lambda name: self.sorted_by(names[name]))
+        return first + rest
+
+    def sorted_by(self, name):
+        """A name as a reader looks for it: accents and case aside."""
+        return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().casefold()
+
+    def test_the_kinds(self):
+        """Every kind that has something has its page, in both languages. The rest is a 404."""
+        for lang in CATALOG_LANGS:
+            home, t = prefix(lang) + CATALOG, CATALOG_TEXTS[lang]
+            counts = {"themes": sum(map(len, THEME_PACKS.values())) + len(STAYS), "icons": len(ICON_PACKS), "connectors": 10, "languages": 4}
+            for kind in (None, *KINDS):
+                page = self.page(home + (f"{kind}/" if kind else ""))
+                self.assertEqual(self.bar(page), [(home, t["all"], not kind)] + [
+                    (f"{home}{name}/", f"{t[name]} {counts[name]}", name == kind) for name in KINDS], kind)
+                if not kind:
+                    continue
+                self.assertEqual(page.find("h1").text(), t[f"heading_{kind}"])
+                title, metas = page.head()
+                self.assertEqual((title, metas["description"]), (t[f"title_{kind}"], t[f"description_{kind}"]))
+            for kind in ("connectors", "languages"):
+                page = self.page(f"{home}{kind}/")
+                self.assertEqual([a.text() for a in self.cards(page, kind).values()],
+                                 [a.text() for a in self.cards(self.page(home), kind).values()], "as on the first page")
+                self.assertEqual(len(page.find_all(lambda n: "data-find" in n.attrs)), counts[kind], "and nothing else")
+                self.assertIsNone(page.find(".x-win"))
+            for path in ("nope/", "other/", "themes/nope/"):
+                response = self.get(home + path)
+                self.assertEqual((response.status, "no-store" in response.header("cache-control")), (404, True), path)
 
     def test_the_catalog(self):
-        """Every extension of the store once, in its category, with its name, what it does, its logo and how it is
-        signed in to; and the themes of Open VSX."""
+        """The first page has the sets, a shelf of themes and one of icons, and every connector and language with its name,
+        what it does, its logo and how it is signed in to."""
         connectors = [e["id"] for e in STORE["extensions"] if "mcpServers" in e["versions"][0]["manifest"]["contributes"]]
         others = [e["id"] for e in STORE["extensions"] if e["id"] not in connectors]
         self.assertEqual((len(connectors), len(others)), (10, 4))
         for lang in CATALOG_LANGS:
             page, t, home = self.page(prefix(lang) + CATALOG), CATALOG_TEXTS[lang], prefix(lang) + CATALOG
-            shown = {group: self.cards(page, group) for group in ("connectors", "languages", "themes", "other")}
-            self.assertEqual({group: len(cards) for group, cards in shown.items()},
-                             {"connectors": 10, "languages": 4, "themes": len({t["id"] for t in THEMES}), "other": 0})
+            self.assertEqual(self.beside(page), [each["name"] for each in PICKED["sets"]])
+            self.assertEqual(page.find(".x-kits").find("h2").text(), t["sets_title"])
+            window = t["window"].replace("{theme}", "Catppuccin Mocha").replace("{icons}", "Catppuccin Icons")
+            self.assertEqual([(n.attrs["role"], n.attrs["aria-label"]) for n in page.find_all(".x-win")], [("img", window)])
+            for group, count in (("themes", sum(map(len, THEME_PACKS.values())) + len(STAYS)), ("icons", len(ICON_PACKS))):
+                self.assertEqual(list(self.packs(page, group)), PICKED[group][:6])
+                [more] = page.find_all(lambda n: "data-more" in n.attrs and n.attrs["href"] == f"{home}{group}/")
+                self.assertEqual(more.text(), t[f"all_{group}"].replace("{count}", str(count)))
+            shown = {group: self.cards(page, group) for group in ("connectors", "languages", "other")}
             self.assertEqual(set(shown["connectors"]), {f"{home}{name}/" for name in connectors})
             self.assertEqual(set(shown["languages"]), {f"{home}{name}/" for name in others})
+            self.assertEqual(shown["other"], {})
             listed = page.find_all(lambda n: "data-find" in n.attrs)
-            self.assertEqual(len(listed), 14 + len(THEMES), "each once")
-            self.assertEqual([(int(b.find("span").text()), b.attrs["aria-pressed"]) for b in page.find(".x-cats").find_all("button")],
-                             [(len(listed), "true"), (10, "false"), (4, "false"), (len(THEMES), "false")])
+            self.assertEqual(len(listed), 14 + 6 + 6, "each once")
             for entry in STORE["extensions"]:
                 manifest, own = entry["versions"][0]["manifest"], KNOWN[entry["id"]]
                 card = {**shown["connectors"], **shown["languages"]}[f"{home}{entry['id']}/"]
@@ -936,45 +1008,137 @@ class Pages(SiteTest):
             badges = {href.split("/")[-2]: card.find(".badge").text() for href, card in shown["connectors"].items()}
             self.assertEqual(badges, {**dict.fromkeys(connectors, t["badge_oauth"]), "github": t["badge_token"],
                                       **dict.fromkeys(("context7", "playwright", "chrome-devtools"), t["badge_none"])})
-            names = [(a.find("b").text(), a.find("small").text(), a.find(".badge").text()) for a in listed if a.attrs["href"].startswith("https:")]
-            self.assertEqual(names, [(theme["name"], t["themes_find"].replace("{word}", theme["search"]), t["light" if theme["light"] else "dark"]) for theme in THEMES])
             self.assertIn(t["owners"], page.text())
             self.assertIn("⇧⌘X", page.find("kbd").text())
         self.assertIn("Ctrl+Shift+X", self.page(CATALOG, system="windows").find("kbd").text())
-        # The sheet has a class for each theme, made from the list.
-        self.assertEqual((SITE / "app" / "themes.css").read_text(encoding="utf-8"), themes.theme_sheet(THEMES),
-                         "run build_assets.py themes")
         ids = json.loads((SITE / "content" / "language-ids.json").read_text(encoding="utf-8"))
         self.assertEqual(ids, syntax.language_ids(), "run build_assets.py assets")
         self.assertEqual(list(CATALOG_TEXTS["en"]), list(CATALOG_TEXTS["ru"]))
         for key, value in CATALOG_TEXTS["en"].items():
-            marks = r"</?(?:kbd|b)>|\{\w+\}"
-            self.assertEqual(sorted(re.findall(marks, CATALOG_TEXTS["ru"][key])), sorted(re.findall(marks, value)), key)
+            # A number's forms are parted by |, two in English and three in Russian.
+            self.assertEqual(value.count("|") * 2, CATALOG_TEXTS["ru"][key].count("|"), key)
+            marks = r"</?(?:kbd|b|code)>|\{\w+\}"
+            for form in CATALOG_TEXTS["ru"][key].split("|"):
+                self.assertEqual(sorted(re.findall(marks, form)), sorted(re.findall(marks, value.split("|")[0])), key)
+        # What is picked by hand names what there is.
+        packs = {**THEME_PACKS, **ICON_PACKS}
+        named = {*PICKED["themes"], *PICKED["icons"], *PICKED["pairs"], *PICKED["pairs"].values(),
+                 *(each[part] for each in PICKED["sets"] for part in ("theme", "icons")), *(theme["instead"] for theme in THEMES if "instead" in theme)}
+        self.assertEqual(named - set(packs), set())
 
-    def a_store(self, index=STORE):
+    def test_the_lists_of_packs(self):
+        """A card for each pack, in the order of the catalog: its name, its variants, a dot for each up to eight."""
+        for lang in CATALOG_LANGS:
+            home, t = prefix(lang) + CATALOG, CATALOG_TEXTS[lang]
+            page = self.page(f"{home}themes/")
+            cards = self.packs(page, "themes")
+            names = {**{name: PACKS[name]["name"] for name in THEME_PACKS}, **{card: li.find("a").text() for card, li in cards.items() if card not in PACKS}}
+            self.assertEqual(sorted(li.find("a").text() for card, li in cards.items() if card not in PACKS), sorted(theme["name"] for theme in STAYS))
+            self.assertEqual(list(cards), self.in_order("themes", names))
+            for name, themes in THEME_PACKS.items():
+                card, light = cards[name], [str(int(theme["light"])) for theme in themes]
+                with self.subTest(lang=lang, pack=name):
+                    self.assertEqual((card.find("a").text(), card.find("a").attrs["href"]), (names[name], f"{home}{name}/"))
+                    self.assertEqual(card.attrs["data-names"], "|".join(theme["label"].removesuffix(" (Glint)") for theme in themes))
+                    self.assertEqual(card.attrs["data-lights"], "".join(light))
+                    self.assertNotIn("hidden", card.attrs)
+                    dots = card.find(".dots")
+                    if len(themes) == 1:
+                        self.assertIsNone(dots)
+                        self.assertEqual(card.find("small").text(), t["light_theme" if light == ["1"] else "dark_theme"])
+                    else:
+                        self.assertEqual(len(dots.find_all("i")), min(len(themes), DOTS))
+                        self.assertEqual(dots.find("small").text(), f"+{len(themes) - DOTS}" if len(themes) > DOTS else "")
+                        self.assertTrue(dots.attrs["aria-label"].startswith(f"{len(themes)} "))
+            self.assertEqual(max(map(len, THEME_PACKS.values())), 24, "one has more than eight")
+            for theme in STAYS:
+                [card] = [li for card, li in cards.items() if card not in PACKS and li.find("a").text() == theme["name"]]
+                self.assertEqual((card.find(".badge").text(), card.attrs["data-word"]), ("Open VSX", theme["search"]))
+            page = self.page(f"{home}icons/")
+            cards = self.packs(page, "icons")
+            self.assertEqual(list(cards), self.in_order("icons", {name: PACKS[name]["name"] for name in ICON_PACKS}))
+            for name, variants in ICON_PACKS.items():
+                size = cards[name].find("small").text()
+                self.assertEqual(int(size.split()[0]), len(variants) if len(variants) > 1 else variants[0]["count"], name)
+                self.assertEqual(len(cards[name].find(".x-cells").find_all("i")), 18, name)
+            # The window has the first set on, and beside it is where that stands in the list.
+            for kind, name, place in (("themes", "Catppuccin", f"1 # {len(THEME_PACKS) + len(STAYS)}"), ("icons", "Catppuccin Icons", f"2 # {len(ICON_PACKS)}")):
+                stage = self.page(f"{home}{kind}/").find(".x-stage")
+                self.assertEqual(stage.find("h2").text(), name)
+                self.assertEqual(stage.find(lambda n: "data-place" in n.attrs).text(), place.replace("#", t["place"].split()[1]))
+                self.assertEqual(len(stage.find_all(lambda n: "data-chip" in n.attrs)), 4 if kind == "themes" else 1)
+                self.assertEqual(stage.find("code").text(), "theme-catppuccin" if kind == "themes" else "icons-catppuccin")
+            self.assertEqual(len(self.page(f"{home}icons/").find(".x-samples").find_all("i")), 30)
+
+    def a_store(self, index=STORE, previews=None):
         """A store of a test's own, and a site that reads it."""
-        store = FakeStore(index)
+        store = FakeStore(index, previews)
         self.addCleanup(store.close)
         return store, self.server(store=store).port
 
-    def test_the_catalog_follows_the_store(self):
-        """What is published or withdrawn is on the site with no new build."""
+    def test_the_open_vsx_themes_give_way(self):
+        """A theme of Open VSX is there until the store's own can be tried on. No build stands between."""
         store, port = self.a_store()
+        t = CATALOG_TEXTS["en"]
+        everything = {theme["name"] for theme in THEMES}
+
+        def tried(page):
+            """The themes that can be tried on, by name."""
+            return [li.find("a").text() for li in self.packs(page, "themes").values() if "data-bare" not in li.attrs]
+
+        themes, page = Page(fetch(port, f"{CATALOG}themes/").text), Page(fetch(port, CATALOG).text)
+        self.assertEqual(set(tried(themes)), everything)
+        self.assertEqual([href for href, _, _ in self.bar(page)], [f"{CATALOG}{kind}" for kind in ("", "themes/", "connectors/", "languages/")])
+        self.assertEqual(fetch(port, f"{CATALOG}icons/").status, 404)
+        # No set is whole, so themes stand there, with Glint's own icons.
+        self.assertEqual(page.find(".x-kits").find("h2").text(), t["tries_title"])
+        self.assertEqual(self.beside(page), tried(themes)[:7])
+        self.assertIn(t["own_icons"], page.find(".x-win").attrs["aria-label"])
+        # The packs without their pictures: a letter for each, and nothing of the 24 is gone.
+        store.index = copy.deepcopy(FULL_STORE)
+        self.until("the packs", lambda: "/extensions/icons/" in fetch(port, "/sitemap.xml").text)
+        for kind, packs in (("themes", THEME_PACKS), ("icons", ICON_PACKS)):
+            page = Page(fetch(port, f"{CATALOG}{kind}/").text)
+            bare = {name: li for name, li in self.packs(page, kind).items() if "data-bare" in li.attrs}
+            self.assertEqual(set(bare), set(packs))
+            self.assertEqual({li.find(".x-bare").text() for li in bare.values()}, {PACKS[name]["name"][0].upper() for name in packs})
+            self.assertEqual(set(tried(page)), everything if kind == "themes" else set())
+            self.assertEqual(len(page.find_all(".x-cells") + page.find_all(".x-code")), len(tried(page)), "nothing is invented")
+        page = Page(fetch(port, f"{CATALOG}theme-flexoki/").text)
+        self.assertEqual((page.find("h1").text(), page.find(".x-win")), ("Flexoki", None))
+        # And with them.
+        store.previews = copy.deepcopy(PREVIEWS)
+        self.until("the pictures", lambda: "vsx_dracula" not in fetch(port, f"{CATALOG}themes/").text)
+        page = Page(fetch(port, f"{CATALOG}themes/").text)
+        still = [li.find("a").text() for name, li in self.packs(page, "themes").items() if name not in PACKS]
+        self.assertEqual(set(still), {theme["name"] for theme in STAYS})
+        self.assertEqual((len(still), len(tried(page))), (5, len(THEME_PACKS) + 5))
+        self.assertEqual(self.beside(Page(fetch(port, CATALOG).text)), [each["name"] for each in PICKED["sets"]])
+
+    def test_the_catalog_follows_the_store(self):
+        """What is published or withdrawn is on the site with no new build, and its picture when that comes."""
+        store, port = self.a_store(previews=PREVIEWS)
         index = copy.deepcopy(STORE)
         added = copy.deepcopy(next(e for e in index["extensions"] if e["id"] == "linear"))
         added["id"] = added["versions"][0]["manifest"]["id"] = "newcomer"
         added["versions"][0]["manifest"]["name"] = "Newcomer"
-        index["extensions"].append(added)
+        pack = copy.deepcopy(next(e for e in FULL_STORE["extensions"] if e["id"] == "theme-nord"))
+        pack["id"] = pack["versions"][0]["manifest"]["id"] = "theme-new"
+        pack["versions"][0]["manifest"]["name"] = "New Colors"
+        index["extensions"] += [added, pack]
         index["withdrawn"] = [{"id": "figma", "versions": ["*"], "reason": "A test.", "date": "2026-12-29"}]
         self.assertEqual((fetch(port, "/extensions/newcomer/").status, fetch(port, "/extensions/figma/").status), (404, 200))
         store.index = index
         self.until("the new index", lambda: "/extensions/newcomer/" in fetch(port, "/sitemap.xml").text)
         for lang in CATALOG_LANGS:
             home = prefix(lang) + CATALOG
-            cards = self.cards(Page(fetch(port, home).text), "connectors")
+            page = Page(fetch(port, home).text)
+            cards = self.cards(page, "connectors")
             self.assertIn(f"{home}newcomer/", cards)
             self.assertNotIn(f"{home}figma/", cards)
             self.assertEqual(len(cards), 10)
+            card = self.packs(Page(fetch(port, f"{home}themes/").text), "themes")["theme-new"]
+            self.assertEqual((card.find(".x-bare").text(), card.find("a").text()), ("N", "New Colors"))
             response = fetch(port, f"{home}newcomer/")
             self.assertEqual((response.status, Page(response.text).find("h1").text()), (200, "Newcomer"))
             response = fetch(port, f"{home}figma/")
@@ -982,12 +1146,21 @@ class Pages(SiteTest):
             self.assertEqual((response.status, page.find("html").attrs["lang"]), (404, lang))
             self.assertIn(plain(strings(lang)["nf_heading"]), page.text())
         self.assertNotIn("/extensions/figma/", fetch(port, "/sitemap.xml").text)
+        store.previews["extensions"]["theme-new"] = PREVIEWS["extensions"]["theme-nord"]
+        self.until("its picture", lambda: "wear-theme-new" in fetch(port, "/extensions/themes/").text)
+        self.assertIsNotNone(Page(fetch(port, "/extensions/theme-new/").text).find(".x-win"))
+        # A file that goes bad, or away, takes no picture with it.
+        for bad in ({**PREVIEWS, "format": 2}, None):
+            store.previews, before = bad, store.asked.count("/previews.json")
+            index["extensions"][-1]["versions"][0]["manifest"]["version"] = "1.0.1"
+            self.until("another look at the file", lambda: fetch(port, CATALOG).status == 200 and store.asked.count("/previews.json") > before + 1)
+            self.assertIn("wear-theme-new", fetch(port, "/extensions/themes/").text)
 
     def test_without_the_store(self):
         """With no index the pages say so, and list nothing."""
         store, port = self.a_store(None)
         for lang in CATALOG_LANGS:
-            for path in (CATALOG, "/extensions/figma/", "/extensions/nope/"):
+            for path in (CATALOG, "/extensions/themes/", "/extensions/connectors/", "/extensions/figma/", "/extensions/nope/"):
                 response = fetch(port, prefix(lang) + path)
                 page = Page(response.text)
                 self.assertEqual(response.status, 503, path)
@@ -1019,7 +1192,8 @@ class Pages(SiteTest):
             [card] = self.cards(page, "other").values()
             self.assertEqual((card.find(".x-letter").text(), card.find("b").text(), card.find("small").text()),
                              ("Z", "zeta <b>", "Holograms & more."))
-            self.assertEqual([(b.text()) for b in page.find(".x-cats").find_all("button")][-1], f"{t['other']} 1")
+            self.assertEqual([href for href, _, _ in self.bar(page)][-1], f"{prefix(lang)}/extensions/languages/", "a shelf without an address")
+            self.assertIn(t["other_lead"], page.find("#other").find("h2").text())
             foreign = [n.text() for n in card.find_all(lambda n: n.attrs.get("lang") == "en")]
             self.assertEqual(foreign, ["Holograms & more."] if lang == "ru" else [])
             page = Page(fetch(port, prefix(lang) + "/extensions/zeta/").text)
@@ -1080,6 +1254,62 @@ class Pages(SiteTest):
                          "Downloads ruff-x86_64-pc-windows-msvc.zip 0.17.6 (10.3 MB) from github.com, SHA-256 checked")
         self.assertIn("Windows (x86-64)", page.find("main").text())
 
+    def test_a_packs_page(self):
+        """A pack of themes or icons: the window that wears it, a card for each variant, how to install it, whose it is and
+        what is like it."""
+        for path in PACK_PAGES:
+            lang, name = lang_of(path), path.split("/")[-2]
+            page, t, home = self.page(path), CATALOG_TEXTS[lang], prefix(lang) + CATALOG
+            says, themes, variants = PACKS[name], THEME_PACKS.get(name), THEME_PACKS.get(name) or ICON_PACKS[name]
+            kind, first = "themes" if themes else "icons", variants[0]["label"].removesuffix(" (Glint)")
+            with self.subTest(path=path):
+                self.assertEqual([(a.attrs["href"], a.text()) for a in page.find(".x-path").find_all("a")],
+                                 [(home, t["nav"]), (f"{home}{kind}/", t[kind])])
+                self.assertEqual((page.find("h1").text(), page.find(".x-path").find("span").text()), (says["name"], says["name"]))
+                line = page.find(".x-about").text()
+                if themes and len(themes) == 1:
+                    self.assertEqual(line, t["pack_themes_light" if themes[0]["light"] else "pack_themes_one"])
+                else:
+                    self.assertIn(int(line.split()[0]), [len(variants)] if themes else [icons["count"] for icons in variants])
+                title, metas = page.head()
+                self.assertEqual(title, t[f"pack_title_{kind}"].replace("{name}", says["name"]))
+                self.assertIn(line, metas["description"])
+                [window] = page.find_all(".x-win")
+                self.assertIn(first if themes else says["name"], window.attrs["aria-label"])
+                # It wears the pack's first variant: the last of its sheets that has a place for it.
+                sheets = [n.attrs["href"] for n in page.find("head").find_all(lambda n: n.attrs.get("rel") == "stylesheet") if "/a/wear/" in n.attrs["href"]]
+                self.assertIn(f"{name}.0.css", {sheet.split("/")[-1] for sheet in sheets})
+                tries = page.find_all(lambda n: "data-try" in n.attrs)
+                cards = [card for card in page.find_all(".x-pack") if card.find("button")]
+                self.assertEqual([(card.find("b").text(), card.find("button").attrs["aria-pressed"]) for card in cards],
+                                 [(each["label"].removesuffix(" (Glint)"), "true" if not n else "false") for n, each in enumerate(variants)]
+                                 if len(variants) > 1 else [])
+                self.assertTrue(all("scripted" in each.classes() for each in tries), "a button needs a script")
+                self.assertEqual([li.text() for li in page.find(".x-steps").find_all("li")],
+                                 [plain(t["step_open"]), plain(t["step_install"].replace("{id}", name)), t["step_theme" if themes else "step_icons"]])
+                facts = [dd.text() for dd in page.find(".x-facts").find_all("dd")]
+                self.assertTrue(facts[1].startswith("1.0.0") and "2026" in facts[1], facts[1])
+                self.assertEqual([facts[0], *facts[2:]], ["Glint", t["fact_newer"].replace("{version}", "0.5.0"), says["license"],
+                                                          t["fact_colors" if themes else "fact_pictures"]])
+                self.assertIn(says["description"], page.text())
+                like = [a.attrs["href"].split("/")[-2] for card in page.find_all(".x-pack") for a in card.find_all("a")]
+                order = [pack for pack in self.packs(self.page(f"{home}{kind}/"), kind) if pack in PACKS]
+                self.assertEqual(like, self.nearest(name) if themes else order[order.index(name) + 1:][:3])
+                self.assertEqual(page.find_all(lambda n: "data-find" in n.attrs), [], "nothing to search here")
+
+    def nearest(self, name):
+        """The three packs with the theme nearest to the first one of `name`, by the editor's ground, three times as
+        heavy, and its keywords, strings and functions."""
+        def far(one, other):
+            total = 0
+            for color, weight in (("editor", 3), ("keyword", 1), ("string", 1), ("function", 1)):
+                at = PREVIEWS["colors"].index(color) * 6
+                (a, b) = ([int(theme["colors"][at + i:at + i + 2], 16) for i in (0, 2, 4)] for theme in (one, other))
+                total += weight * math.dist(a, b)
+            return total
+        return sorted((pack for pack in THEME_PACKS if pack != name),
+                      key=lambda pack: min(far(THEME_PACKS[name][0], theme) for theme in THEME_PACKS[pack]))[:3]
+
     # ----------------------------------------------------------------- fonts, weight and motion in the CSS
 
     def test_a_glyph_for_every_character(self):
@@ -1128,10 +1358,16 @@ class Pages(SiteTest):
                 for system in ("mac", "windows", "linux", "iphone"):
                     self.assertLessEqual(len(gzip.compress(self.get(path, system=system).body, 9)), 40_000,
                                          f"{path}: HTML for {system}")
-            sheets = [len(gzip.compress(self.get(link.attrs["href"]).body, 9))
-                      for link in Page(response.text).find_all(lambda n: n.attrs.get("rel") == "stylesheet")]
-            self.assertTrue(sheets)
-            self.assertLessEqual(sum(sheets), 12_000, f"{path}: CSS")
+            page = Page(response.text)
+            sheets = {link.attrs["href"]: len(gzip.compress(self.get(link.attrs["href"]).body, 9))
+                      for link in page.find_all(lambda n: n.attrs.get("rel") == "stylesheet")}
+            worn = sum(size for href, size in sheets.items() if href.startswith("/a/wear/"))
+            self.assertGreater(len(sheets), 1 if worn else 0)
+            # The pages with a window have its rules too, and beside them the colors of what is tried on.
+            self.assertLessEqual(sum(sheets.values()) - worn, 14_000 if page.find(".x-win") else 12_000, f"{path}: CSS")
+            self.assertLessEqual(worn, 9_000, f"{path}: the colors")
+        [table] = {re.search(r"/a/wear/[0-9a-f]{12}\.json", self.get(CATALOG).text)[0]}
+        self.assertLessEqual(len(gzip.compress(self.get(table).body, 9)), 30_000, "the colors for the script")
         self.assertLess(sum(file.stat().st_size for file in (SITE / "app" / "fonts").glob("*.woff2")), 120_000, "fonts")
         pictures = [file.stat().st_size for file in (SITE / ".next" / "static").rglob("*")
                     if file.suffix in (".webp", ".avif", ".png", ".svg", ".jpg")]

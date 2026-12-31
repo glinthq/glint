@@ -1,0 +1,337 @@
+@import "./catalog.css";
+@import "./coat.css";
+
+/* The pages that try things on: every kind, the themes and the icons. */
+
+/* ------------------------------------------------------------------ the first page */
+
+.x-hero {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 32px;
+  margin-top: 32px;
+}
+.x-kits {
+  min-width: 0;
+}
+.x-kits h2 {
+  color: var(--foreground);
+  font-size: 24px;
+  line-height: 1.2;
+}
+.x-kits p {
+  margin: 8px 0 12px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.x-kits ul {
+  display: grid;
+  gap: 4px;
+}
+.page .x-kits a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-card);
+  font-size: 14px;
+  text-decoration: none;
+}
+.page .x-kits a:hover {
+  background: var(--muted);
+}
+.page .x-kits :is([aria-pressed="true"], [data-on]:not([aria-pressed="false"])) {
+  border-color: var(--input);
+  background: var(--card);
+}
+.x-swatch {
+  --ic: 16px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 64px;
+  height: 36px;
+  border: 1px solid var(--c-border, var(--border));
+  border-radius: var(--r-sm);
+  background: var(--c-panel, var(--c-editor));
+}
+.x-group > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-bottom: 24px;
+}
+.x-group > header .lead {
+  margin: 0;
+}
+.x-group > header a {
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------------ the list and the window */
+
+.x-split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: 32px;
+  align-items: start;
+  padding-top: 12px;
+}
+.x-split .x-packs {
+  --columns: 2;
+  --code: 11.5px;
+}
+.x-grounds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.page button.chip {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.page button.chip:hover {
+  border-color: var(--input);
+}
+.page button.chip[aria-pressed="true"] {
+  border-color: var(--foreground);
+  color: var(--foreground);
+}
+.x-stage {
+  --h: clamp(300px, var(--vh) - 330px, 600px);
+  position: sticky;
+  top: 88px;
+  min-width: 0;
+}
+.x-worn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+}
+.x-worn h2 {
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 30px;
+  line-height: 40px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.x-worn .badge {
+  flex: none;
+}
+.x-turn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.x-turn small {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.x-turn button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-btn);
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+}
+.x-turn button:hover {
+  border-color: var(--input);
+}
+/* As high with one variant as with twenty-four. It is wider than the window by the space for the focus ring. */
+.x-chips {
+  position: relative;
+  inset-inline-start: -4px;
+  display: flex;
+  width: calc(100% + 8px);
+  gap: 8px;
+  height: 48px;
+  margin: 8px 0;
+  padding: 4px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.x-chips .chip {
+  flex: none;
+}
+.x-chips .chip:has(i) {
+  padding-inline-start: 4px;
+}
+.x-icons {
+  --h: clamp(140px, var(--vh) - 512px, 420px);
+}
+.x-icons .x-win {
+  grid-template-rows: 36px minmax(0, 1fr) 0;
+}
+.x-icons .x-term {
+  display: none;
+}
+.x-samples {
+  --ic: 20px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--c-border);
+  border-radius: 14px;
+  background: var(--c-panel);
+  color: var(--c-text);
+  font: 12px/20px var(--font-mono), ui-monospace, monospace;
+}
+.x-samples span {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.x-samples u {
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.x-below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+/* Always two rows, so that a long name changes no height. */
+.x-below p {
+  flex: 1 0 100%;
+}
+.x-below [data-to] {
+  margin-inline-start: auto;
+}
+
+@container (max-width: 1180px) {
+  .x-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .x-kits ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .page .x-kits a {
+    padding-inline-end: 12px;
+  }
+  .x-split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+  .x-split .x-packs {
+    --columns: 1;
+  }
+  .x-stage {
+    top: 144px;
+    --h: clamp(260px, var(--vh) - 390px, 600px);
+  }
+  .x-icons {
+    --h: clamp(140px, var(--vh) - 624px, 420px);
+  }
+  .x-samples {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .x-split .x-pack {
+    scroll-margin-top: 156px;
+  }
+}
+/* On a phone the window is at the top, and the list goes under it. */
+@container (max-width: 860px) {
+  .x-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding-top: 0;
+  }
+  .x-split .x-packs {
+    --columns: 2;
+  }
+  .x-split .x-pack {
+    scroll-margin-top: 400px;
+  }
+  .x-stage {
+    --h: 214px;
+    top: 0;
+    z-index: 5;
+    order: -1;
+    padding: 8px 0 12px;
+    background: var(--background);
+    box-shadow: 0 0 0 100vmax var(--background);
+    clip-path: inset(0 -100vmax);
+  }
+  .x-stage::after {
+    content: "";
+    position: absolute;
+    inset: auto calc(var(--gutter) * -1) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .x-stage .x-win {
+    grid-template: 32px minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .x-stage .x-tree,
+  .x-icons .x-win,
+  .x-below p {
+    display: none;
+  }
+  .x-worn {
+    height: 32px;
+    gap: 8px;
+  }
+  .x-worn h2 {
+    font-size: 24px;
+    line-height: 32px;
+  }
+  .x-chips {
+    margin: 4px 0;
+  }
+  .x-samples {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 10px;
+    height: 214px;
+    margin: 0;
+    padding: 6px 12px;
+    font-size: 11px;
+    --ic: 16px;
+  }
+  .x-below {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    height: 32px;
+    margin-top: 12px;
+    font-size: 13px;
+  }
+  .page .x-below .x-button {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  [data-searching] .x-stage {
+    display: none;
+  }
+}
+/* A phone on its side has no room for a window that stays. */
+@media (max-height: 560px) {
+  @container (max-width: 960px) {
+    .x-stage {
+      position: static;
+    }
+  }
+}

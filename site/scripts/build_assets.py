@@ -4,7 +4,7 @@
 
     python3 site/scripts/build_assets.py assets     # everything below, then the files are committed
     python3 site/scripts/build_assets.py previews   # only the link previews (app/og*.png)
-    python3 site/scripts/build_assets.py themes     # the catalog's themes, from Open VSX; Python alone is enough
+    python3 site/scripts/build_assets.py themes     # the catalog's themes, from Open VSX; Python and cargo
 
 `assets` (each step is a module of assets/):
   - renders the one-window-chats scene for the social link previews only;
@@ -16,7 +16,8 @@
     (scripts/look.ts).
 
 `themes` takes the list in content/themes.json (the extension on Open VSX, its version, the theme's label in it),
-reads the colors of each preview from the theme's own file, and writes them there and into app/themes.css.
+has glint-previews read the colors of each as it reads those of the store's packs, and writes them there. It also
+draws the samples of Glint's own icons (brand/samples-*.png).
 
 `assets` needs macOS (glint-shot renders through Metal), cargo, node, and Pillow and
 fontTools with brotli, pinned:
