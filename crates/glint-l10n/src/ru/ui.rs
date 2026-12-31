@@ -1048,6 +1048,27 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Войдите в {name} один раз, и им будут пользоваться все агенты: Claude Code, Codex, Cursor и каждый профиль.",
     ),
     // Native extension panels.
+    (
+        "",
+        "Open a folder to use this panel.",
+        "Откройте папку, чтобы пользоваться этой панелью.",
+    ),
+    (
+        "",
+        "This panel is unavailable in this project.",
+        "Эта панель недоступна в этом проекте.",
+    ),
+    ("", "Extension {id}", "Расширение {id}"),
+    (
+        "",
+        "This extension stopped after repeated errors.",
+        "Расширение остановлено после нескольких ошибок.",
+    ),
+    (
+        "",
+        "Refresh the panel or change its filters.",
+        "Обновите панель или измените фильтры.",
+    ),
     ("", "Allow panel access", "Разрешить доступ панели"),
     ("", "Open Task", "Открыть задачу"),
     ("", "Nothing to show", "Пока ничего нет"),

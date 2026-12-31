@@ -39,6 +39,10 @@ fn panels(cx: &App) -> &[Entry] {
         .map_or(&[], |list| list.0.as_slice())
 }
 
+pub(super) fn registered(id: &str, cx: &App) -> bool {
+    panels(cx).iter().any(|p| p.descriptor.id == id)
+}
+
 /// Called after a load, disable or removal. No guest is compiled here.
 pub(crate) fn sync(cx: &mut App) {
     glint_project_host::extension_host::sync(cx);
@@ -105,26 +109,42 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Workspace>) -> Subscri
 }
 
 impl Workspace {
+    pub(super) fn check_panel_settings_files(
+        &mut self,
+        events: &[glint_project::ProjectEvent],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if glint_base::panel::active(cx)
+            && events.iter().any(|event| {
+                matches!(event, glint_project::ProjectEvent::Rescan { .. })
+                    || event.paths().iter().any(|path| {
+                        path.ends_with(".glint/settings.json") || path.ends_with(".glint")
+                    })
+            })
+        {
+            self.panel_settings_changed(window, cx);
+        }
+    }
+
     pub(super) fn refresh_panel_access(&mut self, cx: &mut Context<Self>) {
-        if panels(cx).is_empty() && self.panel_extensions.is_empty() {
+        if panels(cx).is_empty() && self.tooling.panel_extensions.is_empty() {
             return;
         }
         let mut allowed = std::collections::HashSet::new();
         if let Some(root) = self.root(cx)
             && self.host().read(cx).folder_trusted()
-            && glint_base::config::settings_for_project(&root, cx)
-                .glint
-                .smart_mode
+            && let Some(disabled) = glint_base::config::panel_exclusions(&root, cx)
         {
-            let disabled = extensions::disabled_for(Some(&root), cx);
+            let global = extensions::disabled(cx);
             for panel in panels(cx) {
-                if !disabled.contains(&panel.extension) {
+                if !disabled.contains(&panel.extension) && !global.user.contains(&panel.extension) {
                     allowed.insert(panel.extension.clone());
                 }
             }
         }
-        if self.panel_extensions != allowed {
-            self.panel_extensions = allowed;
+        if self.tooling.panel_extensions != allowed {
+            self.tooling.panel_extensions = allowed;
             glint_base::panel::sources_changed(cx);
             cx.notify();
         }
@@ -136,7 +156,7 @@ impl Workspace {
         for item in self.items_of::<PanelItem>(cx) {
             let view = item.read(cx);
             if !panels(cx).iter().any(|p| {
-                view.content() == &p.content && self.panel_extensions.contains(&p.extension)
+                view.content() == &p.content && self.tooling.panel_extensions.contains(&p.extension)
             }) {
                 self.close_item(item.entity_id(), window, cx);
             }
@@ -154,6 +174,15 @@ impl Workspace {
             return false;
         };
         if !sources::allowed(self, &entry.extension, cx) {
+            let message = if self.root(cx).is_none() {
+                glint_l10n::tr!(glint_ui::locale(cx), "Open a folder to use this panel.")
+            } else {
+                glint_l10n::tr!(
+                    glint_ui::locale(cx),
+                    "This panel is unavailable in this project."
+                )
+            };
+            self.notify(glint_base::notifications::Notification::info(message), cx);
             return true;
         }
         let panel = entry.descriptor.clone();
@@ -192,7 +221,9 @@ impl Workspace {
     ) -> InfoBar {
         let mut items = Vec::new();
         for entry in panels(cx) {
-            if !entry.descriptor.status_bar || !self.panel_extensions.contains(&entry.extension) {
+            if !entry.descriptor.status_bar
+                || !self.tooling.panel_extensions.contains(&entry.extension)
+            {
                 continue;
             }
             let view = &entry.content.read(cx).view;
@@ -202,11 +233,12 @@ impl Workspace {
                 |s| s.text.clone(),
             );
             let id = entry.descriptor.id.clone();
-            let tooltip = status
+            let tip = status
                 .map(|s| s.tooltip.as_str())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&label)
                 .to_owned();
+            let tooltip = format!("{tip} · {}", entry.extension);
             let text = if label.chars().count() > 24 {
                 format!("{}…", label.chars().take(23).collect::<String>())
             } else {

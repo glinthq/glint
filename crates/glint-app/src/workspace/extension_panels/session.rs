@@ -66,6 +66,7 @@ pub(super) struct Session {
     wake: Option<Task<()>>,
     send: Option<SendLater>,
     notified: Option<Instant>,
+    announced_failure: bool,
     _subscriptions: Vec<Subscription>,
     listening: HashMap<EntityId, Subscription>,
 }
@@ -109,6 +110,7 @@ impl Session {
             wake: None,
             send: None,
             notified: None,
+            announced_failure: false,
             _subscriptions: subscriptions,
             listening: HashMap::new(),
         }
@@ -125,10 +127,29 @@ impl Session {
         self.wake = None;
         self.listening.clear();
         self._subscriptions.clear();
+        self.seen = None;
+        self.memory = Value::Null;
+        self.saved = Value::Null;
         self.display.update(cx, |v, cx| {
             *v = Content::default();
             cx.notify()
         });
+        cx.set_global(StatusChanged);
+    }
+
+    fn runtime_stopped(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.stopped && extension_host::is_off(&self.extension, cx) {
+            self.stop(cx);
+            self.problem(
+                tr!(
+                    glint_ui::locale(cx),
+                    "This extension stopped after repeated errors."
+                )
+                .to_owned(),
+                cx,
+            );
+        }
+        self.stopped
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
@@ -190,7 +211,7 @@ impl Session {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.stopped || !self.active {
+        if self.runtime_stopped(cx) || !self.active {
             return;
         }
         let sources = Sources::collect(&self.extension, &self.panel, cx);
@@ -217,7 +238,17 @@ impl Session {
             self.display.update(cx, |display, cx| {
                 display.revision = display.revision.wrapping_add(1);
                 if removed || sources.windows.is_empty() {
-                    display.targets.clear();
+                    // Hide the old guest text immediately, but the tab can
+                    // keep a local draft for a different, unchanged ticket.
+                    display.targets.retain(|id, old| {
+                        sources.targets.get(id).is_some_and(|new| {
+                            match (&old.question, &new.target.question) {
+                                (Some(a), Some(b)) => a.same_request(b),
+                                (None, None) => true,
+                                _ => false,
+                            }
+                        })
+                    });
                     display.view = None;
                     cx.set_global(StatusChanged);
                     cx.notify();
@@ -350,8 +381,12 @@ impl Session {
     fn problem(&self, message: String, cx: &mut App) {
         self.display.update(cx, |data, cx| {
             data.error = Some(message);
+            if let Some(view) = &mut data.view {
+                Arc::make_mut(view).status = None;
+            }
             cx.notify()
         });
+        cx.set_global(StatusChanged);
     }
 
     fn unavailable(&self, cx: &mut App) {
@@ -362,7 +397,7 @@ impl Session {
     }
 
     fn publish(&mut self, revision: u64, view: anyhow::Result<View>, cx: &mut Context<Self>) {
-        if self.stopped {
+        if self.runtime_stopped(cx) {
             return;
         }
         self.busy = false;
@@ -380,6 +415,17 @@ impl Session {
         let view = match view {
             Ok(view) => view,
             Err(error) => {
+                if !self.announced_failure
+                    && let Some((_, ws)) = windows::open_windows(cx)
+                        .into_iter()
+                        .find(|(w, _)| sources.windows.contains_key(w))
+                {
+                    self.announced_failure = true;
+                    let title = format!("{} · {}", self.name, self.panel.id);
+                    ws.update(cx, |ws, cx| {
+                        ws.notify(Notification::error(title).message(error.to_string()), cx)
+                    });
+                }
                 self.problem(error.to_string(), cx);
                 if self.events.has_work() {
                     self.schedule(cx);
@@ -387,6 +433,7 @@ impl Session {
                 return;
             }
         };
+        self.announced_failure = false;
         let targets = sources
             .targets
             .iter()
@@ -458,7 +505,7 @@ impl Session {
         }
     }
     fn act(&mut self, gesture: &Gesture, cx: &mut Context<Self>) {
-        if self.stopped {
+        if self.runtime_stopped(cx) {
             return;
         }
         if matches!(gesture.action, Interaction::Grant) {
@@ -594,10 +641,13 @@ impl Session {
     }
 
     fn deliver(&mut self, cx: &mut Context<Self>) {
+        if self.runtime_stopped(cx) {
+            return;
+        }
         let Some(send) = self.send.take() else { return };
         self.clear_send(cx);
         let current = Sources::collect(&self.extension, &self.panel, cx);
-        let sent = !self.stopped
+        let sent = extension_host::running_for_reply(&self.extension, cx)
             && current.windows.get(&send.window) == Some(&send.host)
             && current.may_answer(&send.target, &send.question)
             && current.targets.get(&send.target).is_some_and(|ep| {

@@ -281,9 +281,6 @@ pub struct Workspace {
     focus: FocusHandle,
     config_version: u64,
     pane_subscriptions: HashMap<PaneId, Vec<Subscription>>,
-    /// Cached on settings and folder changes. Drawing the status bar must
-    /// never open a different project's settings file.
-    panel_extensions: HashSet<String>,
     /// Panels hidden by ⇧⌘Esc (restored by the next ⇧⌘Esc).
     hidden_panels: Option<[bool; 3]>,
     /// Shows a folder in the system's file manager (a stand-in in tests, whose platform
@@ -576,6 +573,7 @@ impl Workspace {
                 lsp: lsp::LspState::default(),
                 readout: host.read(cx).lsp.readout.clone(),
                 extension_questions: Default::default(),
+                panel_extensions: HashSet::new(),
                 file_views: Default::default(),
                 links: links::LinksState::new(host.read(cx).links.places.clone()),
             },
@@ -637,7 +635,6 @@ impl Workspace {
             focus: cx.focus_handle(),
             config_version: 0,
             pane_subscriptions: HashMap::new(),
-            panel_extensions: HashSet::new(),
             hidden_panels: None,
             reveal: std::rc::Rc::new(|path, cx| cx.reveal_path(path)),
             empty_outline: std::sync::Arc::from(Vec::new()),
@@ -933,7 +930,7 @@ impl Workspace {
         let sub = cx.subscribe_in(
             &project,
             window,
-            |this, project, update: &project::ProjectUpdate, _, cx| match update {
+            |this, project, update: &project::ProjectUpdate, window, cx| match update {
                 project::ProjectUpdate::Git => {
                     this.remember_branch(project.read(cx).git().head.clone(), cx);
                     this.refresh_git_views(cx);
@@ -942,10 +939,14 @@ impl Workspace {
                     cx.notify();
                 }
                 project::ProjectUpdate::Index(_) => cx.notify(),
-                project::ProjectUpdate::Files(events) => this.on_files_changed(events, cx),
+                project::ProjectUpdate::Files(events) => {
+                    this.check_panel_settings_files(events, window, cx);
+                    this.on_files_changed(events, cx);
+                }
                 // Files git ignores: beyond the tree only an open one follows the disk, which
                 // the folder's host does, and a worktree's task file the Work tool follows.
                 project::ProjectUpdate::IgnoredFiles(events) => {
+                    this.check_panel_settings_files(events, window, cx);
                     this.work_files_changed(events, cx);
                 }
                 project::ProjectUpdate::Repository => this.repository_replaced(cx),
@@ -4081,7 +4082,11 @@ impl Workspace {
             let hidden: HashSet<&str> = hub
                 .extension_commands()
                 .iter()
-                .filter(|command| off.contains(&command.extension))
+                .filter(|command| {
+                    off.contains(&command.extension)
+                        || (extension_panels::registered(&command.id, cx)
+                            && !self.tooling.panel_extensions.contains(&command.extension))
+                })
                 .map(|command| command.id.as_str())
                 .collect();
             commands.retain(|entry| !hidden.contains(entry.id.as_ref()));

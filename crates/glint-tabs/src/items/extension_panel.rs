@@ -32,6 +32,27 @@ use std::sync::Arc;
 /// Shared list commands run in the panel, outside the question's text field.
 pub const BINDING_CONTEXT: &str = "ExtensionPanel && !Input";
 
+/// Panel commands can also run while the question's field has focus.
+pub const KEY_CONTEXT: &str = "ExtensionPanel";
+
+gpui_kit::actions!(
+    glint_extension_panel,
+    [
+        /// Request a new view from the focused extension panel.
+        Refresh,
+        /// Cancel the focused panel's pending reply before delivery.
+        UndoReply,
+    ]
+);
+
+/// Bindable actions of the focused panel.
+pub fn command_actions() -> Vec<(&'static str, Box<dyn gpui_kit::Action>)> {
+    vec![
+        ("glint.extensions.refreshPanel", Box::new(Refresh)),
+        ("glint.extensions.undoPanelReply", Box::new(UndoReply)),
+    ]
+}
+
 /// Host-owned information accompanying a target in a validated view.
 #[derive(Clone)]
 pub struct Target {
@@ -182,10 +203,12 @@ impl PanelItem {
                 this.folded
                     .retain(|id, _| view.sections.iter().any(|s| s.id == *id));
                 this.details.retain(|(id, _)| has(id));
-            } else {
+            } else if shown.targets.is_empty() {
                 this.form = None;
                 this.expanded = None;
                 this.cursor = None;
+            } else {
+                this.form = this.form.take().filter(|f| f.still_current(&shown.targets));
             }
             cx.notify();
         });
@@ -566,7 +589,17 @@ impl Render for PanelItem {
             .min_w_0()
             .min_h_0()
             .track_focus(&self.focus)
-            .key_context("ExtensionPanel")
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|this, _: &Refresh, window, cx| {
+                if this.content.read(cx).permissions.is_empty() {
+                    this.event(json!({"type":"refresh"}), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &UndoReply, window, cx| {
+                if this.content.read(cx).undo.is_some() {
+                    this.send(Interaction::Undo, window, cx);
+                }
+            }))
             .on_action(
                 cx.listener(|this, _: &list::SelectNext, w, cx| this.move_cursor(1, false, w, cx)),
             )
@@ -620,10 +653,22 @@ impl Render for PanelItem {
             .pb(px(8.));
         let content = self.content.read(cx);
         if !content.permissions.is_empty() {
+            let issuer = self
+                .id()
+                .split_once('.')
+                .map_or(self.id(), |(id, _)| id)
+                .to_owned();
+            let label = tr!(locale, "Extension {id}", id = issuer);
             let grant = Card::new("panel-permissions")
                 .title(
                     glint_ui::icon(IconName::Blocks, px(14.), t.text.secondary),
                     SharedString::from(name),
+                )
+                .child(
+                    div()
+                        .debug_selector(move || format!("extension-panel-source-{issuer}"))
+                        .text_color(t.text.secondary)
+                        .child(label),
                 )
                 .children(content.permissions.iter().map(|right| {
                     let line = Sentence {
@@ -650,11 +695,10 @@ impl Render for PanelItem {
         let header = view
             .as_ref()
             .map(|v| v.title.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&name);
+            .filter(|s| !s.is_empty() && *s != name);
         root = root.child(
             ToolHeader::top("extension-panel-top")
-                .title(header.to_owned())
+                .when_some(header, |bar, title| bar.title(title.to_owned()))
                 .action(retry),
         );
         if let Some(text) = &content.undo {
@@ -685,7 +729,13 @@ impl Render for PanelItem {
         }
         let Some(view) = view else {
             if content.error.is_none() {
-                body = body.child(EmptyState::new(tr!(locale, "Loading…")));
+                body = body.child(
+                    EmptyState::new(tr!(locale, "Loading…")).content(glint_ui::spinner(
+                        px(16.),
+                        t.text.secondary,
+                        cx,
+                    )),
+                );
             }
             return root.child(body).into_any_element();
         };
@@ -753,7 +803,10 @@ impl Render for PanelItem {
             } else {
                 view.empty.clone()
             };
-            body = body.child(EmptyState::new(text));
+            body = body.child(
+                EmptyState::new(text)
+                    .description(tr!(locale, "Refresh the panel or change its filters.")),
+            );
         }
         // Track the actual children, including headers and expanded cards.
         // Row numbers alone do not describe a scroll position in this list.

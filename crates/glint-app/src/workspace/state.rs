@@ -101,6 +101,8 @@ pub(super) struct Tooling {
         std::rc::Rc<std::cell::RefCell<glint_project_host::project_host::lsp::LspReadout>>,
     /// What extensions' code asked here.
     pub(super) extension_questions: extension_code::ExtensionQuestions,
+    /// The panels enabled in this particular window, rechecked on settings changes.
+    pub(super) panel_extensions: std::collections::HashSet<String>,
     /// The text editors that may turn into an extension's view (`file_views.rs`).
     pub(super) file_views: file_views::FileViews,
     /// Links in code.

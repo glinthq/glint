@@ -1306,6 +1306,18 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
         false,
     ),
     (
+        "glint.extensions.refreshPanel",
+        "Refresh Extension Panel",
+        C::Extensions,
+        false,
+    ),
+    (
+        "glint.extensions.undoPanelReply",
+        "Undo Panel Reply",
+        C::Extensions,
+        false,
+    ),
+    (
         "glint.extensions.nodeInstallGuide",
         "Node.js Install Guide",
         C::Extensions,

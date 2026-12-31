@@ -76,6 +76,10 @@ fn list(hub: &mut CommandHub) {
         glint_tabs::items::extension_panel::BINDING_CONTEXT,
     );
     hub.register(
+        glint_tabs::items::extension_panel::command_actions(),
+        glint_tabs::items::extension_panel::KEY_CONTEXT,
+    );
+    hub.register(
         glint_work_ui::board::command_actions(),
         glint_work_ui::board::KEY_CONTEXT,
     );

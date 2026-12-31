@@ -8,6 +8,8 @@ use glint_work::host::work_asks::WorkTasks as _;
 use serde_json::json;
 use std::time::Duration;
 
+mod safeguards;
+
 fn question() -> Vec<Step> {
     let request = json!({"type":"control_request","request_id":"ask-list","request":{
         "subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"input",

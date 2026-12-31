@@ -554,7 +554,7 @@ panel id on the device. It can outlive the installation. Store preferences and o
 keys there, and avoid saving project content.
 
 Each call gets a fresh instance. Only `platform`, `log` and the extension's own
-`setting` work during the call. It cannot run a Glint command, edit a document, open a
+`setting` work during the call. A panel reads the user's value or the declared default. Project overrides stay in their own project. It cannot run a Glint command, edit a document, open a
 URL or fetch a file. Do not print user data. The host writes log output to disk.
 
 #### Input
@@ -633,6 +633,8 @@ While the list has focus, the arrows or J and K move between rows. Enter opens a
 and Escape collapses it. Only panel and row buttons without a menu take a shortcut.
 Use an ASCII letter other than J or K, or `?`. A row shortcut takes precedence over
 a panel shortcut. No key typed in a question input is forwarded to the extension.
+Bind `glint.extensions.refreshPanel` and `glint.extensions.undoPanelReply` in
+`keymap.json` to refresh the focused panel or cancel a pending reply.
 
 With `reply` access, set `"reply": {"undoMs": 3000}` on a question row to allow
 three seconds for Undo. The default is zero and the maximum is one minute. Glint

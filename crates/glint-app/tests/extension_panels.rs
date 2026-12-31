@@ -58,7 +58,10 @@ impl Installed {
             "contributes":{"panels":[
                 {"id":"probe.clock","title":"Clock","access":["storage","notifications"]},
                 {"id":"probe.error","title":"Failure"},
-                {"id":"probe.sources","title":"Sources","access":["chats"]}
+                {"id":"probe.sources","title":"Sources","access":["chats"]},
+                {"id":"probe.counter","title":"Counter","statusBar":true},
+                {"id":"probe.crash","title":"Trap"},
+                {"id":"probe.answers","title":"Questions","access":["chats","reply"]}
             ]}
         });
         std::fs::write(source.join("glint-extension.json"), manifest.to_string())
@@ -94,6 +97,68 @@ fn wait_for_view(tab: &Entity<PanelItem>, cx: &mut VisualTestContext) {
             tab.view(cx).is_some()
         })
     });
+}
+
+#[gpui_kit::test]
+fn panel_controls_are_commands_and_the_grant_identifies_the_recipient(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let project = Project::new(&[]);
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    let installed = Installed::new("recipient");
+    installed.add("meters");
+    installed.add("activity");
+    installed.read(cx);
+    common::trust(&ws, cx);
+    run("meters.show", &ws, cx);
+    common::frame(cx);
+    assert!(cx.debug_bounds("extension-panel-source-meters").is_some());
+    assert!(cx.debug_bounds("extension-panel-source-activity").is_none());
+    for id in [
+        "glint.extensions.refreshPanel",
+        "glint.extensions.undoPanelReply",
+    ] {
+        assert!(
+            cx.update(|_, cx| cx.global::<CommandHub>().action(id).is_some()),
+            "{id}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn failed_updates_withdraw_the_count_and_notify_once(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let project = Project::new(&[]);
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    let installed = Installed::new("status");
+    installed.add_clock();
+    installed.read(cx);
+    common::trust(&ws, cx);
+    run("probe.counter", &ws, cx);
+    let tab = tabs(&ws, cx).remove(0);
+    wait_for_view(&tab, cx);
+    let count = |cx: &mut VisualTestContext| {
+        tab.read_with(cx, |t, cx| t.view(cx).is_some_and(|v| v.status.is_some()))
+    };
+    assert!(count(cx));
+    click("extension-panel-refresh", cx);
+    until(cx, "an invalid response", |cx| {
+        tab.read_with(cx, |t, cx| t.error(cx).is_some())
+    });
+    assert!(!count(cx), "do not keep a stale zero in the status bar");
+    let notices = |cx: &mut VisualTestContext| {
+        ws.read_with(cx, |w, _| {
+            w.notifications()
+                .entries()
+                .iter()
+                .filter(|n| n.notification.title.contains("Timers"))
+                .count()
+        })
+    };
+    assert_eq!(notices(cx), 1);
+    click("extension-panel-refresh", cx);
+    run("probe.counter", &ws, cx);
+    until(cx, "a valid update again", |cx| count(cx));
+    assert_eq!(notices(cx), 1);
 }
 
 #[gpui_kit::test]

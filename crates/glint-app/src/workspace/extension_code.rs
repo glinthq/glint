@@ -141,7 +141,10 @@ impl Workspace {
             return;
         }
         // As an extension's server: nothing of it runs before the folder is trusted.
-        if !config::settings(cx).glint.smart_mode {
+        // Panels check Smart Mode against their own window's folder.
+        if !super::extension_panels::registered(&action.command, cx)
+            && !config::settings(cx).glint.smart_mode
+        {
             self.notify(
                 Notification::info("Extensions' commands do not run in this mode")
                     .message("glint.smartMode is off in your settings."),

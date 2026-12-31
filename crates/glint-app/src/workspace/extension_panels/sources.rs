@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::{Workspace, windows};
 use glint_agent_ui::agent::{Activity, AgentView, chats_list, panel::Question};
-use glint_base::{config, extensions};
 use glint_extensions::glint::manifest::{PanelAccess, PanelContribution};
 use glint_tabs::items::extension_panel::Target;
 use glint_work::host::work_asks::WorkTasks as _;
@@ -46,12 +45,9 @@ impl ChatChanges {
 /// Only views whose workspace both trusts the folder and allows this
 /// extension may contribute sources or display the result.
 pub(super) fn allowed(ws: &Workspace, extension: &str, cx: &App) -> bool {
-    let Some(root) = ws.root(cx) else {
-        return false;
-    };
     ws.host().read(cx).folder_trusted()
-        && config::settings_for_project(&root, cx).glint.smart_mode
-        && !extensions::disabled_for(Some(&root), cx).contains(extension)
+        && ws.tooling.panel_extensions.contains(extension)
+        && !glint_project_host::extension_host::is_off(extension, cx)
 }
 
 #[derive(Clone)]
