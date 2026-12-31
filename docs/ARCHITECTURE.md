@@ -417,7 +417,8 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
 ### glint-extension-host (code in extensions)
 - No GPUI, no tokio. wasmtime on its Pulley interpreter, so no native code is made or run; the
   WIT world is `wit/v<version>/extension.wit`, and a released version never changes. 0.2 is 0.1 with
-  `draw`; a component of either runs.
+  `draw`. A component of either runs. A panel on 0.2 also exports `update-panel` from the separate
+  world `wit/panels/panel.wit`. Only a manifest declaring a panel requires that export.
 - `Host::with_options`, and `Host::extension` for each extension: a thread of its own, which starts
   at its first call and starts afresh after a stop. A call returns a `Reply`; waiting for it blocks,
   so the UI thread never does.
@@ -438,6 +439,12 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   `Document`; it draws the SVG itself (`items/drawing.rs`), since GPUI's renderer takes no fonts for
   one picture. Its toolbar, zoom and Copy are the image viewer's (`items/viewer.rs`). The window
   changes one tab for the other, and offers the extension, in `workspace/file_views.rs`.
+- A panel is an optional command and tool tab. `workspace/extension_panels` keeps a session per
+  installed panel and projects the eligible windows' live chats and Work snapshots after a grant.
+  `glint_base::panel` checks each returned view and owns the bounded queue and local state format.
+  `glint_tabs::items::extension_panel` draws it with Glint Kit. Guest code gets a fresh instance
+  per update and no way to send a reply. The native controls and `glint_agent_ui::agent::panel`
+  resolve the current request by its ticket. The host checks access again before delivery.
 - Its test components are committed; `scripts/build-extension-fixtures.sh` rebuilds them.
 
 ### glint-lsp (servers from extensions)

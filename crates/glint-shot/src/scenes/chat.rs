@@ -1055,7 +1055,7 @@ pub(crate) fn shot_transcript(dir: &Path, id: &str, said: &[&str], age: Duration
 }
 
 /// A chat whose agent asks two questions, one at a time.
-fn question_steps() -> Vec<Step> {
+pub(super) fn question_steps() -> Vec<Step> {
     use glint_agent::fake::{self, Step as Say};
     use serde_json::json;
     let mut steps = vec![step(|ws, window, cx| {
