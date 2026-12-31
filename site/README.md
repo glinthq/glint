@@ -137,6 +137,7 @@ it.
 - **The words of the catalog's search** reach no statistic. They are in the address when a visitor
   takes them along to another kind, so on the catalog's pages the tracker's tag has
   `data-exclude-search="true"`, and the next page is not told the address (`<meta name="referrer">`).
+  Cloudflare [logs no query strings](https://developers.cloudflare.com/web-analytics/faq/).
 - `test_site.py` runs every page with the stats on, against a fake Umami whose tracker does what
   Umami's does for the site. `GLINT_STATS_WEBSITE` in the server's environment stands in for
   `site.json`'s id there, empty for off; the server never sets it.

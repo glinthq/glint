@@ -1039,7 +1039,7 @@ class Pages(SiteTest):
                 card, light = cards[name], [str(int(theme["light"])) for theme in themes]
                 with self.subTest(lang=lang, pack=name):
                     self.assertEqual((card.find("a").text(), card.find("a").attrs["href"]), (names[name], f"{home}{name}/"))
-                    self.assertEqual(card.attrs["data-names"], "|".join(theme["label"].removesuffix(" (Glint)") for theme in themes))
+                    self.assertEqual(card.attrs["data-names"], "\n".join(theme["label"].removesuffix(" (Glint)") for theme in themes))
                     self.assertEqual(card.attrs["data-lights"], "".join(light))
                     self.assertNotIn("hidden", card.attrs)
                     dots = card.find(".dots")
@@ -1270,7 +1270,7 @@ class Pages(SiteTest):
                 if themes and len(themes) == 1:
                     self.assertEqual(line, t["pack_themes_light" if themes[0]["light"] else "pack_themes_one"])
                 else:
-                    self.assertIn(int(line.split()[0]), [len(variants)] if themes else [icons["count"] for icons in variants])
+                    self.assertEqual(int(line.split()[0]), len(variants) if len(variants) > 1 else variants[0]["count"])
                 title, metas = page.head()
                 self.assertEqual(title, t[f"pack_title_{kind}"].replace("{name}", says["name"]))
                 self.assertIn(line, metas["description"])
@@ -1282,11 +1282,10 @@ class Pages(SiteTest):
                 tries = page.find_all(lambda n: "data-try" in n.attrs)
                 cards = [card for card in page.find_all(".x-pack") if card.find("button")]
                 self.assertEqual([(card.find("b").text(), card.find("button").attrs["aria-pressed"]) for card in cards],
-                                 [(each["label"].removesuffix(" (Glint)"), "true" if not n else "false") for n, each in enumerate(variants)]
-                                 if len(variants) > 1 else [])
+                                 [(each["label"].removesuffix(" (Glint)"), "true" if not n else "false") for n, each in enumerate(variants)])
                 self.assertTrue(all("scripted" in each.classes() for each in tries), "a button needs a script")
                 self.assertEqual([li.text() for li in page.find(".x-steps").find_all("li")],
-                                 [plain(t["step_open"]), plain(t["step_install"].replace("{id}", name)), t["step_theme" if themes else "step_icons"]])
+                                 [plain(t["step_open"]), plain(t["step_install"].replace("{id}", name)), plain(t["step_theme" if themes else "step_icons"])])
                 facts = [dd.text() for dd in page.find(".x-facts").find_all("dd")]
                 self.assertTrue(facts[1].startswith("1.0.0") and "2026" in facts[1], facts[1])
                 self.assertEqual([facts[0], *facts[2:]], ["Glint", t["fact_newer"].replace("{version}", "0.5.0"), says["license"],

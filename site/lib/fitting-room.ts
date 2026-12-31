@@ -1,9 +1,9 @@
 // What the catalog's pages do with a script: the search, trying on, the filters and the keys. The server has drawn every
 // pack, and dressed the window in what the visitor picked last; this only hides, marks and dresses what is there. Two
 // things are kept apart: what is picked, which the cookie remembers, and what a filter forces on the window.
-import { foundVariant, typedWords, variantWords } from "./search.ts";
-import { CARD_COLORS, COLORS, colorOf, dotOf, DOTS, parsePicked, samePick, shortLabels, wearCookie, wearPath, type IconRow,
-  type Pick, type Picked, type Table, type ThemeRow } from "./wear.ts";
+import { foundVariant, splitNames, typedWords, variantWords } from "./search.ts";
+import { CARD_COLORS, COLORS, colorOf, dotOf, DOTS, isLong, parsePicked, pickedIn, samePick, shortLabels, wearCookie, wearPath,
+  type IconRow, type Pick, type Picked, type Table, type ThemeRow } from "./wear.ts";
 
 type Part = "theme" | "icons";
 
@@ -49,7 +49,7 @@ const url = (path: string) => `url(${path})`;
 
 function entryOf(el: HTMLElement): Entry {
   const { find = "", names, lights = "" } = el.dataset;
-  return { el, find, lights, names: names ? variantWords(names.split("|"), lights) : [], n: 0 };
+  return { el, find, lights, names: names ? variantWords(splitNames(names), lights) : [], n: 0 };
 }
 
 function cardOf(el: HTMLElement, kind: string): Entry | Card {
@@ -94,6 +94,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   const byElement = new Map(cards.map((card) => [card.el, card]));
   const mine = room.part;
   const kindOf = { theme: "themes", icons: "icons" } as const;
+  const partOf = ({ kind }: Card): Part => (kind === "themes" ? "theme" : "icons");
 
   // ------------------------------------------------------------------ what is worn
 
@@ -101,6 +102,14 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   const forced: Picked = { theme: null, icons: null };
   const base = (part: Part): Pick => picked[part] ?? room.first[part];
   const worn = (part: Part): Pick => forced[part] ?? base(part);
+  /** The variant of an entry that the window wears, or -1. The page with every kind marks no card. */
+  function variantOn(entry: Entry): number {
+    if (page === "all" || !isCard(entry)) return -1;
+    const { id, n } = worn(partOf(entry));
+    return id === entry.id ? n : -1;
+  }
+  /** Whether a card shows what the window wears. */
+  const isOn = (card: Card) => card.n >= 0 && card.n === variantOn(card);
   // A pack's own page wears that pack, picked or not.
   for (const part of ["theme", "icons"] as const) if (!samePick(room.worn[part], base(part))) forced[part] = room.worn[part];
   /** What the filter of the themes asks for: "0" dark, "1" light, as in `lights`. */
@@ -128,7 +137,8 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
 
   function pick(what: Partial<Record<Part, Pick | null>>) {
     for (const [part, value] of Object.entries(what) as [Part, Pick | null][]) [picked[part], forced[part]] = [value, null];
-    document.cookie = wearCookie(picked);
+    // The other part stays as the cookie has it, also when the store could not show it as the page was drawn.
+    document.cookie = wearCookie({ ...pickedIn(document.cookie), ...what });
     // The menu reloads a page that Back restores when the cookie is not the one it was drawn with: this one knows.
     dispatchEvent(new Event("change"));
   }
@@ -190,7 +200,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     let count = 0;
     for (const { el, entries, more, shown } of groups) {
       const found = entries.filter((entry) => {
-        entry.n = foundVariant(words, entry.find, entry.names, (n) => !ground || entry.lights[n] === ground);
+        entry.n = foundVariant(words, entry.find, entry.names, (n) => !ground || entry.lights[n] === ground, variantOn(entry));
         return entry.n >= 0;
       });
       shown.splice(0, Infinity, ...(more ? found.slice(0, SHELF) : found));
@@ -211,7 +221,9 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     return count;
   }
 
-  function drawCard(card: Card, n: number, isWorn: boolean) {
+  function drawCard(card: Card) {
+    const { n } = card;
+    const isWorn = isOn(card);
     const rows = card.kind === "themes" ? table!.themes[card.id] : table!.icons[card.id];
     if (card.bare || !rows) return;
     card.el.classList.toggle("coat", isWorn);
@@ -270,14 +282,16 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   const nameOf = (id: string) => room.names[id] ?? cards.find((card) => card.id === id)?.link.textContent ?? "";
   const place = () => {
     const shown = shownCards();
-    const at = shown.findIndex(({ id }) => id === worn(mine).id);
+    const at = shown.findIndex(isOn);
     return at < 0 ? "" : fill(say.place, { at: at + 1, all: shown.length });
   };
 
   function drawStage(themeName: string, light: boolean) {
     const { id } = worn(mine);
     const card = cards.find((it) => it.id === id);
-    one("name")!.textContent = nameOf(id);
+    const name = one("name")!;
+    name.textContent = nameOf(id);
+    name.toggleAttribute("data-long", isLong(name.textContent));
     const mark = one("lightness");
     if (mark) mark.textContent = light ? say.light : say.dark;
     one("place")!.textContent = place();
@@ -318,12 +332,8 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     coat.replaceSync(`.coat{${Object.entries(values).map(([name, value]) => `${name}:${value}`).join(";")}}`);
     root.toggleAttribute("data-light", light === 1);
     one("window")!.ariaLabel = fill(say.window, { theme: label, icons: nameOf(worn("icons").id) });
-    for (const card of cards) {
-      const { id, n } = worn(card.kind === "themes" ? "theme" : "icons");
-      const isWorn = page !== "all" && card.id === id;
-      // One that the words do not find is not seen, and shows no variant until it is.
-      if (isWorn || card.n >= 0) drawCard(card, isWorn ? n : card.n, isWorn);
-    }
+    // One that the words do not find is not seen, and shows no variant until it is.
+    for (const card of cards) if (card.n >= 0) drawCard(card);
     if (page === "themes" || page === "icons") {
       drawStage(label, light === 1);
       for (const button of all("ground")) {
@@ -342,7 +352,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   /** The list is one stop of the Tab key: what is worn, else the first. */
   function tabStop() {
     const shown = shownCards();
-    const stop = shown.find((card) => card.id === worn(mine).id) ?? shown[0];
+    const stop = shown.find(isOn) ?? shown[0];
     for (const card of shown) card.link.tabIndex = card === stop ? 0 : -1;
   }
 
@@ -363,20 +373,20 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
 
   /** What a click on a card puts on: the variant of the dot, or the one that the card shows. */
   async function wear(card: Card, dot: HTMLElement | null) {
-    const part: Part = card.kind === "themes" ? "theme" : "icons";
     const at = dot ? Number(dot.dataset.n ?? [...dot.parentElement!.children].indexOf(dot)) : undefined;
     if (!(await load()) || !table![card.kind][card.id]) return location.assign(card.link.href);
-    const now = worn(part);
-    const n = at ?? (page !== "all" && now.id === card.id ? now.n : card.n);
+    const put = () => {
+      pick({ [partOf(card)]: { id: card.id, n: at ?? card.n } });
+      render();
+    };
     if (page === "all") {
-      pick({ [part]: { id: card.id, n } });
-      const to = groups.find(({ entries }) => entries.includes(card))!.more!;
-      return location.assign(to.href);
+      // The window is dressed before the browser leaves: Back can bring this very page.
+      put();
+      return location.assign(groups.find(({ entries }) => entries.includes(card))!.more!.href);
     }
     still(card.el, () => {
       searching(false);
-      pick({ [part]: { id: card.id, n } });
-      render();
+      put();
     });
   }
 
@@ -390,7 +400,7 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
   function step(by: number) {
     const shown = shownCards().filter(({ bare }) => !bare);
     if (!shown.length) return;
-    const at = shown.findIndex(({ id }) => id === worn(mine).id);
+    const at = shown.findIndex(isOn);
     goTo(shown[at < 0 ? (by > 0 ? 0 : shown.length - 1) : (at + by + shown.length) % shown.length]);
     tell(`${nameOf(worn(mine).id)}, ${place()}`);
   }
@@ -414,6 +424,8 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
       if (table && page === "themes") force("");
       search();
       field!.focus();
+      // Nothing is looked for any more, and the window is back.
+      searching(false);
     },
   };
 
@@ -503,11 +515,30 @@ export function open(root: HTMLElement, room: Room, closed: AbortSignal): void {
     if (!count && page !== "all") void elsewhere(words);
   }
 
+  /** What a finger or the mouse is on, from the press to the release. */
+  let press: Element | null = null;
+  addEventListener("mousedown", ({ target }) => { press = target instanceof Element ? target : null; }, { capture: true, signal: closed });
+  addEventListener("mouseup", () => { press = null; }, { signal: closed });
+
+  /** Shows the window again after a press on `at`, if nothing is looked for. */
+  function endSearch(at: Element) {
+    if (!root.hasAttribute("data-searching") || typed().length || document.activeElement === field) return;
+    if (at.closest("[data-pack], [data-ground]")) still(at, () => searching(false));
+    else searching(false);
+  }
+
   if (field) {
     const hear = (type: string, listener: () => void) => field.addEventListener(type, listener, { signal: closed });
     // On a phone the window makes room for what is found, until something is picked.
     hear("focus", () => { searching(true); void gather(); });
-    hear("blur", () => { if (!typed().length) searching(false); });
+    hear("blur", () => {
+      if (typed().length) return;
+      // A press takes the focus away before it is a click. The window waits for that, or what was pressed would go down
+      // from under the finger, and the click with it.
+      const at = press;
+      if (at) addEventListener("mouseup", () => setTimeout(() => endSearch(at)), { once: true, signal: closed });
+      else searching(false);
+    });
     hear("input", () => { searching(typed().length > 0); search(); });
     // Coming back, a browser can have kept what was typed; another kind sends its words in the address.
     if (!field.value) field.value = new URLSearchParams(location.search).get("q") ?? "";

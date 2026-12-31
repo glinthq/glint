@@ -226,13 +226,18 @@ class Tab(Session):
             raise RuntimeError(result["exceptionDetails"])
         return result["result"].get("value")
 
-    def click(self, selector, scroll=True):
+    def click(self, selector, scroll=True, touch=False):
         """Presses the middle of an element, which it scrolls to first unless the test has."""
         box = self.eval(
             f"(() => {{ const e = document.querySelector({json.dumps(selector)});"
             f" if ({json.dumps(scroll)}) e.scrollIntoView({{block: 'center'}});"
             " const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()"
         )
+        if touch:
+            self.send("Emulation.setTouchEmulationEnabled", enabled=True)
+            for kind, points in (("touchStart", [{"x": box[0], "y": box[1]}]), ("touchEnd", [])):
+                self.send("Input.dispatchTouchEvent", type=kind, touchPoints=points)
+            return
         for kind in ("mousePressed", "mouseReleased"):
             self.send("Input.dispatchMouseEvent", type=kind, x=box[0], y=box[1], button="left", clickCount=1)
 

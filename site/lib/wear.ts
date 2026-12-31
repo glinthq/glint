@@ -47,6 +47,9 @@ export function shortLabels(labels: string[]): string[] {
   return words.map((it, i) => it.slice(same).join(" ").replace(/^[·—–-]\s*/, "").replace(/^\((.*)\)$/, "$1") || names[i]);
 }
 
+/** Whether a pack's name needs a smaller size above a narrow window. */
+export const isLong = (name: string) => name.length > 16;
+
 /** How many dots a card has. The rest are said as a number. */
 export const DOTS = 8;
 
@@ -87,6 +90,9 @@ export function parsePicked(value: string | null | undefined): Picked {
 export function serializePicked({ theme, icons }: Picked): string {
   return `${theme ? pickKey(theme) : ""}~${icons ? pickKey(icons) : ""}`;
 }
+
+/** What `document.cookie` says was picked. */
+export const pickedIn = (cookies: string): Picked => parsePicked(new RegExp(`(?:^|; )${WEAR_COOKIE}=([^;]*)`).exec(cookies)?.[1]);
 
 /** The `document.cookie` assignment that remembers what was picked for a year on every page. */
 export const wearCookie = (picked: Picked) => `${WEAR_COOKIE}=${serializePicked(picked)}; ${COOKIE_ATTRIBUTES}`;

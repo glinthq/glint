@@ -186,18 +186,18 @@
   --ic: 20px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px 14px;
+  gap: 8px;
   margin-top: 12px;
   padding: 16px;
   border: 1px solid var(--c-border);
   border-radius: 14px;
   background: var(--c-panel);
   color: var(--c-text);
-  font: 12px/20px var(--font-mono), ui-monospace, monospace;
+  font: min(12px, 0.97cqw)/20px var(--font-mono), ui-monospace, monospace;
 }
 .x-samples span {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .x-samples u {
@@ -249,6 +249,15 @@
   }
   .x-samples {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 16px 12px;
+    font-size: 11px;
+    --ic: 16px;
+  }
+  /* A long name goes on two lines in the place of one. */
+  .x-worn [data-long] {
+    font-size: 20px;
+    line-height: 20px;
+    white-space: normal;
   }
   .x-split .x-pack {
     scroll-margin-top: 156px;
@@ -292,24 +301,30 @@
     display: none;
   }
   .x-worn {
-    height: 32px;
+    height: 36px;
     gap: 8px;
   }
   .x-worn h2 {
-    font-size: 24px;
-    line-height: 32px;
+    font-size: 20px;
+    line-height: 36px;
+  }
+  .x-worn [data-long] {
+    font-size: 18px;
+    line-height: 18px;
   }
   .x-chips {
     margin: 4px 0;
   }
   .x-samples {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0 10px;
+    gap: 0 6px;
     height: 214px;
     margin: 0;
-    padding: 6px 12px;
-    font-size: 11px;
-    --ic: 16px;
+    padding: 6px 10px;
+    font-size: min(11px, 2.8cqw);
+  }
+  .x-samples span {
+    gap: 5px;
   }
   .x-below {
     flex-wrap: nowrap;
@@ -332,6 +347,34 @@
   @container (max-width: 960px) {
     .x-stage {
       position: static;
+    }
+  }
+}
+/* The narrowest have no room for the word: the window itself is dark or light. */
+@container (max-width: 389px) {
+  .x-worn .badge {
+    display: none;
+  }
+}
+@container (max-width: 374px) {
+  .x-samples {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 11px;
+  }
+  .x-samples span:nth-child(n + 21) {
+    display: none;
+  }
+}
+/* On a low screen File icons have the samples alone, as on a phone: under them no window would be more than its title. */
+@media (max-height: 700px) {
+  .x-icons .x-win {
+    display: none;
+  }
+}
+@media (max-height: 813px) {
+  @container (max-width: 1180px) {
+    .x-icons .x-win {
+      display: none;
     }
   }
 }

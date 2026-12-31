@@ -306,6 +306,24 @@ class Look(SiteTest):
                     self.assertEqual((wide, out), (width, []), f"{path} at {width} px")
                     if path in GUIDE_PAGES:
                         self.assertEqual(pictures, ["l-only"], f"{path}: one picture of the two")
+            # Each pack's name fits above the window, and the names of the samples beside their icons.
+            cut = """(async () => {
+                const cut = el => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 2;
+                const names = new Set(seen('.x-samples u').filter(cut).map(el => el.textContent));
+                const next = one('[data-step="1"]'), all = document.querySelectorAll('[data-pack]').length;
+                for (let step = 0; step < all; step++) {
+                    next.click();
+                    await new Promise(done => setTimeout(done));
+                    if (cut(one('[data-name]'))) names.add(one('[data-name]').textContent);
+                }
+                return [...names];
+            })()"""
+            for width in (320, 375, 390, 861, 1024, 1181, 1440):
+                for kind in ("themes", "icons"):
+                    tab = self.open(browser, f"/ru/extensions/{kind}/", scripts=True, width=width)
+                    self.until("the colors", lambda: tab.eval("document.adoptedStyleSheets.at(-1).cssRules.length > 0"))
+                    self.assertEqual(tab.eval(cut, wait=True), [], f"{kind} at {width} px")
+                    tab.leave()
 
     def test_the_window_narrows_to_the_editor(self):
         with self.chrome() as browser:
@@ -479,6 +497,13 @@ class Look(SiteTest):
                 self.assertTrue(76 <= box[0] and box[1] <= 900, f"{key}: {box}")
             tab.click('[data-step="-1"]')
             self.wears(tab, f"{order[-1]}.0", "icons-flexoki.0")
+            # On the pack that is on, the keys change nothing: it stays in its variant.
+            tab.click(f'[data-pack="{order[0]}"] .dots i:nth-child(3)')
+            self.wears(tab, f"{order[0]}.2", "icons-flexoki.0")
+            tab.eval("one('[data-pack] [aria-current]').focus()")
+            tab.press("Home")
+            time.sleep(0.1)  # Not a hang guard: a change would be seen by now.
+            self.wears(tab, f"{order[0]}.2", "icons-flexoki.0")
             # One of Open VSX leads there.
             name, stays = next((name, theme) for name, theme in self.VSX.items() if theme in STAYS)
             tab.click(card(name))
@@ -524,6 +549,11 @@ class Look(SiteTest):
             tab.wait_hydrated()
             tab.click('[data-try="0"]')
             self.wears(tab, "theme-intellij-new-ui.0", "icons-intellij.0")
+            # A pack of one theme is put on from its page too.
+            self.visit(tab, "/extensions/theme-nord/")
+            tab.click('[data-try="0"]')
+            self.visit(tab, "/extensions/icons/")
+            self.wears(tab, "theme-nord.0", "icons-intellij.0")
             tab = self.open(browser, CATALOG, scripts=True)
             for at, each in enumerate(PICKED["sets"]):
                 labels = [theme["label"].removesuffix(" (Glint)") for theme in THEME_PACKS[each["theme"]]]
@@ -546,7 +576,10 @@ class Look(SiteTest):
 
             # A pack whose picture has not arrived is passed over, and its card opens its page.
             waits = "theme-solarized-light"
-            store = FakeStore(FULL_STORE, {**PREVIEWS, "extensions": {name: pack for name, pack in PREVIEWS["extensions"].items() if name != waits}})
+            there = {name: pack for name, pack in PREVIEWS["extensions"].items() if name != waits}
+            nord = there["theme-nord"]
+            there["theme-nord"] = {**nord, "themes": [{**nord["themes"][0], "label": "Night | Blue"}]}
+            store = FakeStore(FULL_STORE, {**PREVIEWS, "extensions": there})
             self.addCleanup(store.close)
             self.origin = self.server(store=store).origin
             tab = self.open(browser, "/extensions/themes/", scripts=True)
@@ -558,7 +591,15 @@ class Look(SiteTest):
                             (lambda: tab.click('[data-step="1"]'), after), (lambda: tab.click('[data-step="-1"]'), first)):
                 act()
                 self.wears(tab, f"{to}.0", f"{PICKED['sets'][-1]['icons']}.0")
-            self.assertEqual(self.leads(tab, lambda: tab.click(f'[data-pack="{waits}"] .x-bare')), f"/extensions/{waits}/")
+            # A name can have any sign in it.
+            self.assertEqual(self.look_for(tab, "| blue"), ["Nord"])
+            self.assertEqual(self.leads(tab, lambda: self.look_for(tab, "") and tab.click(f'[data-pack="{waits}"] .x-bare')), f"/extensions/{waits}/")
+            # What was picked of it stays picked while another part is.
+            tab = self.open(browser, "/extensions/icons/", scripts=True, cookies={"glint-wear": f"{waits}.0~"})
+            self.wears(tab, "theme-catppuccin.0", "icons-catppuccin.0")
+            tab.click(card("icons-reef"))
+            self.wears(tab, "theme-catppuccin.0", "icons-reef.0")
+            self.assertIn(f"glint-wear={waits}.0~icons-reef.0", tab.eval("document.cookie"))
 
     def test_the_window_stays_in_sight(self):
         """Once the bar is at the top, the pack's name, the window and the line under it are inside the screen for as long
@@ -581,20 +622,23 @@ class Look(SiteTest):
             return [wrong.slice(0, 5), last - top, [...stood]];
         })"""
         with self.chrome() as browser:
-            for width, height in ((1440, 900), (1280, 720), (1000, 800), (1920, 1080), (390, 844)):
+            for width, height in ((1440, 900), (1280, 720), (1000, 860), (1920, 1080), (390, 844), (1366, 650), (1024, 690)):
                 for kind in ("themes", "icons"):
                     with self.subTest(width=width, kind=kind):
                         # The Russian words are the longer. A pack with a variant or two has its chips.
                         tab = self.open(browser, f"/ru/extensions/{kind}/", scripts=True, width=width, height=height)
-                        phone = width < 600
-                        parts = [".x-worn h2", ".x-samples" if phone and kind == "icons" else ".x-stage .x-win", ".x-below"]
-                        if kind == "icons" and not phone:
-                            parts.append(".x-samples")
+                        # On a phone and on a low screen File icons have the samples alone.
+                        phone, low = width < 600, height < 700
+                        parts = [".x-worn h2", ".x-below", *([".x-samples"] if kind == "icons" else []),
+                                 *([".x-stage .x-win"] if kind == "themes" or not (phone or low) else [])]
+                        self.assertEqual(tab.eval("seen('.x-stage .x-win').length"), ".x-stage .x-win" in parts)
                         parts, start = (parts, ".x-stage") if phone else ([*parts, ".x-find", ".x-kinds a:last-child"], "[data-top]")
                         wrong, scrolled, stood = tab.eval(f"{look}({json.dumps(parts)}, '{start}')")
                         self.assertEqual(wrong, [])
                         self.assertGreater(scrolled, height)
                         self.assertLessEqual(max(stood) - min(stood), 1, "it stands still")
+                        if ".x-stage .x-win" in parts and not phone:
+                            self.assertGreater(tab.eval("one('.x-stage .x-win').offsetHeight"), 190, "there is something to see in it")
                         if phone:
                             self.assertLessEqual(max(stood), height / 2)
 
@@ -653,6 +697,15 @@ class Look(SiteTest):
             for path in ("/extensions/theme-nord/", "/extensions/icons-reef/"):
                 tab.go(self.origin + path, hydrated=True)
             self.assertEqual((kept()["glint-wear"]["value"], value), ("theme-flexoki.0~icons-flexoki.0",) * 2, "opening a page is no pick")
+            # Back brings the first page as the browser kept it, and its window wears what was picked there.
+            self.visit(tab, CATALOG)
+            self.wears(tab, "theme-flexoki.0", "icons-flexoki.0")
+            tab.eval("window.kept = true")
+            self.assertEqual(self.leads(tab, lambda: tab.click('[data-pack="theme-gruvbox"] .x-code')), "/extensions/themes/")
+            tab.wait_hydrated()
+            tab.eval("setTimeout(() => history.back())")
+            self.until("Back", lambda: tab.eval("location.pathname + !!window.kept") == f"{CATALOG}true")
+            self.wears(tab, "theme-gruvbox.0", "icons-flexoki.0")
         wear = f"glint-wear={value}"
         flexoki = window.format(theme="Flexoki Light", icons="Flexoki Icons")
         for path in (CATALOG, "/extensions/themes/", "/extensions/icons/", "/extensions/theme-flexoki/", "/extensions/icons-flexoki/"):
@@ -743,6 +796,29 @@ class Look(SiteTest):
                 self.wears(tab, "theme-catppuccin.0", "icons-catppuccin.0")
                 tab.click('[data-step="1"]')
                 self.wears(tab, "theme-rose-pine.1", "icons-catppuccin.0")
+                # The pack that is on shows the variant that was found as any other does, and a click puts it on. While the
+                # words are of its own variant too, it stays in that.
+                on = "one('[data-pack=theme-catppuccin] .hit').ariaCurrent"
+                drawn = "style('[data-pack=theme-catppuccin] .x-code', 'backgroundColor')"
+                self.look_for(tab, "")
+                tab.click("[data-pack=theme-catppuccin] .x-code")
+                self.wears(tab, "theme-catppuccin.0", "icons-catppuccin.0")
+                self.look_for(tab, "latte")
+                self.assertEqual(tab.eval(f"[{drawn}, {on}, one('[data-place]').textContent]"), [ground, None, ""])
+                self.wears(tab, "theme-catppuccin.0", "icons-catppuccin.0")
+                tab.click("[data-pack=theme-catppuccin] .x-code")
+                self.wears(tab, "theme-catppuccin.3", "icons-catppuccin.0")
+                self.look_for(tab, "catppuccin")
+                self.assertEqual(tab.eval(f"[{drawn}, {on}]"), [ground, "true"])
+                tab.click("[data-pack=theme-catppuccin] .x-code")
+                self.look_for(tab, "nord midnight")
+                tab.click('[data-step="1"]')
+                self.wears(tab, "theme-nord-midnight.0", "icons-catppuccin.0")
+                tab.click('[data-chip="1"]')
+                self.wears(tab, "theme-nord-midnight.1", "icons-catppuccin.0")
+                tab.click('[data-step="1"]')
+                time.sleep(0.1)  # Not a hang guard: a change would be seen by now.
+                self.wears(tab, "theme-nord-midnight.1", "icons-catppuccin.0")
 
         with self.chrome() as browser:
             # The card of a shelf, and a dot on it, open the page of their kind with that pack on.
@@ -769,6 +845,32 @@ class Look(SiteTest):
                 stage, card = tab.eval("[one('.x-stage').getBoundingClientRect().bottom, seen('[data-pack]')[0].getBoundingClientRect().top]")
                 self.assertGreaterEqual(card, stage, "it is not under the window")
                 self.assertTrue(card - before < 1 or card - stage < 24, f"{before} became {card}, under {stage}")
+
+            # With the field empty too: what is pressed stays under the finger until it is on.
+            seen_stage = "one('.x-stage').checkVisibility()"
+            for touch in (False, True):
+                for kind, pack, theme, icons in (("themes", "theme-gruvbox", "theme-gruvbox.0", "icons-reef.0"),
+                                                 ("icons", "icons-symbols", "theme-nord.0", "icons-symbols.0")):
+                    tab = self.open(browser, f"/extensions/{kind}/", scripts=True, width=390, height=844,
+                                    cookies={"glint-wear": "theme-nord.0~icons-reef.0"})
+                    tab.click(".x-find input", touch=touch)
+                    self.until("the window is away", lambda: not tab.eval(seen_stage))
+                    tab.click(f'[data-pack="{pack}"] :is(.x-code, .x-cells)', scroll=False, touch=touch)
+                    self.wears(tab, theme, icons)
+                    self.until("the window is back", lambda: tab.eval(seen_stage))
+            tab = self.open(browser, "/extensions/themes/", scripts=True, width=390, height=844)
+            tab.click(".x-find input")
+            tab.click('[data-ground="1"]', scroll=False)
+            self.until("a filter is pressed", lambda: tab.eval("one('[data-ground=\"1\"]').ariaPressed") == "true")
+            self.until("the window is back", lambda: tab.eval(seen_stage))
+            # A press beside everything brings it back, and so does "Clear the search".
+            tab.click(".x-find input")
+            self.assertFalse(tab.eval(seen_stage))
+            tab.click(".x-note")
+            self.until("the window is back", lambda: tab.eval(seen_stage))
+            self.look_for(tab, "qqqq")
+            tab.click("[data-clear]")
+            self.until("the window is back", lambda: tab.eval(seen_stage))
             self.every_control(browser)
 
     def every_control(self, browser):
@@ -784,8 +886,11 @@ class Look(SiteTest):
                         stops += 1
                         ring, width_of, height_of, name = tab.eval("""(el => {
                             const area = el.matches('.hit') ? el.closest('li') : el.matches('input') ? el.closest('label') : el;
-                            const ring = [getComputedStyle(area), getComputedStyle(el), getComputedStyle(el, '::after')].some(drawn =>
-                                drawn.boxShadow !== 'none' || (drawn.outlineStyle !== 'none' && parseFloat(drawn.outlineWidth) > 0));
+                            // What is on has a ring of its own around the card.
+                            const rings = [...new Set([area, el])].map(el => getComputedStyle(el)).concat(getComputedStyle(el, '::after'))
+                                .slice(el.matches('.hit') ? 1 : 0).filter(drawn =>
+                                    drawn.boxShadow !== 'none' || (drawn.outlineStyle !== 'none' && parseFloat(drawn.outlineWidth) > 0));
+                            const ring = rings.length === 1;
                             const {width, height} = area.getBoundingClientRect();
                             return [ring, width, height, `${el.tagName} ${el.className} ${el.textContent.slice(0, 40)}`];
                         })(document.activeElement)""")

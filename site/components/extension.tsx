@@ -167,7 +167,8 @@ export function ExtensionPage({ lang, system, index, extension }: {
 /** What a pack is, in one line: how many themes or icons, and what for. */
 export function packLine({ kind, labels, lights, icons }: Pack, lang: CatalogLang): string {
   const t = catalogTexts(lang);
-  if (kind === "icons") return icons.length ? plural(lang, t.pack_icons, Math.max(...icons.map(({ count }) => count))) : t.pack_bare_icons;
+  if (kind === "icons" && !icons.length) return t.pack_bare_icons;
+  if (kind === "icons") return icons.length > 1 ? plural(lang, t.pack_icon_sets, icons.length) : plural(lang, t.pack_icons, icons[0].count);
   if (!labels.length) return t.pack_bare_themes;
   return labels.length > 1 ? plural(lang, t.pack_themes, labels.length) : lights === "1" ? t.pack_themes_light : t.pack_themes_one;
 }
@@ -203,7 +204,7 @@ export function PackPage({ lang, system, extension, pack, fitting }: {
           {seen ? <GlintWindow lang={lang} system={system} label={windowLabel(fitting, lang)} /> : null}
           <div className="x-more-about x-of-pack">
             <div>
-              {seen && labels.length > 1 ? (
+              {seen ? (
                 <section>
                   <h2 className="serif">{t.pack_variants}</h2>
                   <ul className={ground}>
@@ -222,7 +223,7 @@ export function PackPage({ lang, system, extension, pack, fitting }: {
                 <ol className="x-steps">
                   <li><span>{rich(t.step_open, ctx)}</span></li>
                   <li><span>{rich(fill(t.step_install, { id }), ctx)}</span></li>
-                  <li><span>{kind === "themes" ? t.step_theme : t.step_icons}</span></li>
+                  <li><span>{rich(kind === "themes" ? t.step_theme : t.step_icons, ctx)}</span></li>
                 </ol>
               </section>
               <Facts extension={extension} lang={lang} inside={plain ? kind === "themes" ? t.fact_colors : t.fact_pictures : undefined} />

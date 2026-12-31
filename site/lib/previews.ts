@@ -37,12 +37,13 @@ function rows(value: unknown, what: string): Json[] {
 const sameNames = (value: unknown, names: readonly string[]) =>
   Array.isArray(value) && value.length === names.length && names.every((name, i) => value[i] === name);
 
-/** The store marks a name that Open VSX has too, "Nord (Glint)". Here nothing else has it. */
-export const plainLabel = (label: string) => label.replace(/ \(Glint\)$/, "");
+/** A name on one line. The store marks one that Open VSX has too, "Nord (Glint)"; here nothing else has it. */
+export const plainLabel = (label: string) => label.replace(/\s+/g, " ").trim().replace(/ \(Glint\)$/, "");
 
 function labelOf({ label }: Json, id: string): string {
-  need(typeof label === "string" && label, `${id} has a variant without a name`);
-  return plainLabel(label);
+  const name = typeof label === "string" ? plainLabel(label) : "";
+  need(name, `${id} has a variant without a name`);
+  return name;
 }
 
 const COLORS_OF = new RegExp(`^[0-9a-f]{${6 * COLORS.length}}$`);

@@ -153,6 +153,10 @@ test("the search finds a pack by its words and by the name of a variant", () => 
   assert.equal(foundVariant(["mocha", "latte"], "", ["mocha", "latte"]), -1, "both words are of one variant");
   assert.equal(foundVariant(["nord"], "nord", ["nord dark", "nord light"], (n) => n === 1), 1);
   assert.equal(foundVariant([], "", []), 0);
+  // What is on stays while no other is named better.
+  const two = ["flexoki light светлая", "flexoki dark темная"];
+  assert.deepEqual([[], ["flexoki"], ["light"], ["dark"]].map((words) => foundVariant(words, "flexoki", two, undefined, 1)), [1, 1, 0, 1]);
+  assert.equal(foundVariant([], "", two, (n) => n === 0, 1), 0, "nor when it does not fit");
   assert.equal(searchable("Тёмный Çay é"), "темный cay e");
   assert.equal(searchable("Синий"), "синий");
 });

@@ -11,7 +11,7 @@ import type { System } from "@/lib/os";
 import { pairOf, type Outfit, type Pack } from "@/lib/packs";
 import { CATEGORIES, type Category, type Index } from "@/lib/store";
 import { rich } from "@/lib/strings";
-import { samePick, serializePicked, shortLabels } from "@/lib/wear";
+import { isLong, samePick, serializePicked, shortLabels } from "@/lib/wear";
 import { GlintWindow, PackCard, packHref, Samples, wearing } from "./coat";
 import { FittingRoom } from "./fitting-room";
 import { Badge } from "./ui/badge";
@@ -206,10 +206,11 @@ function Stage({ lang, system, fitting, kind }: Omit<Shown, "index"> & { kind: "
   const pair = pack && pairOf(id, packs);
   const goes = pair && pair.id !== (kind === "themes" ? worn.icons : worn.theme).id ? pair : undefined;
   const chips = pack ? shortLabels(pack.labels) : [];
+  const name = pack?.name ?? names.icons;
   return (
     <section className={`x-stage x-${kind}`} data-stage="">
       <div className="x-worn">
-        <h2 className="serif" data-name="">{pack?.name ?? names.icons}</h2>
+        <h2 className="serif" data-name="" data-long={isLong(name) ? "" : undefined}>{name}</h2>
         {kind === "themes" ? <Badge data-lightness="">{isLight(fitting) ? t.light : t.dark}</Badge> : null}
         <span className="x-turn scripted">
           <small data-place="">{pack ? fill(t.place, { at: at + 1, all: packs[kind].length }) : ""}</small>
@@ -219,9 +220,9 @@ function Stage({ lang, system, fitting, kind }: Omit<Shown, "index"> & { kind: "
       </div>
       <div className={`${pack ? `${wearing(id)} ` : ""}scripted`}>
         <div className="dots x-chips" role="group" aria-label={t.variants} data-chips="" data-of={id}>
-          {chips.map((name, i) => (
+          {chips.map((label, i) => (
             <button key={i} type="button" className="chip" data-chip={i} aria-pressed={i === n} title={pack.labels[i]}>
-              {kind === "themes" ? <i /> : null}{name}
+              {kind === "themes" ? <i /> : null}{label}
             </button>
           ))}
         </div>

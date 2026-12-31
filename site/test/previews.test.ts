@@ -57,6 +57,7 @@ test("a file of any other shape is refused", () => {
     ["a color that is none", (file) => { theme(file).themes[0].colors = "red".padEnd(174, "0"); }],
     ["a color short", (file) => { theme(file).themes[0].colors = theme(file).themes[0].colors.slice(6); }],
     ["a theme with no name", (file) => { theme(file).themes[0].label = ""; }],
+    ["a theme with an empty name", (file) => { theme(file).themes[0].label = " \n"; }],
     ["a theme that is neither dark nor light", (file) => { delete theme(file).themes[0].light; }],
     ["icons without a number", (file) => { icons(file).icons[0].count = "many"; }],
     ["a picture that the file lacks", (file) => { delete file.pictures[picture(file)]; }],
@@ -72,7 +73,7 @@ test("a file of any other shape is refused", () => {
   // The largest picture there can be, and a name that a page has to escape.
   const good = parsePreviews(changed((file) => {
     file.pictures[picture(file)] = png(1200, 40, 100_000);
-    theme(file).themes[0].label = "<b>Nord</b>";
+    theme(file).themes[0].label = " <b>Nord</b>\n| Blue (Glint)";
   }));
-  assert.equal(good.packs.get("theme-nord")!.themes[0].label, "<b>Nord</b>");
+  assert.equal(good.packs.get("theme-nord")!.themes[0].label, "<b>Nord</b> | Blue", "on one line");
 });

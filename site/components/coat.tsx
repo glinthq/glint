@@ -6,6 +6,7 @@ import { catalogTexts, fill, plural, type CatalogLang } from "@/lib/catalog";
 import { pagePath } from "@/lib/langs";
 import type { System } from "@/lib/os";
 import { variantsOf, type Pack } from "@/lib/packs";
+import { joinNames } from "@/lib/search";
 import { DOTS, SAMPLES, type Pick, type Sample } from "@/lib/wear";
 import { Badge } from "./ui/badge";
 import { inOrder, TitleBar } from "./window";
@@ -78,7 +79,7 @@ export function PackCard({ pack, lang, worn }: { pack: Pack; lang: CatalogLang; 
   const on = worn?.id === id;
   return (
     <li className={`x-pack${bare ? "" : ` ${wearing(id)}`}${on ? " coat" : ""}`} data-find={find} data-pack={id}
-      data-names={labels.join("|")} data-lights={lights || undefined} data-word={vsx && word} data-bare={bare ? "" : undefined}>
+      data-names={joinNames(labels)} data-lights={lights || undefined} data-word={vsx && word} data-bare={bare ? "" : undefined}>
       {bare ? <span className="x-bare" aria-hidden="true">{[...name][0].toUpperCase()}</span>
         : kind === "themes" ? snippet(lang) : cells()}
       <span className="x-cap">
