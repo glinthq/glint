@@ -103,13 +103,14 @@ def steps_that_run(job, run, fails=None):
 
 
 def jobs_that_run(workflow, run, fails=None):
-    """The ids of the jobs that run when the job `fails` does fail: a job waits for those it needs."""
+    """The ids of the jobs that run when the job `fails` does fail: a job waits for those it needs, and
+    runs without them only when its `if:` asks how they ended."""
     ran = set()
     for _ in workflow["jobs"]:
         for job_id, job in workflow["jobs"].items():
             needs = job.get("needs", [])
             needs = {needs} if isinstance(needs, str) else set(needs)
-            if needs <= ran - {fails} and holds(job.get("if"), run):
+            if holds(job.get("if"), run, needs <= ran - {fails}):
                 ran.add(job_id)
     return ran
 
@@ -446,3 +447,76 @@ def check_how_the_store_uploads(test):
             # A release that everyone sees has its file, or had one before.
             test.assertEqual((machine.folder / "releases/index/.draft").exists(), not passes and not there)
             test.assertEqual('README.md, "If a run fails"' in said, not passes, said)
+
+
+def check_the_stores_previews(test):
+    """The job after the index: the colors and the pictures that the site shows of themes and icon packs. It
+    reads other people's archives, so it has no secret, and whatever happens in it the index stays."""
+    workflow = load(ROOT / "infra/extensions-registry/.github/workflows/publish.yml")
+    job, publish = workflow["jobs"]["previews"], workflow["jobs"]["publish"]
+    test.assertNotIn("environment", job)
+    test.assertNotIn("secrets.", json.dumps(job))
+    test.assertEqual(job["permissions"], {"contents": "write"})
+    token = {"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}"}
+    for step in job["steps"]:
+        # Nothing is checked out, so `gh` is told the repository; and no other step sees the token.
+        test.assertNotIn("uses", step)
+        test.assertEqual({name: step.get("env", {}).get(name) for name in token},
+                         token if "gh " in step["run"] else dict.fromkeys(token), step["name"])
+
+    # It runs when the index is out, also when `publish` ended red after that, and only then.
+    upload = publish["steps"][index(publish["steps"], "gh release upload index")]
+    test.assertEqual(publish["outputs"], {"index": "${{ steps.%s.outcome }}" % upload["id"]})
+    for outcome, fails, runs in [("success", None, True), ("success", "publish", True), ("failure", "publish", False),
+                                 ("skipped", "publish", False), (None, "code", False)]:
+        for event in (PUSH, SCHEDULE, DISPATCH):
+            run = {**event, "needs.publish.outputs.index": outcome}
+            test.assertEqual("previews" in jobs_that_run(workflow, run, fails), runs, (outcome, fails))
+
+    names = ["The program", "The index published now", "Fetch the archives", "Make the file", "Upload the file"]
+    test.assertEqual([step["name"] for step in job["steps"]], [*names, "What has no picture"])
+    last = {"index": {"index.json": "the index", "previews.json": "the last"}}
+    good = 'echo "the next" >"$RUNNER_TEMP/previews.json"'
+    bad = f"{good}; echo 'icons-two-1.0.0.tar.gz: a broken icon' >&2; exit 1"
+    for what, lost, make, broken, file, passes, says in [
+        ("all goes well", "", good, 0, "the next", True, ""),
+        ("archives come at the third try", "try-1 try-2", good, 0, "the next", True, ""),
+        ("one never comes", "icons-two", good, 0, "the last", False, "icons-two-1.0.0.tar.gz did not come"),
+        ("one pack cannot be drawn", "", bad, 0, "the next", False, "icons-two-1.0.0.tar.gz: a broken icon"),
+        ("no file is made", "", "echo no >&2; exit 1", 0, "the last", False, "no"),
+        ("the upload breaks off twice", "", bad, 2, "the next", False, "a broken icon"),
+        ("the upload never ends", "", good, 9, None, False, "run this workflow again"),
+    ]:
+        with test.subTest(what):
+            machine = the_store(test, last)
+            (machine.folder / "published").mkdir()
+            (machine.folder / "published" / "index.json").write_text("the index")
+            (machine.folder / "broken").write_text("once\n" * broken)
+            machine.program("glint-previews", f"""
+                case $1 in
+                  list) printf 'icons-two-1.0.0.tar.gz\\ntheme-one-1.2.0.tar.gz\\n' ;;
+                  make) [ "$(cat "$RUNNER_TEMP"/archives/* | sort)" = "$(printf '%s\\n' \\
+                    https://github.com/glinthq/extensions/releases/download/icons-two-1.0.0/icons-two-1.0.0.tar.gz \\
+                    https://github.com/glinthq/extensions/releases/download/theme-one-1.2.0/theme-one-1.2.0.tar.gz)" ] || exit 9
+                    {make} ;;
+                esac""")
+            (machine.bin / "glint-previews").rename(machine.folder / "glint-previews")
+            # Writes the address it was asked for. The tries of each file are counted.
+            machine.program("curl", f"""
+                while [ $# -gt 1 ]; do [ "$1" = --output ] && out=$2; shift; done
+                echo once >>"$out.tries"; try=$(wc -l <"$out.tries" | tr -d ' ')
+                for lost in {lost}; do case "$1 try-$try" in *$lost*) exit 22 ;; esac; done
+                rm "$out.tries"; echo "$1" >"$out" """)
+            said, passed, outputs = "", True, {"steps.make.outputs.failed": ""}
+            for step in job["steps"][2:]:
+                if not holds(step.get("if"), {**PUSH, **outputs}, passed):
+                    continue
+                run = machine.run(step, GITHUB_REPOSITORY="glinthq/extensions")
+                said += run.stdout + run.stderr
+                passed = passed and run.returncode == 0
+                if "failed=true" in machine.lines("GITHUB_OUTPUT"):
+                    outputs = {"steps.make.outputs.failed": "true"}
+            test.assertEqual(passed, passes, said)
+            test.assertIn(says, said)
+            test.assertEqual(machine.lines("releases/index/previews.json"), [file] if file else [], said)
+            test.assertEqual(machine.lines("releases/index/index.json"), ["the index"])
