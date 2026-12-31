@@ -695,6 +695,7 @@ impl Render for ExtensionView {
                     .on_key_down(cx.listener(Self::view_key))
                     .on_key_down(cx.listener(Self::canvas_key_down))
                     .on_key_up(cx.listener(Self::canvas_key_up))
+                    .on_action(cx.listener(Self::select_all_in_view))
                     .on_action(cx.listener(|this, _: &gpui_kit::base::input::Undo, _, cx| {
                         this.history(false, cx)
                     }))

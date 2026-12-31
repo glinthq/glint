@@ -188,6 +188,30 @@ impl ExtensionView {
         }
     }
 
+    /// The workspace routes Select All to the focused input. A drawing
+    /// can serve that command when the canvas itself has the keyboard.
+    pub(super) fn select_all_in_view(
+        &mut self,
+        _: &gpui_kit::base::input::SelectAll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mac = glint_theme::platform(cx).is_mac();
+        if self.focus_handle.is_focused(window)
+            && !self.field_open()
+            && let Some(action) = self.view.actions.iter().flatten().find(|action| {
+                matches!(action.key.as_deref(), Some("cmd+a"))
+                    || (!mac && action.key.as_deref() == Some("ctrl+a"))
+            })
+            && glint_base::config::key_for_command(&action.id, cx).is_none()
+            && self.action_enabled(&action.id, cx)
+        {
+            self.send_event(Event::Action(action.id.clone()), cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
     pub(super) fn view_key(
         &mut self,
         event: &KeyDownEvent,

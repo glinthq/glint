@@ -556,3 +556,39 @@ fn a_malformed_layer_cannot_commit_an_otherwise_valid_edit(cx: &mut TestAppConte
     assert!(view.read_with(cx, |v, _| v.trouble().is_some()));
     assert_eq!(text(&view, cx), "AéB");
 }
+
+/// Select All is a workspace command even when there is no text editor.
+/// Only the focused canvas can take it from the workspace's fallback.
+#[gpui_kit::test]
+fn select_all_reaches_the_view_but_leaves_native_inputs_alone(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "AéB")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    let folder = project.path("canvas");
+    let root = project.path("extensions");
+    std::fs::create_dir_all(&folder).unwrap();
+    let manifest = serde_json::json!({
+        "id":"probe","name":"Probe","version":"1.0.0","publisher":"glint",
+        "description":"Checks the canvas.","license":"MIT","repository":"https://example.org/probe",
+        "glint":">=0.12.0","code":{"wasm":"extension.wasm","api":"0.3"},
+        "contributes":{"views":[{"id":"probe.canvas","title":"Canvas","files":["*.view"],"edits":true,
+            "actions":[{"id":"probe.append","title":"Select All","key":"cmd+a"}]}]}
+    });
+    std::fs::write(folder.join("glint-extension.json"), manifest.to_string()).unwrap();
+    let wasm = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../glint-extension-host/tests/fixtures/editing.wasm");
+    std::fs::copy(wasm, folder.join("extension.wasm")).unwrap();
+    glint_extensions::glint::link_folder(&folder, &root, &extensions::host()).unwrap();
+    cx.update(|_, cx| extensions::set_glint_extensions_dir(root, cx));
+    common::settle(cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::keys("cmd-a", cx);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "AéB!");
+    run("workbench.action.reopenTextEditor", &ws, cx);
+    let editor = common::active_editor(&ws, cx);
+    common::focus(&editor, cx);
+    common::keys("cmd-a", cx);
+    common::typed("replaced", cx);
+    assert_eq!(text(&view, cx), "replaced");
+}

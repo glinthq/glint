@@ -340,7 +340,13 @@ impl Workspace {
                     .find(|action| action.id == entry.id.as_ref())
                     .and_then(|action| action.key.as_deref())
                     .and_then(|key| glint_settings::KeySequence::parse(key).ok())
-                    .map(|key| key.to_gpui().into());
+                    .map(|key| {
+                        if !glint_theme::platform(cx).is_mac() && key.to_vscode() == "cmd+a" {
+                            "ctrl-a".into()
+                        } else {
+                            key.to_gpui().into()
+                        }
+                    });
             }
             true
         });
