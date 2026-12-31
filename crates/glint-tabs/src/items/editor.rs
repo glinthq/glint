@@ -40,6 +40,7 @@ use glint_base::item::{
 };
 use glint_base::persistence::SerializedItem;
 pub use glint_project_host::documents::{Documents, GitGutter, gutter_hunks};
+use glint_project_host::file_views::{self, FileView};
 use glint_project_host::project_host::ProjectHost;
 
 /// Delay between the last reparse and the outline refresh (Structure, ⌘K `@`). The
@@ -298,9 +299,78 @@ pub fn document_of(item: &dyn ItemHandle, cx: &App) -> Option<Entity<Document>> 
         Ok(editor) => Some(editor.read(cx).document(cx)),
         Err(any) => any
             .downcast::<crate::items::tools::DiffItem>()
-            .ok()
-            .and_then(|diff| diff.read(cx).document().cloned()),
+            .map(|diff| diff.read(cx).document().cloned())
+            .unwrap_or_else(|any| {
+                any.downcast::<crate::items::extension_view::ExtensionView>()
+                    .ok()
+                    .map(|view| view.read(cx).document().clone())
+            }),
     }
+}
+
+/// The tab's title of the file `document` is.
+pub(crate) fn title_of(document: &Entity<Document>, cx: &App) -> SharedString {
+    let document = document.read(cx);
+    let title = document.title();
+    if document.is_deleted_on_disk() {
+        format!("{title} (deleted)").into()
+    } else {
+        title
+    }
+}
+
+/// The tab's tooltip of the file `document` is: its path below `root`, and what became of it on
+/// disk.
+pub(crate) fn tooltip_of(
+    document: &Entity<Document>,
+    root: Option<&Path>,
+    cx: &App,
+) -> Option<SharedString> {
+    let document = document.read(cx);
+    let mut text = display_path(document.path()?, root);
+    if document.has_conflict() {
+        text.push_str(" — changed on disk");
+    }
+    if document.is_deleted_on_disk() {
+        text.push_str(" — deleted on disk; saving writes it again");
+    }
+    Some(text.into())
+}
+
+/// Saves the file `document` is. With `editor.formatOnSave`, the text being saved is formatted first
+/// (by the folder's host), then written, in one write. Without it the save starts at once.
+pub(crate) fn save_file(
+    document: Entity<Document>,
+    options: glint_editor::SaveOptions,
+    window: &mut Window,
+    cx: &mut App,
+) -> Task<anyhow::Result<()>> {
+    let language = document.read(cx).language().map(|l| l.as_str());
+    if !glint_project_host::project_host::format::formats_on_save(language, cx) {
+        let task = document.update(cx, |document, cx| document.save(options, cx));
+        return window.spawn(cx, async move |cx| {
+            finish_save(task.await, document, None, options, cx).await
+        });
+    }
+    let (text, version) = {
+        let document = document.read(cx);
+        (document.text().clone(), document.version())
+    };
+    window.spawn(cx, async move |cx| {
+        // Asked now, not before: the window may be the one saving.
+        let formatting = cx.update(|_, cx| {
+            let host = ProjectHost::serving(&document, cx)?;
+            host.update(cx, |host, cx| {
+                host.format_before_save(&document, None, text, version, cx)
+            })
+        })?;
+        // A formatter's error or timeout never stops the save.
+        if let Some(formatting) = formatting {
+            formatting.await;
+        }
+        let task = document.update(cx, |document, cx| document.save(options, cx));
+        finish_save(task.await, document, None, options, cx).await
+    })
 }
 
 // ----- the tab -----
@@ -317,6 +387,8 @@ pub struct EditorItem {
     editor: Entity<Editor>,
     gutter: Option<Entity<GitGutter>>,
     root: Option<PathBuf>,
+    /// The view of an extension the file has, when it was last looked for.
+    file_view: Option<FileView>,
     /// The agent worktree the file is in: its folder and branch.
     worktree: Option<(PathBuf, SharedString)>,
     pending: Option<Pending>,
@@ -349,6 +421,23 @@ impl EditorItem {
     /// The agent worktree the file is in, if any.
     pub fn worktree(&self) -> Option<&(PathBuf, SharedString)> {
         self.worktree.as_ref()
+    }
+
+    /// The view of an extension that shows the file as something else, if one does.
+    pub fn file_view(&self, cx: &App) -> Option<FileView> {
+        let view = self.file_view.clone()?;
+        (!glint_project_host::extension_host::is_off(&view.extension, cx)).then_some(view)
+    }
+
+    /// Finds the file's view again: the extensions, the settings or the file's name changed. The
+    /// header asks for it at every frame, and the search may read the project's settings file.
+    fn find_file_view(&mut self, cx: &mut Context<Self>) {
+        let path = self.editor.read(cx).path(cx);
+        let view = path.and_then(|path| file_views::view_of(path, self.root.as_deref(), cx));
+        if view != self.file_view {
+            self.file_view = view;
+            cx.emit(ItemEvent::Changed);
+        }
     }
 
     /// A tab over `document` with `options` (the document is shared with other tabs).
@@ -432,6 +521,7 @@ impl EditorItem {
                         // arrives as this event too).
                         glint_project_host::language::apply(&this.document(cx), cx);
                         this.reapply_options(cx);
+                        this.find_file_view(cx);
                         cx.emit(ItemEvent::Changed);
                         cx.emit(ItemEvent::StatusChanged);
                     }
@@ -442,6 +532,8 @@ impl EditorItem {
                     _ => {}
                 },
             ),
+            cx.observe_global::<glint_base::extensions::GlintExtensions>(Self::find_file_view),
+            cx.observe_global::<glint_base::config::AppConfig>(Self::find_file_view),
         ];
         let mut subscriptions = subscriptions;
         if let Some(gutter) = &gutter {
@@ -455,6 +547,7 @@ impl EditorItem {
             editor,
             gutter,
             root,
+            file_view: None,
             worktree: None,
             pending: None,
             symbols: Vec::new(),
@@ -470,6 +563,7 @@ impl EditorItem {
             item.refresh_symbols(cx);
         }
         item.refresh_blame(cx);
+        item.find_file_view(cx);
         item
     }
 
@@ -880,24 +974,27 @@ impl Render for EditorItem {
 
 impl TabItem for EditorItem {
     fn header_actions(&self, cx: &App) -> Vec<glint_base::item::HeaderAction> {
+        let mut actions = Vec::new();
         if crate::items::markdown_preview::is_markdown_document(&self.document(cx), cx) {
-            vec![glint_base::item::HeaderAction {
+            actions.push(glint_base::item::HeaderAction {
                 command: "markdown.showPreviewToSide",
                 icon: glint_ui::IconName::BookOpenText,
-                label: "Open Preview to the Side",
-            }]
-        } else {
-            Vec::new()
+                label: "Open Preview to the Side".into(),
+            });
         }
+        if let Some(view) = self.file_view(cx) {
+            let locale = glint_ui::locale(cx);
+            actions.push(glint_base::item::HeaderAction {
+                command: "workbench.action.toggleEditorType",
+                icon: glint_ui::IconName::Image,
+                label: glint_l10n::tr!(locale, "Open as {view}", view = view.title(locale)).into(),
+            });
+        }
+        actions
     }
 
     fn tab_title(&self, cx: &App) -> SharedString {
-        let title = self.editor.read(cx).title(cx);
-        if self.document(cx).read(cx).is_deleted_on_disk() {
-            format!("{title} (deleted)").into()
-        } else {
-            title
-        }
+        title_of(&self.document(cx), cx)
     }
 
     fn tab_icon(&self, cx: &App) -> TabIcon {
@@ -917,15 +1014,7 @@ impl TabItem for EditorItem {
     }
 
     fn tab_tooltip(&self, cx: &App) -> Option<SharedString> {
-        let path = self.editor.read(cx).path(cx)?;
-        let mut text = display_path(path, self.root.as_deref());
-        if self.document(cx).read(cx).has_conflict() {
-            text.push_str(" — changed on disk");
-        }
-        if self.document(cx).read(cx).is_deleted_on_disk() {
-            text.push_str(" — deleted on disk; saving writes it again");
-        }
-        Some(text.into())
+        tooltip_of(&self.document(cx), self.root.as_deref(), cx)
     }
 
     fn project_path(&self, cx: &App) -> Option<PathBuf> {
@@ -944,37 +1033,8 @@ impl TabItem for EditorItem {
         if self.editor.read(cx).path(cx).is_none() {
             return self.save_as(window, cx);
         }
-        let document = self.document(cx);
         let options = self.editor.read(cx).options().save_options();
-        // With `editor.formatOnSave`, the text being saved is formatted first (by the folder's
-        // host), then written, in one write. Without it the save starts at once, as it always did.
-        let language = document.read(cx).language().map(|l| l.as_str());
-        if !glint_project_host::project_host::format::formats_on_save(language, cx) {
-            let task = self.editor.update(cx, |e, cx| e.save(cx));
-            return cx.spawn_in(window, async move |_, cx| {
-                finish_save(task.await, document, None, options, cx).await
-            });
-        }
-        let (text, version) = {
-            let document = document.read(cx);
-            (document.text().clone(), document.version())
-        };
-        let editor = self.editor.clone();
-        cx.spawn_in(window, async move |_, cx| {
-            // Asked now, not in `save`: the window may be the one saving.
-            let formatting = cx.update(|_, cx| {
-                let host = ProjectHost::serving(&document, cx)?;
-                host.update(cx, |host, cx| {
-                    host.format_before_save(&document, None, text.clone(), version, cx)
-                })
-            })?;
-            // A formatter's error or timeout never stops the save.
-            if let Some(formatting) = formatting {
-                formatting.await;
-            }
-            let task = editor.update(cx, |e, cx| e.save(cx));
-            finish_save(task.await, document, None, options, cx).await
-        })
+        save_file(self.document(cx), options, window, cx)
     }
 
     fn status(&self, cx: &App) -> ItemStatus {

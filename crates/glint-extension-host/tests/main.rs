@@ -16,5 +16,6 @@ mod hooks;
 mod limits;
 mod permissions;
 mod versions;
+mod views;
 mod wasi;
 mod wit;

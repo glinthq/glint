@@ -606,14 +606,14 @@ pub struct ItemStatus {
 /// An icon button an item shows at the right of its island's header while it is
 /// the island's active tab (VS Code's editor title actions): a Markdown editor's
 /// "Open Preview to the Side", a preview's "Show Source".
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeaderAction {
     /// The command a click runs (a workspace command).
     pub command: &'static str,
     /// Its icon.
     pub icon: IconName,
     /// The tooltip, before the command's key.
-    pub label: &'static str,
+    pub label: SharedString,
 }
 
 /// Callback receiving an item's events (see [`ItemHandle::subscribe`]).

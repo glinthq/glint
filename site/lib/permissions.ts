@@ -37,7 +37,7 @@ export function hasDownloads(extension: Extension): boolean {
 // All that a manifest can hold (glint/manifest.rs). Anything else is something this page has no words for.
 const MANIFEST = ["id", "name", "version", "publisher", "description", "license", "repository", "glint", "icon", "keywords",
   "standsInFor", "contributes", "downloads", "code", "permissions"];
-const SAID = ["languageServers", "themes", "iconThemes", "snippets", "tools", "formatters", "mcpServers"];
+const SAID = ["languageServers", "themes", "iconThemes", "snippets", "tools", "formatters", "mcpServers", "views"];
 /** They need code, and what code may do is said. */
 const OF_CODE = ["commands", "configuration"];
 const TOOLS: Record<string, Words> = {
@@ -166,6 +166,9 @@ export function sentences(extension: Extension, system: Target, lang: CatalogLan
     for (const program of strings(permissions.programs)) out.push(say("May run {program}", { program }));
     if (strings(permissions.files).includes("project")) out.push(say("May read the project's files"));
   }
+  // The ending when a pattern is one ("*.excalidraw"), else the pattern: glint/permissions.rs, files_of.
+  const files = all("views").flatMap((view) => strings(view.files)).map((it) => (/^\*\.[^*?]*$/.test(it) ? it.slice(1) : it));
+  for (const pattern of new Set(files)) out.push(say("Shows {files} files in a view of its own", { files: pattern }));
   const labels = (name: string) => all(name).map((it) => text(it.label) || text(it.id)).join(", ");
   if (all("themes").length) out.push(say("Color themes: {names}", { names: labels("themes") }));
   if (all("iconThemes").length) out.push(say("File icon themes: {names}", { names: labels("iconThemes") }));

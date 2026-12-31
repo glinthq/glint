@@ -217,6 +217,8 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
         "Фокус на редакторе",
     ),
     ("workbench.action.splitEditor", "Разделить редактор"),
+    ("workbench.action.reopenTextEditor", "Открыть как текст"),
+    ("workbench.action.toggleEditorType", "Сменить вид редактора"),
     ("workbench.action.zoomIn", "Увеличить масштаб"),
     ("workbench.action.zoomOut", "Уменьшить масштаб"),
     ("workbench.action.zoomReset", "Сбросить масштаб"),
@@ -452,6 +454,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("glint.extensions.disable", "Отключить расширение"),
     ("glint.extensions.enable", "Включить расширение"),
     ("glint.extensions.retryDownload", "Повторить загрузку"),
+    ("glint.extensions.retryView", "Показать файл ещё раз"),
     (
         "glint.extensions.nodeInstallGuide",
         "Как установить Node.js",

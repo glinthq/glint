@@ -10,13 +10,19 @@ use std::time::Instant;
 use wasmtime::Store;
 
 use crate::clock::ticks;
+use crate::instance::{Instance, InstancePre};
 use crate::limits::Stopping;
 use crate::paths::{guest_text, local};
 use crate::state::{Context, Kind, State};
-use crate::v0_1::{Bindings, BindingsPre, types};
+use crate::v0_1::types;
 use crate::{
-    CallError, Hook, Level, LoadError, Origin, ServerCommand, ServerHooks, Stop, environment, load,
+    CallError, Hook, Level, LoadError, Origin, Picture, ServerCommand, ServerHooks, Stop, ViewFile,
+    environment, load,
 };
+
+/// The largest SVG a drawing may give: 32 MB. Reading a larger one would hold more memory than the
+/// picture is worth.
+pub(crate) const LARGEST_PICTURE: usize = 32 * 1024 * 1024;
 
 /// What an extension's handle and its thread share.
 pub(crate) struct Shared {
@@ -45,8 +51,8 @@ pub(crate) type Job = Box<dyn FnOnce(&mut Runner) + Send>;
 /// The thread's state.
 pub(crate) struct Runner {
     shared: Arc<Shared>,
-    pre: Option<BindingsPre<State>>,
-    instance: Option<(Store<State>, Bindings)>,
+    pre: Option<InstancePre>,
+    instance: Option<(Store<State>, Instance)>,
 }
 
 /// A path as the extension gets it.
@@ -70,31 +76,25 @@ impl Runner {
 
     /// The component, ready to instantiate: loaded on the first call, from the cache
     /// in Glint's folder for compiled code, or compiled.
-    fn loaded(&mut self) -> Result<BindingsPre<State>, CallError> {
+    fn loaded(&mut self) -> Result<InstancePre, CallError> {
         if let Some(pre) = &self.pre {
             return Ok(pre.clone());
         }
         let context = self.shared.context.clone();
         let info = &context.info;
         let started = Instant::now();
-        let (component, origin, _api) = load::load(
+        let (component, origin, api) = load::load(
             &context.host.engine,
             context.host.cache.as_deref(),
             &info.id,
             &info.dir.join(&info.wasm),
             &info.api,
         )?;
-        let invalid = |error: wasmtime::Error| {
+        let pre = InstancePre::new(&context.host.linker, &component, api).map_err(|error| {
             CallError::Load(LoadError::Invalid {
                 message: error.to_string(),
             })
-        };
-        let pre = context
-            .host
-            .linker
-            .instantiate_pre(&component)
-            .map_err(invalid)?;
-        let pre = BindingsPre::new(pre).map_err(invalid)?;
+        })?;
         let took = started.elapsed().as_millis();
         context.log(
             Level::Info,
@@ -118,7 +118,7 @@ impl Runner {
     fn call<R>(
         &mut self,
         kind: Kind,
-        call: impl FnOnce(&mut Store<State>, &Bindings) -> wasmtime::Result<R>,
+        call: impl FnOnce(&mut Store<State>, &Instance) -> wasmtime::Result<R>,
     ) -> Result<R, CallError> {
         if self.shared.off.load(Ordering::SeqCst) {
             return Err(CallError::Off);
@@ -127,32 +127,39 @@ impl Runner {
         let host = self.shared.context.host.clone();
         let budget = ticks(match kind {
             Kind::Command => host.limits.command,
+            Kind::Draw => host.limits.draw,
             Kind::Hook | Kind::Start => host.limits.hook,
         });
         let _running = host.clock.running();
-        let (mut store, bindings) = match self.instance.take() {
+        let (mut store, instance) = match self.instance.take() {
             Some(instance) => instance,
             None => {
                 let mut store = Store::new(&host.engine, State::new(self.shared.context.clone()));
                 store.limiter(|state| &mut state.limiter);
                 store.epoch_deadline_callback(|hook| hook.data().deadline());
-                store.data_mut().begin(Kind::Start, budget);
+                // What the component does as it starts is part of the call that started it: a
+                // drawing gets no more by asking early.
+                let starting = match kind {
+                    Kind::Draw => Kind::Draw,
+                    Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
+                };
+                store.data_mut().begin(starting, budget);
                 store.set_epoch_deadline(budget);
                 let made = pre.instantiate(&mut store);
                 store.data_mut().flush_output();
                 match made {
-                    Ok(bindings) => (store, bindings),
+                    Ok(instance) => (store, instance),
                     Err(error) => return Err(self.stopped(&error)),
                 }
             }
         };
         store.data_mut().begin(kind, budget);
         store.set_epoch_deadline(budget);
-        let result = call(&mut store, &bindings);
+        let result = call(&mut store, &instance);
         store.data_mut().flush_output();
         match result {
             Ok(value) => {
-                self.instance = Some((store, bindings));
+                self.instance = Some((store, instance));
                 Ok(value)
             }
             Err(error) => Err(self.stopped(&error)),
@@ -212,8 +219,8 @@ impl Runner {
     ) -> Result<ServerCommand, CallError> {
         let hooks = self.server(server, Hook::Command)?;
         let project_text = text(project)?;
-        let answer = self.call(Kind::Hook, |store, bindings| {
-            bindings.call_language_server_command(store, server, &project_text)
+        let answer = self.call(Kind::Hook, |store, instance| {
+            instance.language_server_command(store, server, &project_text)
         })?;
         let command = answer.map_err(CallError::Failed)?;
         self.checked_program(&hooks, project, command)
@@ -227,11 +234,11 @@ impl Runner {
     ) -> Result<Option<serde_json::Value>, CallError> {
         let hooks = self.server(server, hook)?;
         let project_text = text(project)?;
-        let answer = self.call(Kind::Hook, |store, bindings| match hook {
+        let answer = self.call(Kind::Hook, |store, instance| match hook {
             Hook::WorkspaceConfiguration => {
-                bindings.call_language_server_workspace_configuration(store, server, &project_text)
+                instance.workspace_configuration(store, server, &project_text)
             }
-            _ => bindings.call_language_server_initialization_options(store, server, &project_text),
+            _ => instance.initialization_options(store, server, &project_text),
         })?;
         let what = match hook {
             Hook::WorkspaceConfiguration => "a workspace configuration",
@@ -263,10 +270,33 @@ impl Runner {
             )));
         }
         let args = args.to_string();
-        self.call(Kind::Command, |store, bindings| {
-            bindings.call_run_command(store, id, &args)
+        self.call(Kind::Command, |store, instance| {
+            instance.run_command(store, id, &args)
         })?
         .map_err(CallError::Failed)
+    }
+
+    pub(crate) fn draw(&mut self, view: &str, file: ViewFile) -> Result<Picture, CallError> {
+        let info = &self.context().info;
+        let name = info.name.clone();
+        let no_view = || CallError::Refused(format!("The {name} extension has no view {view}."));
+        if !info.views.iter().any(|known| known == view) {
+            return Err(no_view());
+        }
+        let picture = self
+            .call(Kind::Draw, |store, instance| {
+                instance.draw(store, view, file)
+            })?
+            // The manifest is read against its API, so only a host given another one is here.
+            .ok_or_else(no_view)?
+            .map_err(CallError::Failed)?;
+        if picture.svg.len() > LARGEST_PICTURE {
+            return Err(CallError::Unusable(format!(
+                "The {name} extension gave a picture larger than {} MB, the most Glint shows.",
+                LARGEST_PICTURE / (1024 * 1024)
+            )));
+        }
+        Ok(picture)
     }
 
     /// The program a `command` hook asked for, if the extension may run it: a name in

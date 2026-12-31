@@ -3270,7 +3270,9 @@ dependencies = [
  "image",
  "log",
  "markdown",
+ "resvg",
  "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

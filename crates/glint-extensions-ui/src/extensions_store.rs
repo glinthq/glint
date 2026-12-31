@@ -12,6 +12,7 @@
 //! asks the store by itself.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -42,6 +43,13 @@ pub const OFFERS: &[(&str, &str)] = &[
     ("javascriptreact", "typescript"),
 ];
 
+/// The extension that shows files of a kind as something else than text, by the ending of their
+/// names. A table of Glint's own, as [`OFFERS`].
+pub const FILE_OFFERS: &[(&str, &str)] = &[
+    (".excalidraw", "excalidraw"),
+    (".excalidraw.json", "excalidraw"),
+];
+
 /// What the offer of the extension `id` says.
 pub fn offer_text(id: &str) -> Option<&'static str> {
     match id {
@@ -49,8 +57,18 @@ pub fn offer_text(id: &str) -> Option<&'static str> {
             "The TypeScript extension gives TypeScript and JavaScript files completions, \
              problems, go to definition and rename.",
         ),
+        "excalidraw" => Some("The Excalidraw extension shows this file as a drawing."),
         _ => None,
     }
+}
+
+/// The extension that shows `path` as something else than text, if Glint knows one.
+pub fn offered_for_file(path: &Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_string_lossy().to_lowercase();
+    FILE_OFFERS
+        .iter()
+        .find(|(ending, _)| name.ends_with(ending))
+        .map(|(_, id)| *id)
 }
 
 /// The extension files of `language` are offered, if any.

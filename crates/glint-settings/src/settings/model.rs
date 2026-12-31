@@ -2006,6 +2006,12 @@ pub struct WorkbenchSettings {
     /// Open files from the tree in a reusable preview tab until they are edited.
     #[serde(rename = "workbench.editor.enablePreview")]
     pub enable_preview: bool,
+    /// Which view a file opens in, by its name: `{"*.excalidraw": "default"}` opens it as text, and
+    /// a view's id (`excalidraw.drawing`) opens it in that view of an installed extension. A
+    /// pattern with a `/` is matched with the whole path; the longest pattern that fits wins. A file
+    /// that none fits opens in the view the first installed extension has for it.
+    #[serde(rename = "workbench.editorAssociations")]
+    pub editor_associations: BTreeMap<String, String>,
     /// Zoom level of the whole window, as in VS Code: each step is 20% (1.2^level), `0`
     /// is 100%. ⌘+ / ⌘− change it for the session and ⌘0 returns here.
     #[serde(rename = "window.zoomLevel")]
@@ -2061,6 +2067,7 @@ impl Default for WorkbenchSettings {
             auto_detect_color_scheme: false,
             reduce_motion: ReduceMotion::Auto,
             enable_preview: true,
+            editor_associations: BTreeMap::new(),
             zoom_level: 0.0,
             diff_side_by_side: false,
             update_mode: UpdateMode::Default,

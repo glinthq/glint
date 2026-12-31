@@ -139,6 +139,8 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("permissions", "0.10.0"),
     ("contributes.commands", "0.10.0"),
     ("contributes.configuration", "0.10.0"),
+    // Code for API 0.2.
+    ("contributes.views", "0.12.0"),
 ];
 
 /// Ids whose settings keys and commands would stand among Glint's own
@@ -719,6 +721,14 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
                     )),
                 }
             }
+        }
+    }
+
+    // A font that is not there would only be seen as text in another one.
+    for font in manifest.views.iter().flat_map(|view| &view.fonts) {
+        if !font.is_file() {
+            let shown = font.strip_prefix(folder).unwrap_or(font);
+            problems.push(format!("the font `{}` is missing", shown.display()));
         }
     }
 
@@ -1629,6 +1639,7 @@ mod tests {
     fn check_refuses_what_is_wrong() {
         const THEMES: &str = r#", "contributes": { "themes": [{ "label": "Dark", "uiTheme": "vs-dark", "path": "themes/dark.json" }] }"#;
         const FROM_NPM: &str = r#", "contributes": { "mcpServers": [{ "name": "notes", "local": { "npx": "@notes/mcp@1.2.3" } }] }"#;
+        const VIEW: &str = r#", "code": { "wasm": "extension.wasm", "api": "0.2" }, "contributes": { "views": [{ "id": "notes.view", "title": "Notes", "files": ["*.notes"], "fonts": ["Hand.ttf"] }] }"#;
         let dir = TempDir::new("store-check");
         for (name, manifest, words) in [
             (
@@ -1674,6 +1685,16 @@ mod tests {
                 "connector",
                 manifest("notes", "1.1.0", ">=0.7.0", "MIT", FROM_NPM),
                 "below 0.8.0, the first Glint that reads `contributes.mcpServers`",
+            ),
+            (
+                "view",
+                manifest("notes", "1.1.0", ">=0.11.0", "MIT", VIEW),
+                "below 0.12.0, the first Glint that reads `contributes.views`",
+            ),
+            (
+                "font",
+                manifest("notes", "1.1.0", ">=0.11.0", "MIT", VIEW),
+                "the font `Hand.ttf` is missing",
             ),
             (
                 "closed",

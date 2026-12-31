@@ -37,12 +37,12 @@ crates/glint-tabs/src/items/extensions.rs | popup | 2 | the Extensions window, a
 crates/glint-tabs/src/items/extensions.rs | card | 2 | the same two
 crates/glint-tabs/src/items/extensions.rs | pointer | 2 | list rows
 crates/glint-tabs/src/items/markdown_preview.rs | card | 2 | what the page's Markdown draws: GitHub's alert, and the dashed place of a picture that did not load
-crates/glint-tabs/src/items/media.rs | click | 1 | the picture itself: a click zooms, and the pointer is a magnifier
 crates/glint-tabs/src/items/media/audio.rs | pointer | 2 | painted waveform and volume scrubbers (kit Slider draws no waveform)
 crates/glint-tabs/src/items/media/video.rs | pointer | 3 | the picture (a click plays or pauses), painted seek and volume scrubbers
 crates/glint-tabs/src/items/release_notes.rs | card | 1 | a version of the release notes' page, in the page's own size and tint
 crates/glint-tabs/src/items/release_notes.rs | tag | 1 | a line in the page's card, with a button: the version is installed and waits for a restart
 crates/glint-tabs/src/items/release_notes.rs | pointer | 1 | list row (the version list)
+crates/glint-tabs/src/items/viewer.rs | click | 1 | the picture itself: a click zooms, and the pointer is a magnifier
 crates/glint-app/src/workspace/git_prompt.rs | layer | 1 | git's question: Workspace::close_top_layer cancels it
 crates/glint-app/src/workspace/github.rs | pointer | 1 | the Actions dot inside the title bar's branch button (a kit Button cannot hold another)
 crates/glint-app/src/workspace/github_run.rs | layer | 1 | the Run Workflow form: Workspace::close_top_layer

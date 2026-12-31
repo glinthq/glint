@@ -46,8 +46,11 @@ dirs.workspace = true
 image.workspace = true
 log.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 # The preview finds the source lines of its blocks with the parser glint-kit's text view uses.
 markdown = "=1.0.0"
+# Draws the pictures extensions give, with their own fonts: the version GPUI draws its icons with.
+resvg = { version = "0.49.0", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 
 [dev-dependencies]
 # What the crate's own tests use: `#[gpui_kit::test]`, and a repository or folder made for one.

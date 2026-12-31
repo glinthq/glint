@@ -410,7 +410,8 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
 
 ### glint-extension-host (code in extensions)
 - No GPUI, no tokio. wasmtime on its Pulley interpreter, so no native code is made or run; the
-  WIT world is `wit/v0.1/extension.wit`, and a released version never changes.
+  WIT world is `wit/v<version>/extension.wit`, and a released version never changes. 0.2 is 0.1 with
+  `draw`; a component of either runs.
 - `Host::with_options`, and `Host::extension` for each extension: a thread of its own, which starts
   at its first call and starts afresh after a stop. A call returns a `Reply`; waiting for it blocks,
   so the UI thread never does.
@@ -420,11 +421,17 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   changed since the extension read it. A file read from the disk has the disk's offsets: the host
   gives the app that text with the edits, and the app finds the places in the editor's.
 - `HostOptions::cache` is `<data>/compiled-extensions`, a folder only Glint writes: what is in it
-  runs unchecked, so nothing from an archive may get there.
+  runs unchecked, so nothing from an archive may get there. Checking a component on install compiles
+  it, and keeps the result there (`Host::check_and_keep`), so its first call does not compile again.
 - The app's side is one global, `glint_project_host::extension_host`: `sync` follows the installed
   extensions, `hooks` gives `glint-lsp` its `Hooks`, `run_command` queues the commands of one
   extension. Questions go to the window the command was run in
-  (`workspace/extension_code.rs`).
+  (`workspace/extension_code.rs`). `draw` has an extension draw a file, on a thread that may wait.
+- Which view a file opens in is `glint_project_host::file_views`, by the extensions that are on and
+  `workbench.editorAssociations`. The tab is `glint_tabs::items::extension_view`, over the file's
+  `Document`; it draws the SVG itself (`items/drawing.rs`), since GPUI's renderer takes no fonts for
+  one picture. Its toolbar, zoom and Copy are the image viewer's (`items/viewer.rs`). The window
+  changes one tab for the other, and offers the extension, in `workspace/file_views.rs`.
 - Its test components are committed; `scripts/build-extension-fixtures.sh` rebuilds them.
 
 ### glint-lsp (servers from extensions)
@@ -742,7 +749,7 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   extensions (`extension_host`). It stands on glint-extensions-ui and glint-base, and names neither
   glint-pickers nor what is above it.
 - **glint-tabs** — what a tab shows (`items`), each kind a `TabItem`: editors, comparisons, the tool
-  views, terminals, media, an extension's page; the Chats list, every project's main chat, the dev
+  views, terminals, media, a file as an extension shows it, an extension's page; the Chats list, every project's main chat, the dev
   servers' preview. It stands on the four crates above and names no window: what it wants done it
   says with an `ItemEvent`.
 - **glint-work** — Work in a window: the tasks as read, the queue and the agents that take them, the

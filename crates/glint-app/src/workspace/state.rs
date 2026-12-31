@@ -11,8 +11,8 @@ use gpui_kit::{Entity, EntityId, FocusHandle, SharedString, Subscription, Task};
 use super::{
     BranchPickerState, Closed, ExtensionsPickerState, LanguagePickerState, LocationsPickerState,
     Overlay, PopupState, SetupPage, SnippetPickerState, StatusPickerState, ThemePickerState,
-    agents, clone, dev_tools, editor_menu, extension_code, format, front, git_prompt, github,
-    link_page, links, lint, locale, lsp, popup, store_reviews,
+    agents, clone, dev_tools, editor_menu, extension_code, file_views, format, front, git_prompt,
+    github, link_page, links, lint, locale, lsp, popup, store_reviews,
 };
 use glint_base::notifications::Notifications;
 use glint_project_host::project_host::ProjectHost;
@@ -101,6 +101,8 @@ pub(super) struct Tooling {
         std::rc::Rc<std::cell::RefCell<glint_project_host::project_host::lsp::LspReadout>>,
     /// What extensions' code asked here.
     pub(super) extension_questions: extension_code::ExtensionQuestions,
+    /// The text editors that may turn into an extension's view (`file_views.rs`).
+    pub(super) file_views: file_views::FileViews,
     /// Links in code.
     pub(super) links: links::LinksState,
 }

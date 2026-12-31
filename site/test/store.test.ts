@@ -159,6 +159,9 @@ test("what an extension may do, in Glint's words", () => {
   assert.deepEqual(says(one({ snippets: [{ language: "python" }, {}] })), ["Snippets"]);
   assert.deepEqual(says(one({}, { code: "ada.wasm", permissions: { programs: ["adals"], files: ["project"] } })),
                    ["Runs code in Glint's sandbox", "May run adals", "May read the project's files"]);
+  const views = one({ views: [{ id: "ada.drawing", files: ["*.ada", "Board*"] }, { id: "ada.dark", files: ["*.ada"] }] }, { code: "ada.wasm" });
+  assert.deepEqual(says(views), ["Runs code in Glint's sandbox", "Shows .ada files in a view of its own", "Shows Board* files in a view of its own"]);
+  assert.equal(says(views, "ru")[1], "Показывает файлы .ada в своём виде");
 });
 
 test("what the site has no words for is said", () => {

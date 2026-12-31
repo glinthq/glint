@@ -3,10 +3,15 @@ name = "glint-extension-api"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Write Glint extensions in Rust: the bindings of Glint's extension API 0.1 (glint:extension@0.1.0), for components built for wasm32-wasip2."
+description = "Write Glint extensions in Rust: the bindings of Glint's extension API 0.1 and 0.2 (glint:extension), for components built for wasm32-wasip2."
 repository = "https://github.com/glinthq/extensions"
 readme = "README.md"
 keywords = ["glint", "editor", "extension", "wasm", "component"]
+
+[features]
+# API 0.2 instead of 0.1: an extension that shows files as pictures. Without it a component
+# also runs in a Glint older than 0.12.
+v0_2 = []
 
 [dependencies]
 # The guest side of the component model. Pinned: the bindings it writes are part of

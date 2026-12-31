@@ -2,6 +2,7 @@
 //! code, cached in Glint's own folder for it.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use ring::digest;
 use wasmtime::Engine;
@@ -39,7 +40,11 @@ const GIVEN_WASI: [&str; 20] = [
 ];
 
 /// The interfaces of Glint's own API an extension may import.
-const GLINT: [&str; 2] = ["glint:extension/host", "glint:extension/types"];
+const GLINT: [&str; 3] = [
+    "glint:extension/host",
+    "glint:extension/types",
+    "glint:extension/views",
+];
 
 /// Compiles `wasm` and checks that it can run for an extension whose manifest says it
 /// was built for API `api`: the API is one this Glint gives, and the component imports
@@ -147,9 +152,22 @@ pub(crate) fn load(
     let bytes = std::fs::read(wasm).map_err(|error| LoadError::Read {
         message: error.to_string(),
     })?;
+    load_bytes(engine, cache, extension, &bytes, api, |_, _| Ok(()))
+}
+
+/// [`load`] for a component already read. `accept` has the last word on a component before its
+/// compiled code is cached.
+pub(crate) fn load_bytes(
+    engine: &Engine,
+    cache: Option<&Path>,
+    extension: &str,
+    bytes: &[u8],
+    api: &str,
+    accept: impl FnOnce(&Component, Api) -> Result<(), LoadError>,
+) -> Result<(Component, Origin, Api), LoadError> {
     // A manifest for an API this Glint does not give is refused before anything else.
     Api::parse(api)?;
-    let name = hex(digest::digest(&digest::SHA256, &bytes).as_ref());
+    let name = hex(digest::digest(&digest::SHA256, bytes).as_ref());
     let cached = cache.map(|cache| cache_folder(cache, extension).join(format!("{name}.cwasm")));
     if let Some(cached) = cached.as_ref().filter(|cached| cached.is_file()) {
         // SAFETY: wasmtime runs a deserialized component without checking it, so the
@@ -160,6 +178,7 @@ pub(crate) fn load(
         match unsafe { Component::deserialize_file(engine, cached) } {
             Ok(component) => {
                 let api = check(engine, &component, api)?;
+                accept(&component, api)?;
                 return Ok((component, Origin::Cache, api));
             }
             Err(error) => {
@@ -170,7 +189,8 @@ pub(crate) fn load(
             }
         }
     }
-    let (component, api) = compile_checked(engine, &bytes, api)?;
+    let (component, api) = compile_checked(engine, bytes, api)?;
+    accept(&component, api)?;
     if let (Some(cache), Some(cached)) = (cache, cached.as_ref())
         && let Err(error) = store(cache, cached, &component)
     {
@@ -191,7 +211,13 @@ fn store(cache: &Path, path: &Path, component: &Component) -> std::io::Result<()
         return Ok(());
     };
     std::fs::create_dir_all(folder)?;
-    let temporary = folder.join(format!(".writing-{}", std::process::id()));
+    // Installing and an extension that starts may cache the same code at once.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let temporary = folder.join(format!(
+        ".writing-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     std::fs::write(&temporary, &bytes)?;
     std::fs::rename(&temporary, path)?;
     tidy(cache, folder, path);
@@ -284,9 +310,9 @@ mod tests {
             })
         );
         assert_eq!(
-            check_import("glint:extension/host@0.2.0", api),
+            check_import("glint:extension/host@0.3.0", api),
             Err(LoadError::NeedsNewerGlint {
-                api: "0.2.0".into()
+                api: "0.3.0".into()
             })
         );
     }

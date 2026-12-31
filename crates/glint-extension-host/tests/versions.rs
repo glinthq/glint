@@ -19,7 +19,7 @@ fn what_cannot_run_is_refused_at_install_and_at_the_first_call() {
         ),
         (
             "probe",
-            "0.2",
+            "0.3",
             "Needs a newer Glint",
             "The Lua Tools extension needs a newer Glint.",
         ),

@@ -11,7 +11,7 @@
 //! project, the project's `.glint/settings.json` for one. Enable takes the id
 //! out of both.
 
-use gpui_kit::{Action, Context, SharedString};
+use gpui_kit::{Action, Context, SharedString, Window};
 use serde_json::Value;
 
 use super::Workspace;
@@ -309,13 +309,13 @@ impl Workspace {
     /// Follows Glint's own extensions: read at start, installed, linked or
     /// uninstalled in any window, this window's servers and Installed tab
     /// follow.
-    pub(super) fn watch_glint_extensions(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn watch_glint_extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut seen = cx
             .try_global::<extensions::GlintExtensions>()
             .map_or(0, |state| state.generation);
         self.lsp_extensions_changed(cx);
         self.watch_store(cx);
-        let watch = cx.observe_global::<extensions::GlintExtensions>(move |this, cx| {
+        let observed = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let generation = cx.global::<extensions::GlintExtensions>().generation;
             if generation != seen {
                 seen = generation;
@@ -323,8 +323,10 @@ impl Workspace {
                 this.extensions_list_changed(cx);
                 // What this window's project turns off may have changed.
                 this.apply_editor_options(cx);
+                this.file_views_changed(window, cx);
             }
-        });
+        };
+        let watch = cx.observe_global_in::<extensions::GlintExtensions>(window, observed);
         self._subscriptions.push(watch);
         let installs =
             cx.observe_global::<OpenVsxInstalls>(|this, cx| this.openvsx_installs_changed(cx));

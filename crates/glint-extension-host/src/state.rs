@@ -60,6 +60,8 @@ pub(crate) enum Kind {
     Hook,
     /// A command.
     Command,
+    /// Drawing a file's picture.
+    Draw,
 }
 
 /// The call an instance is in, and its time.

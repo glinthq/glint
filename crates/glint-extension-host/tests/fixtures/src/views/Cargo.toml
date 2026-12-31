@@ -1,0 +1,13 @@
+[package]
+name = "views"
+description = "A test extension built for glint:extension@0.2.0: it draws what the first line of a file asks for."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glint-extension-api = { path = "../../../../../../infra/extensions-registry/api", features = ["v0_2"] }

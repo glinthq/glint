@@ -1,6 +1,6 @@
 [package]
 name = "newer-api"
-description = "A test extension built for glint:extension@0.2.0, an API this Glint does not give."
+description = "A test extension built for glint:extension@0.3.0, an API this Glint does not give."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

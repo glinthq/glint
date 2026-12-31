@@ -16,6 +16,7 @@
   "Runs code in Glint's sandbox": "Выполняет код в песочнице Glint",
   "May run {program}": "Может запускать {program}",
   "May read the project's files": "Может читать файлы проекта",
+  "Shows {files} files in a view of its own": "Показывает файлы {files} в своём виде",
   "it": "его",
   "it with Node.js": "его через Node.js",
   "{name} with Node.js": "{name} через Node.js",

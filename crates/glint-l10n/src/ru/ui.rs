@@ -105,6 +105,14 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("", "Help", "Справка"),
     ("", "Welcome", "Добро пожаловать"),
     ("", "Get Started", "Начало работы"),
+    // ----- The viewer of pictures, sounds and extensions' drawings -----
+    ("", "Fit", "Вместить"),
+    ("", "Fit / 100%", "Вместить / 100%"),
+    ("", "Open as Text", "Открыть как текст"),
+    ("", "Open as Binary", "Открыть как двоичный файл"),
+    ("", "Open as {view}", "Открыть как {view}"),
+    ("", "Cannot show {file}", "Не удалось показать {file}"),
+    ("", "Preparing {name}…", "Подготовка {name}…"),
     // ----- The title bar's gear menu -----
     ("", "Settings", "Параметры"),
     ("", "Project Settings", "Параметры проекта"),
@@ -1057,6 +1065,16 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "Может читать файлы проекта",
     ),
     ("", "Read the project's files", "читать файлы проекта"),
+    (
+        "",
+        "Shows {files} files in a view of its own",
+        "Показывает файлы {files} в своём виде",
+    ),
+    (
+        "",
+        "Show {files} files in a view of its own",
+        "показывать файлы {files} в своём виде",
+    ),
     // What a connector does.
     (
         "",

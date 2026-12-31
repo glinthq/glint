@@ -115,6 +115,12 @@ gpui_kit::actions!(
         ShowLockedMarkdownPreviewToSide,
         /// The editor of the active Markdown preview's file.
         ShowMarkdownSource,
+        /// The text editor in place of the tab in front, which shows its file otherwise.
+        ReopenTextEditor,
+        /// A file with a view of an extension: its text becomes the view, the view its text.
+        ToggleEditorType,
+        /// Try Again on a view whose extension was stopped.
+        RetryFileView,
         /// Locks the active Markdown preview to its file, or lets it follow.
         ToggleMarkdownPreviewLock,
         /// Split the editor area downwards.
@@ -739,6 +745,15 @@ pub fn command_actions() -> Vec<(&'static str, Box<dyn Action>)> {
             Box::new(ShowLockedMarkdownPreviewToSide),
         ),
         ("markdown.showSource", Box::new(ShowMarkdownSource)),
+        (
+            "workbench.action.reopenTextEditor",
+            Box::new(ReopenTextEditor),
+        ),
+        (
+            "workbench.action.toggleEditorType",
+            Box::new(ToggleEditorType),
+        ),
+        ("glint.extensions.retryView", Box::new(RetryFileView)),
         (
             "markdown.preview.toggleLock",
             Box::new(ToggleMarkdownPreviewLock),

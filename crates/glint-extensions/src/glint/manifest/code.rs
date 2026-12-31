@@ -1,5 +1,5 @@
 //! What a manifest says about code: `code`, `permissions`, `contributes.commands`,
-//! `contributes.configuration` and a language server's `hooks`.
+//! `contributes.views`, `contributes.configuration` and a language server's `hooks`.
 //!
 //! All of them need `code`: without a component nothing answers a hook, runs a
 //! command or reads a setting, so a manifest that has them and no `code` is a
@@ -13,12 +13,12 @@ use serde_json::Value;
 
 use super::{Fields, Manifest, ReadError, Reader, name_of, name_range, range_of, to_json};
 
-/// An extension's component (`"code": { "wasm": "extension.wasm", "api": "0.1" }`).
+/// An extension's component (`"code": { "wasm": "extension.wasm", "api": "0.2" }`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     /// The component, in the extension's folder (`/`-separated).
     pub wasm: String,
-    /// The version of the extension API it was built for: `0.1`.
+    /// The version of the extension API it was built for: `0.1`, `0.2`.
     pub api: String,
 }
 
@@ -43,6 +43,56 @@ pub struct CommandNames {
     pub title: String,
     /// The category, if it is translated.
     pub category: Option<String>,
+}
+
+/// A view an extension brings: files it shows as a picture (`contributes.views`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewContribution {
+    /// Its id, the extension's and a dot first: `excalidraw.drawing`.
+    pub id: String,
+    /// What the file is in it, in English: "Drawing", as "Open as Drawing" says it.
+    pub title: String,
+    /// Its title in Russian, if it has one (`l10n.ru.title`).
+    pub ru: Option<String>,
+    /// The patterns of the names of its files, as written: `*.excalidraw`.
+    pub files: Vec<String>,
+    /// The fonts its pictures are drawn with (absolute), TTF or OTF files in its folder.
+    pub fonts: Vec<PathBuf>,
+}
+
+impl ViewContribution {
+    /// Whether a file called `name` (without its folder) is one of its files.
+    pub fn fits(&self, name: &str) -> bool {
+        self.files.iter().any(|pattern| name_fits(pattern, name))
+    }
+}
+
+/// Whether the file name `name` fits `pattern`: `*` is any run of characters, `?` is one, and
+/// capitals do not matter, as in VS Code's `customEditors`.
+pub fn name_fits(pattern: &str, name: &str) -> bool {
+    let chars = |text: &str| text.to_lowercase().chars().collect::<Vec<char>>();
+    let (pattern, name) = (chars(pattern), chars(name));
+    // The patterns' prefixes that fit the name read so far.
+    let mut fits = vec![false; pattern.len() + 1];
+    fits[0] = true;
+    let stars = |fits: &mut Vec<bool>| {
+        for (at, c) in pattern.iter().enumerate() {
+            fits[at + 1] |= *c == '*' && fits[at];
+        }
+    };
+    stars(&mut fits);
+    for read in name {
+        let mut next = vec![false; pattern.len() + 1];
+        for (at, c) in pattern.iter().enumerate() {
+            match c {
+                '*' => next[at + 1] |= fits[at + 1],
+                c => next[at + 1] |= fits[at] && (*c == '?' || *c == read),
+            }
+        }
+        stars(&mut next);
+        fits = next;
+    }
+    fits[pattern.len()]
 }
 
 /// A settings key an extension brings (`contributes.configuration`).
@@ -85,6 +135,7 @@ impl Manifest {
                 })
                 .collect(),
             commands: self.commands.iter().map(|c| c.id.clone()).collect(),
+            views: self.views.iter().map(|view| view.id.clone()).collect(),
         })
     }
 }
@@ -224,6 +275,98 @@ impl<'a> Reader<'a> {
             category,
             ru,
         })
+    }
+
+    pub(super) fn view(
+        &self,
+        value: &Ast<'a>,
+        extension: &str,
+    ) -> Result<ViewContribution, ReadError> {
+        let object = self.object(value, "a view")?;
+        let fields = self.fields(object, &["id", "title", "files", "fonts", "l10n"])?;
+        let id_prop = self.required(&fields, "id", object)?;
+        let id = self.string(id_prop)?;
+        if !is_name_of(&id, extension) {
+            return Err(self.error(
+                range_of(&id_prop.value),
+                format!(
+                    "`{id}` is not a view of this extension: `{extension}.` and a name of \
+                     letters, digits, dots, dashes and underscores"
+                ),
+            ));
+        }
+        let title = self.line(self.required(&fields, "title", object)?)?;
+        let ru = match fields.get("l10n") {
+            None => None,
+            Some(prop) => {
+                let object = self.object(&prop.value, "`l10n`")?;
+                match self.fields(object, &["ru"])?.get("ru") {
+                    None => None,
+                    Some(prop) => {
+                        let object = self.object(&prop.value, "`ru`")?;
+                        let fields = self.fields(object, &["title"])?;
+                        Some(self.line(self.required(&fields, "title", object)?)?)
+                    }
+                }
+            }
+        };
+        let files_prop = self.required(&fields, "files", object)?;
+        let mut files: Vec<String> = Vec::new();
+        for item in self.list(files_prop)? {
+            let pattern = self.string_value(item, "each of `files`")?;
+            if let Err(why) = pattern_of_names(&pattern) {
+                return Err(self.error(range_of(item), format!("`{pattern}` {why}")));
+            }
+            if files.contains(&pattern) {
+                return Err(self.error(range_of(item), format!("`{pattern}` is written twice")));
+            }
+            files.push(pattern);
+        }
+        if files.is_empty() {
+            return Err(self.error(range_of(&files_prop.value), "`files` is empty"));
+        }
+        let mut fonts = Vec::new();
+        if let Some(prop) = fields.get("fonts") {
+            for item in self.list(prop)? {
+                let path = self.string_value(item, "each of `fonts`")?;
+                let Some(inner) = super::inside(&path) else {
+                    return Err(self.error(
+                        range_of(item),
+                        format!("`{path}` leaves the extension's folder"),
+                    ));
+                };
+                let lower = inner.to_ascii_lowercase();
+                if !(lower.ends_with(".ttf") || lower.ends_with(".otf")) {
+                    return Err(
+                        self.error(range_of(item), format!("`{path}` is not a TTF or OTF file"))
+                    );
+                }
+                fonts.push(self.file(&inner));
+            }
+        }
+        Ok(ViewContribution {
+            id,
+            title,
+            ru,
+            files,
+            fonts,
+        })
+    }
+
+    /// Refuses `views`, the field `prop`, in an extension whose code cannot draw.
+    pub(super) fn needs_drawing(
+        &self,
+        code: Option<&Code>,
+        prop: &ObjectProp<'a>,
+    ) -> Result<(), ReadError> {
+        self.needs_code(code, prop)?;
+        if code.is_some_and(|code| Api::parse(&code.api) == Ok(Api::V0_1)) {
+            return Err(self.error(
+                name_range(prop),
+                "`views` need code built for extension API 0.2 (`code.api`)",
+            ));
+        }
+        Ok(())
     }
 
     fn optional_line(
@@ -368,6 +511,21 @@ fn is_program_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// Whether `pattern` is one of a file's name that does not take every file; else what is wrong,
+/// after the pattern.
+fn pattern_of_names(pattern: &str) -> Result<(), &'static str> {
+    if pattern.contains(['/', '\\']) {
+        return Err("is a path: a view's files are found by their names");
+    }
+    if pattern.contains(['{', '}', '[', ']']) {
+        return Err("is not a pattern of names: only `*` and `?` stand for characters");
+    }
+    if !pattern.chars().any(char::is_alphanumeric) {
+        return Err("would take every file: name an ending, as `*.excalidraw`");
+    }
+    Ok(())
 }
 
 /// Whether `name` is `extension`, a dot and a name of its own.

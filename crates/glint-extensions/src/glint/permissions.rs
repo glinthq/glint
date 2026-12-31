@@ -93,6 +93,8 @@ pub enum Said {
     MayRun(String),
     /// "May read the project's files": `permissions.files`.
     MayReadProject,
+    /// "Shows .excalidraw files in a view of its own": a pattern of `contributes.views`.
+    ShowsFiles(String),
 }
 
 /// The program a local MCP server runs.
@@ -269,6 +271,11 @@ impl Sentence {
             Said::RunsCode => tr!(locale, "Runs code in Glint's sandbox").to_string(),
             Said::MayRun(program) => tr!(locale, "May run {program}", program = program),
             Said::MayReadProject => tr!(locale, "May read the project's files").to_string(),
+            Said::ShowsFiles(pattern) => tr!(
+                locale,
+                "Shows {files} files in a view of its own",
+                files = files_of(pattern)
+            ),
         }
     }
 
@@ -365,7 +372,21 @@ impl Sentence {
             Said::RunsCode => tr!(locale, "Run code in Glint's sandbox").to_string(),
             Said::MayRun(program) => tr!(locale, "Run {program}", program = program),
             Said::MayReadProject => tr!(locale, "Read the project's files").to_string(),
+            Said::ShowsFiles(pattern) => tr!(
+                locale,
+                "Show {files} files in a view of its own",
+                files = files_of(pattern)
+            ),
         }
+    }
+}
+
+/// The files of a view's `pattern` as people name them: `.excalidraw` for `*.excalidraw`, else the
+/// pattern.
+fn files_of(pattern: &str) -> &str {
+    match pattern.strip_prefix('*') {
+        Some(ending) if ending.starts_with('.') && !ending.contains(['*', '?']) => ending,
+        _ => pattern,
     }
 }
 
@@ -750,6 +771,16 @@ pub fn sentences(
             });
         }
     }
+    for pattern in manifest.views.iter().flat_map(|view| &view.files) {
+        let identity = format!("shows {pattern}");
+        // Two views may show the same files; that is one thing to say.
+        if !out.iter().any(|sentence| sentence.identity == identity) {
+            out.push(Sentence {
+                identity,
+                said: Said::ShowsFiles(pattern.clone()),
+            });
+        }
+    }
     if !manifest.themes.is_empty() {
         let labels = manifest.themes.iter().map(|t| t.label.clone()).collect();
         out.push(Sentence {
@@ -871,6 +902,52 @@ mod tests {
         );
         let unhooked = said(&manifest("", r#""workspaceConfiguration""#, &download));
         assert_eq!(texts(&unhooked).len(), 2, "{:?}", texts(&unhooked));
+    }
+
+    /// Every kind of file a view shows is said, in both languages, and an update that shows one
+    /// more waits for the person.
+    #[test]
+    fn a_view_says_its_files() {
+        use crate::store::permissions::new_sentences;
+        let system = System::new(Platform::Mac, Arch::Aarch64);
+        let host = test_host();
+        let said = |views: &str| {
+            let manifest = read(&format!(
+                r#"{{ "id": "excalidraw", "name": "Excalidraw", "version": "1.0.0", "publisher": "glint",
+                  "description": "Drawings.", "license": "MIT",
+                  "repository": "https://github.com/glinthq/extensions", "glint": ">=0.5.0",
+                  "code": {{ "wasm": "extension.wasm", "api": "0.2" }},
+                  "contributes": {{ "views": [{views}] }} }}"#
+            ));
+            sentences(&manifest, system, &host, &|_| None)
+        };
+        let one = said(
+            r#"{ "id": "excalidraw.drawing", "title": "Drawing", "files": ["*.excalidraw"] }"#,
+        );
+        assert_eq!(
+            texts(&one),
+            [
+                "Runs code in Glint's sandbox",
+                "Shows .excalidraw files in a view of its own",
+            ]
+        );
+        let more = said(
+            r#"{ "id": "excalidraw.drawing", "title": "Drawing", "files": ["*.excalidraw", "Board*"] },
+               { "id": "excalidraw.dark", "title": "Dark", "files": ["*.excalidraw"] }"#,
+        );
+        assert_eq!(texts(&more).len(), 3, "{:?}", texts(&more));
+        let accepted: Vec<String> = one.iter().map(|s| s.identity.clone()).collect();
+        let new = new_sentences(&accepted, &more);
+        assert_eq!(new.len(), 1);
+        assert_eq!(
+            new[0].wanted(Locale::En),
+            "Show Board* files in a view of its own"
+        );
+        assert_eq!(
+            one[1].text(Locale::Ru),
+            "Показывает файлы .excalidraw в своём виде"
+        );
+        assert_eq!(new_sentences(&accepted, &one).len(), 0);
     }
 
     /// What a remote, an `npx`, a `uvx` and a download connector ask for, as it is shown and as an

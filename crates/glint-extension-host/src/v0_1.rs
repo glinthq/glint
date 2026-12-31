@@ -10,7 +10,7 @@ use crate::paths::{given_as, guest_text, local, plain};
 use crate::state::{Kind, State};
 use crate::{Document, Level, PickItem, ServiceError, TextEdit};
 
-mod bindings {
+pub mod bindings {
     wasmtime::component::bindgen!({
         path: "wit/v0.1/extension.wit",
         world: "extension",
@@ -25,6 +25,10 @@ use bindings::glint::extension::host;
 
 /// The most of a file `read-file` returns. More would only fill the extension's memory.
 pub(crate) const LARGEST_FILE: u64 = 64 * 1024 * 1024;
+
+/// Glint's host functions as the WIT has them, for the versions after this one: their `host` is
+/// the same interface under another version.
+pub(crate) use bindings::glint::extension::host::Host as HostFunctions;
 
 /// Adds Glint's API v0.1 to `linker`.
 pub(crate) fn add_to_linker(linker: &mut Linker<State>) -> wasmtime::Result<()> {
@@ -61,7 +65,7 @@ fn normalized(path: &Path) -> Option<PathBuf> {
 
 /// What a function of the WIT with a `result<_, string>` returns: the extension gets the
 /// error's text, and only its text.
-type Answer<T> = Result<T, String>;
+pub(crate) type Answer<T> = Result<T, String>;
 
 /// Why a host function did not do what the extension asked.
 #[derive(Debug, thiserror::Error)]
@@ -213,6 +217,7 @@ impl State {
     }
 
     fn read_file(&mut self, project: &str, path: &str) -> Result<String, Error> {
+        self.not_drawing(&format!("read {path}"))?;
         let refused = || self.refused(format!("read {path}"));
         if !self.context.info.permissions.project_files {
             return Err(refused());
@@ -246,6 +251,7 @@ impl State {
     }
 
     fn download(&mut self, name: &str) -> Result<String, Error> {
+        self.not_drawing(&format!("download {name}"))?;
         if !self
             .context
             .info
@@ -341,6 +347,15 @@ impl State {
         Err(unreadable.map_or(Outside::Refused, Outside::Unreadable))
     }
 
+    /// Refuses `what` while the extension draws: a picture is made of the file's text, so
+    /// opening a file reads no other one, asks nothing and fetches nothing.
+    fn not_drawing(&self, what: &str) -> Result<(), Error> {
+        if self.kind() != Kind::Draw {
+            return Ok(());
+        }
+        Err(self.refused(format!("{what} while drawing")))
+    }
+
     /// Refuses `what`, a function only commands have, in another call.
     fn in_command(&self, what: &str) -> Result<(), Error> {
         if self.kind() == Kind::Command {
@@ -385,6 +400,9 @@ impl host::Host for State {
     }
 
     fn which(&mut self, project: String, name: String) -> Option<String> {
+        if self.not_drawing(&format!("find {name}")).is_err() {
+            return None;
+        }
         if !self.context.info.permissions.programs.contains(&name) {
             self.context.refuse(&format!("not permitted: find {name}"));
             return None;
@@ -445,6 +463,9 @@ impl host::Host for State {
         message: String,
         buttons: Vec<String>,
     ) -> Option<u32> {
+        if self.not_drawing("a notification").is_err() {
+            return None;
+        }
         let id = self.context.info.id.clone();
         self.uncounted(|context| {
             context

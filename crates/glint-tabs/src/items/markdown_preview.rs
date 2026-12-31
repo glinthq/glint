@@ -1051,7 +1051,7 @@ impl TabItem for MarkdownPreview {
         vec![glint_base::item::HeaderAction {
             command: "markdown.showSource",
             icon: IconName::FileCode,
-            label: "Show Source",
+            label: "Show Source".into(),
         }]
     }
 

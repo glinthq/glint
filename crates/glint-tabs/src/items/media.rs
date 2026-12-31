@@ -31,9 +31,7 @@
 mod audio;
 mod video;
 
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glint_kit::button::Button;
@@ -41,20 +39,19 @@ use glint_kit::context_menu::ContextMenuExt as _;
 use glint_kit::menu::PopupMenuItem;
 use glint_l10n::tr;
 use glint_platform::num::saturate;
-use glint_ui::Says as _;
-use glint_ui::{EmptyState, FileIcon, IconButton, IconName};
+use glint_ui::{EmptyState, IconName};
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, DispatchPhase, EventEmitter, FocusHandle, Focusable,
-    FontWeight, HitboxBehavior, ImgResourceLoader, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, ParentElement, PinchEvent, Pixels,
-    Point, Render, RenderImage, Resource, ScrollDelta, ScrollEvent, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, StyledImage as _, Subscription, Window, canvas, div, img,
-    point, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, ImgResourceLoader,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, ParentElement,
+    PinchEvent, Pixels, Point, Render, RenderImage, Resource, ScrollEvent, SharedString, Styled,
+    Subscription, Window, div, prelude::FluentBuilder as _,
 };
 
 use glint_base::item::{ItemEvent, Request, TabIcon, TabItem, display_path};
-use glint_base::notifications::Notification;
 use glint_base::persistence::SerializedItem;
+
+pub use super::viewer::Zoom;
+use super::viewer::{self, Viewer, Views};
 
 /// What a media file is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,82 +134,15 @@ fn clipboard_format(extension: &str) -> Option<gpui_kit::ImageFormat> {
     })
 }
 
-/// A PNG of BGRA pixels (the layout of GPUI's rasters).
-fn png_from_bgra(bgra: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
-    let mut rgba = bgra.to_vec();
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
-    let image = ::image::RgbaImage::from_raw(width, height, rgba)?;
-    let mut png = Vec::new();
-    image
-        .write_to(
-            &mut std::io::Cursor::new(&mut png),
-            ::image::ImageFormat::Png,
-        )
-        .ok()?;
-    Some(png)
-}
-
-/// Zoom levels of − / + (VS Code's image preview steps).
-const ZOOM_STEPS: &[f32] = &[
-    0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.5, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0,
-];
-/// Room around an image in the view.
-const PADDING: f32 = 24.;
-/// The closest a pinch or the wheel zooms in (the last of [`ZOOM_STEPS`]).
-const MAX_ZOOM: f32 = 20.;
-/// The farthest they zoom out, unless fitting the view takes less.
-const MIN_ZOOM: f32 = 0.1;
-/// How much a wheel zooms per pixel scrolled (a notch of a mouse wheel is about
-/// a tenth; a trackpad swipe is smooth).
-const WHEEL_ZOOM: f32 = 0.005;
-/// A press that moves farther than this is a drag, not a click.
-const DRAG_SLOP: f32 = 4.;
-
-/// Where an image `image` wide (or tall) starts in a view `view` wide: in the
-/// middle while it fits, at the padding once it does not (so all of it can be
-/// scrolled to).
-fn image_start(view: f32, image: f32) -> f32 {
-    ((view - image) / 2.).max(PADDING)
-}
-
-/// A drag that moves a zoomed image.
-#[derive(Clone, Copy)]
-struct Pan {
-    /// Where the button went down.
-    from: Point<Pixels>,
-    /// The scroll offset then.
-    offset: Point<Pixels>,
-    /// It has moved far enough to be a drag.
-    moved: bool,
-}
-
-/// How an image is sized.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Zoom {
-    /// Fitted to the view, never enlarged.
-    Fit,
-    /// This many view pixels per image pixel.
-    Scale(f32),
-}
-
 /// A media file's tab. See the [module docs](self).
 pub struct MediaItem {
     path: PathBuf,
     root: Option<PathBuf>,
     kind: MediaKind,
-    zoom: Zoom,
     bytes: Option<u64>,
     focus_handle: FocusHandle,
-    /// The view's size at the last frame (the scale "Fit" gives, for − / +).
-    view: Rc<Cell<gpui_kit::Size<Pixels>>>,
-    /// Where a zoomed image is scrolled to.
-    scroll: ScrollHandle,
-    /// The size of the picture shown (its pixels, an SVG's units), for the keys.
-    picture: Option<(f32, f32)>,
-    /// A drag moving the image.
-    pan: Option<Pan>,
+    /// How its picture is looked at.
+    viewer: Viewer,
     /// An SVG rasterized for the current zoom.
     svg: SvgRaster,
     /// An image decoded by the system decoder.
@@ -301,13 +231,9 @@ impl MediaItem {
             path,
             root,
             kind,
-            zoom: Zoom::Fit,
             bytes,
             focus_handle: cx.focus_handle(),
-            view: Rc::new(Cell::new(gpui_kit::Size::default())),
-            scroll: ScrollHandle::new(),
-            picture: None,
-            pan: None,
+            viewer: Viewer::new(),
             svg: SvgRaster::default(),
             system: SystemRaster::default(),
             shown: None,
@@ -334,42 +260,25 @@ impl MediaItem {
 
     /// The current zoom.
     pub fn zoom(&self) -> Zoom {
-        self.zoom
+        self.viewer.zoom()
     }
 
     /// Sets the zoom.
     pub fn set_zoom(&mut self, zoom: Zoom, cx: &mut Context<Self>) {
-        self.zoom = zoom;
+        self.viewer.set_zoom(zoom);
         cx.notify();
-    }
-
-    /// The scale an image of `size` image pixels shows at under "Fit".
-    fn fit_scale(&self, size: (f32, f32)) -> f32 {
-        let view = self.view.get();
-        let (w, h) = (
-            (f32::from(view.width) - 2. * PADDING).max(1.),
-            (f32::from(view.height) - 2. * PADDING).max(1.),
-        );
-        (w / size.0.max(1.)).min(h / size.1.max(1.)).min(1.)
     }
 
     /// One step in (`+1`) or out (`-1`) from the current scale, about the
     /// middle of the view.
     pub fn step_zoom(&mut self, direction: i32, size: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        self.step_zoom_at(direction, size, None, cx);
-    }
-
-    /// The scale the image shows at.
-    fn scale(&self, size: Option<(f32, f32)>) -> f32 {
-        match self.zoom {
-            Zoom::Scale(scale) => scale,
-            Zoom::Fit => size.map_or(1., |s| self.fit_scale(s)),
-        }
+        self.viewer.step_zoom_at(direction, size, None);
+        cx.notify();
     }
 
     /// Where the image is scrolled to (zero or negative, as a scroll offset is).
     pub fn scroll_offset(&self) -> Point<Pixels> {
-        self.scroll.offset()
+        self.viewer.scroll_offset()
     }
 
     /// Zooms to `scale`, keeping the image's point under `anchor` (a position
@@ -381,61 +290,20 @@ impl MediaItem {
         size: Option<(f32, f32)>,
         cx: &mut Context<Self>,
     ) {
-        let old = self.scale(size);
-        // Fitting a very large image may take less than the least step.
-        let least = size.map_or(MIN_ZOOM, |s| self.fit_scale(s).min(MIN_ZOOM));
-        let scale = scale.clamp(least, MAX_ZOOM);
-        if let Some((w, h)) = size {
-            let view = self.scroll.bounds();
-            let anchor = anchor.map_or(
-                (
-                    f32::from(view.size.width) / 2.,
-                    f32::from(view.size.height) / 2.,
-                ),
-                |at| {
-                    (
-                        f32::from(at.x - view.origin.x),
-                        f32::from(at.y - view.origin.y),
-                    )
-                },
-            );
-            let offset = self.scroll.offset();
-            let axis = |anchor: f32, view: f32, image: f32, offset: f32| {
-                // The image's own point under the anchor, then where the
-                // content has to be for it to be there at the new scale.
-                let at = (anchor - offset - image_start(view, image * old)) / old.max(f32::EPSILON);
-                let wanted = anchor - image_start(view, image * scale) - at * scale;
-                let farthest = (image * scale + 2. * PADDING - view).max(0.);
-                wanted.clamp(-farthest, 0.)
-            };
-            self.scroll.set_offset(point(
-                px(axis(
-                    anchor.0,
-                    f32::from(view.size.width),
-                    w,
-                    f32::from(offset.x),
-                )),
-                px(axis(
-                    anchor.1,
-                    f32::from(view.size.height),
-                    h,
-                    f32::from(offset.y),
-                )),
-            ));
-        }
-        self.set_zoom(Zoom::Scale(scale), cx);
+        self.viewer.zoom_at(scale, anchor, size);
+        cx.notify();
     }
 
     /// Fits the image to the view again.
     pub fn zoom_to_fit(&mut self, cx: &mut Context<Self>) {
-        self.scroll.set_offset(Point::default());
-        self.set_zoom(Zoom::Fit, cx);
+        self.viewer.zoom_to_fit();
+        cx.notify();
     }
 
     /// A pinch on the trackpad: its delta is the share to grow or shrink by.
     pub fn pinch(&mut self, event: &PinchEvent, size: Option<(f32, f32)>, cx: &mut Context<Self>) {
-        let scale = self.scale(size) * (1. + event.delta);
-        self.zoom_at(scale, Some(event.position), size, cx);
+        self.viewer.pinch(event, size);
+        cx.notify();
     }
 
     /// ⌘ or Ctrl with the wheel: up zooms in, down out.
@@ -445,79 +313,8 @@ impl MediaItem {
         size: Option<(f32, f32)>,
         cx: &mut Context<Self>,
     ) {
-        let scrolled = match event.delta {
-            ScrollDelta::Pixels(delta) => f32::from(delta.y),
-            ScrollDelta::Lines(delta) => delta.y * 20.,
-        };
-        if scrolled == 0. {
-            return;
-        }
-        let scale = self.scale(size) * (scrolled * WHEEL_ZOOM).exp();
-        self.zoom_at(scale, Some(event.position), size, cx);
-    }
-
-    /// A drag moves the image with the pointer.
-    fn pan_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(pan) = &mut self.pan else { return };
-        if event.pressed_button != Some(MouseButton::Left) {
-            self.pan = None;
-            cx.notify();
-            return;
-        }
-        let moved = event.position - pan.from;
-        if !pan.moved && f32::from(moved.x).hypot(f32::from(moved.y)) <= DRAG_SLOP {
-            return;
-        }
-        pan.moved = true;
-        let offset = pan.offset + moved;
-        self.scroll
-            .set_offset(point(offset.x.min(px(0.)), offset.y.min(px(0.))));
+        self.viewer.wheel_zoom(event, size);
         cx.notify();
-    }
-
-    /// One step in (`+1`) or out (`-1`) from the current scale, about `anchor`.
-    fn step_zoom_at(
-        &mut self,
-        direction: i32,
-        size: Option<(f32, f32)>,
-        anchor: Option<Point<Pixels>>,
-        cx: &mut Context<Self>,
-    ) {
-        let current = self.scale(size);
-        let next = if direction > 0 {
-            ZOOM_STEPS
-                .iter()
-                .copied()
-                .find(|s| *s > current + 1e-3)
-                .unwrap_or(current)
-        } else {
-            ZOOM_STEPS
-                .iter()
-                .rev()
-                .copied()
-                .find(|s| *s < current - 1e-3)
-                .unwrap_or(current)
-        };
-        self.zoom_at(next, anchor, size, cx);
-    }
-
-    /// The viewer's own keys for a picture: + and − step the zoom, 0 fits, 1 is
-    /// 100%. (⌘+ and ⌘− zoom the whole window, as everywhere.)
-    fn zoom_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
-        let keystroke = &event.keystroke;
-        let m = &keystroke.modifiers;
-        if !self.is_picture() || m.platform || m.control || m.alt {
-            return false;
-        }
-        let size = self.picture;
-        match keystroke.key.as_str() {
-            "=" | "+" => self.step_zoom(1, size, cx),
-            "-" => self.step_zoom(-1, size, cx),
-            "0" => self.zoom_to_fit(cx),
-            "1" => self.zoom_at(1., None, size, cx),
-            _ => return false,
-        }
-        true
     }
 
     fn info(&self, pixels: Option<(u32, u32)>) -> String {
@@ -546,9 +343,9 @@ impl MediaItem {
         if self.svg.error.is_some() {
             return;
         }
-        let display = match (self.zoom, self.svg.intrinsic) {
+        let display = match (self.zoom(), self.svg.intrinsic) {
             (Zoom::Scale(zoom), _) => zoom,
-            (Zoom::Fit, Some(size)) => self.fit_scale(size),
+            (Zoom::Fit, Some(size)) => self.viewer.fit_scale(size),
             (Zoom::Fit, None) => 1.,
         };
         let mut wanted = window.scale_factor() * display;
@@ -658,74 +455,18 @@ impl MediaItem {
         let path = self.path.clone();
         let encoded = cx.background_spawn(async move {
             if let Some(format) = as_file {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(&path)?;
                 return Ok(gpui_kit::Image::from_bytes(format, bytes));
             }
-            let raster = raster.ok_or_else(|| "the image is not loaded yet".to_string())?;
-            let size = raster.size(0);
-            let bgra = raster
-                .as_bytes(0)
-                .ok_or_else(|| "the image has no pixels".to_string())?;
-            let png = png_from_bgra(bgra, saturate(size.width.0), saturate(size.height.0))
-                .ok_or_else(|| "the image could not be encoded".to_string())?;
-            Ok::<_, String>(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png))
+            let raster = raster.ok_or(viewer::CopyError::NotLoaded)?;
+            viewer::clipboard_png(&raster)
         });
-        cx.spawn(async move |this, cx| {
-            let result = encoded.await;
-            this.update(cx, |_, cx| match result {
-                Ok(image) => {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_image(&image));
-                    cx.emit(ItemEvent::Notify(Notification::success("Image copied")));
-                }
-                Err(error) => cx.emit(ItemEvent::Notify(
-                    Notification::error("Could not copy the image").message(error),
-                )),
-            })
-            .ok();
-        })
-        .detach();
+        viewer::copy(encoded, cx);
     }
 
     /// Asks where, then saves a copy of the file there.
     pub fn save_as(&mut self, cx: &mut Context<Self>) {
-        let directory = self
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
-        let name = self
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned());
-        let chosen = cx.prompt_for_new_path(&directory, name.as_deref());
-        let source = self.path.clone();
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(target))) = chosen.await else {
-                return;
-            };
-            if target == source {
-                return;
-            }
-            let copy = cx
-                .background_spawn(async move { std::fs::copy(&source, &target).map(|_| target) })
-                .await;
-            this.update(cx, |_, cx| {
-                cx.emit(ItemEvent::Notify(match copy {
-                    Ok(target) => Notification::success(format!(
-                        "Saved {}",
-                        target
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned())
-                            .unwrap_or_default()
-                    )),
-                    Err(error) => {
-                        Notification::error("Could not save the file").message(error.to_string())
-                    }
-                }));
-            })
-            .ok();
-        })
-        .detach();
+        viewer::save_as(self.path.clone(), None, cx);
     }
 
     fn copy_path(&mut self, cx: &mut Context<Self>) {
@@ -745,7 +486,6 @@ impl MediaItem {
         pixels: Option<(u32, u32)>,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let t = glint_theme::theme(cx).clone();
         let name = self
             .path
             .file_name()
@@ -753,76 +493,10 @@ impl MediaItem {
             .unwrap_or_default();
         let size = pixels.map(|(w, h)| (w as f32, h as f32));
         let image = matches!(self.kind, MediaKind::Image | MediaKind::Svg) && pixels.is_some();
-        let zoom_label = match self.zoom {
-            Zoom::Fit => "Fit".to_string(),
-            Zoom::Scale(scale) => format!("{}%", saturate::<i32>((scale * 100.).round())),
-        };
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .h(px(40.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(t.border.divider)
-            .child(FileIcon::for_path(&name))
-            // The name and its facts give way to the buttons: the facts first, then the name, each
-            // ending in "…".
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .items_center()
-                    .gap(px(8.))
-                    .overflow_hidden()
-                    .child(
-                        div()
-                            .debug_selector(|| "media-name".into())
-                            .flex_none()
-                            .max_w_full()
-                            .truncate()
-                            .text_color(t.text.primary)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(t.font.ui_size_sm)
-                            .text_color(t.text.faint)
-                            .child(self.info(pixels)),
-                    ),
-            )
+        let locale = glint_ui::locale(cx);
+        viewer::toolbar(name, self.info(pixels), viewer::Info::Facts, cx)
             .when(image, |bar| {
-                bar.child(
-                    IconButton::new("media-zoom-out", IconName::ZoomOut)
-                        .tooltip("Zoom Out")
-                        .on_click(cx.listener(move |this, _, _, cx| this.step_zoom(-1, size, cx))),
-                )
-                .child(
-                    Button::new("media-zoom-level")
-                        .ghost()
-                        .xsmall()
-                        .min_w(px(44.))
-                        .says("Fit / 100%")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.zoom == Zoom::Fit {
-                                this.zoom_at(1., None, size, cx);
-                            } else {
-                                this.zoom_to_fit(cx);
-                            }
-                        }))
-                        .label(zoom_label),
-                )
-                .child(
-                    IconButton::new("media-zoom-in", IconName::ZoomIn)
-                        .tooltip("Zoom In")
-                        .on_click(cx.listener(move |this, _, _, cx| this.step_zoom(1, size, cx))),
-                )
+                bar.children(viewer::zoom_buttons(&self.viewer, size, cx))
             })
             .when(
                 !matches!(self.kind, MediaKind::Image | MediaKind::Svg) || self.undecodable(),
@@ -834,7 +508,7 @@ impl MediaItem {
                             .map(|b| if playable { b.outline() } else { b.primary() })
                             .small()
                             .icon(IconName::ExternalLink)
-                            .label("Open in Default App")
+                            .label(tr!(locale, "Open in Default App"))
                             .on_click(
                                 cx.listener(|this, _, _, cx| cx.open_with_system(&this.path)),
                             ),
@@ -848,9 +522,13 @@ impl MediaItem {
                     .map(|button| {
                         // An SVG is text: it opens in the editor as any text file.
                         if self.kind == MediaKind::Svg {
-                            button.icon(IconName::FileCode).label("Open as Text")
+                            button
+                                .icon(IconName::FileCode)
+                                .label(tr!(locale, "Open as Text"))
                         } else {
-                            button.icon(IconName::Binary).label("Open as Binary")
+                            button
+                                .icon(IconName::Binary)
+                                .label(tr!(locale, "Open as Binary"))
                         }
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.open_as_binary(cx))),
@@ -866,152 +544,28 @@ impl MediaItem {
         error: Option<SharedString>,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let t = glint_theme::theme(cx);
         if let Some(error) = error {
             return EmptyState::new("Cannot show this image")
                 .icon(IconName::Image)
                 .description(error)
                 .into_any_element();
         }
-        let view = self.view.clone();
-        let entity = cx.entity_id();
-        // The view's size, for the "Fit" scale: a change draws again with it.
-        // Not with `window.refresh()`, which GPUI drops while it is drawing: the
-        // view would stay empty until the next input. The view is redrawn once
-        // this frame is done.
-        let measure = canvas(
-            move |bounds, _, cx| {
-                if view.get() != bounds.size {
-                    view.set(bounds.size);
-                    cx.defer(move |cx| cx.notify(entity));
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .size_full();
-        // More of the image than the view holds: a drag moves it.
-        let max = self.scroll.max_offset();
-        let movable = max.x > px(0.) || max.y > px(0.);
-        let root = div()
-            .id("media-view")
-            .debug_selector(|| "media-view".into())
-            .relative()
-            .size_full()
-            .bg(t.surface.editor)
-            .cursor(if self.pan.is_some_and(|pan| pan.moved) {
-                gpui_kit::CursorStyle::ClosedHand
-            } else if movable {
-                gpui_kit::CursorStyle::OpenHand
-            } else if self.zoom == Zoom::Fit {
-                gpui_kit::CursorStyle::PointingHand
-            } else {
-                gpui_kit::CursorStyle::Arrow
-            })
-            // A click zooms in, ⌥-click out (VS Code's image preview), about
-            // the point clicked. The end of a drag is not a click.
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                if let ClickEvent::Mouse(mouse) = event {
-                    let moved = mouse.up.position - mouse.down.position;
-                    if f32::from(moved.x).hypot(f32::from(moved.y)) > DRAG_SLOP {
-                        return;
-                    }
-                }
-                let out = event.modifiers().alt;
-                let at = matches!(event, ClickEvent::Mouse(_)).then(|| event.position());
-                this.step_zoom_at(if out { -1 } else { 1 }, size, at, cx);
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, _| {
-                    this.pan = Some(Pan {
-                        from: event.position,
-                        offset: this.scroll.offset(),
-                        moved: false,
-                    });
-                }),
-            )
-            .child(measure);
-        // A pinch on the trackpad, and ⌘ or Ctrl with the wheel, zoom about the
-        // pointer. Both are taken here, over the view and before the scrolling
-        // sees them, and by where the pointer is alone: after a key press an
-        // element counts as hovered only once the pointer moves, and a pinch
-        // does not move it.
-        let gestures = canvas(
-            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            {
-                let this = cx.entity().downgrade();
-                move |_, hitbox: gpui_kit::Hitbox, window, _| {
-                    window.on_mouse_event({
-                        let (this, hitbox) = (this.clone(), hitbox.clone());
-                        move |event: &ScrollEvent, phase, window, cx| {
-                            if phase == DispatchPhase::Capture
-                                && (event.modifiers.platform || event.modifiers.control)
-                                && hitbox.should_handle_scroll(window)
-                            {
-                                this.update(cx, |this, cx| this.wheel_zoom(event, size, cx))
-                                    .ok();
-                                cx.stop_propagation();
-                            }
-                        }
-                    });
-                    window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture && hitbox.should_handle_scroll(window) {
-                            this.update(cx, |this, cx| this.pinch(event, size, cx)).ok();
-                            cx.stop_propagation();
-                        }
-                    });
-                }
-            },
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-        let framed = |root: gpui_kit::Stateful<gpui_kit::Div>| {
-            div()
-                .relative()
-                .size_full()
-                .child(root)
-                .child(gestures)
-                .into_any_element()
-        };
-        let Some((w, h)) = size else {
-            return framed(root);
-        };
-        let scale = match self.zoom {
-            Zoom::Scale(scale) => scale,
-            // Before the view is measured nothing is drawn (one frame).
-            Zoom::Fit if f32::from(self.view.get().width) <= 0. => return framed(root),
-            Zoom::Fit => self.fit_scale((w, h)),
-        };
-        // The image is placed by hand, in content as large as the view or the image
-        // with its padding: centered while it fits, from the padding once it does
-        // not, so all of it can be scrolled to (auto margins center an overflowing
-        // image across the row, out of reach). It gets its exact size: GPUI's own
-        // fitting of a full-size image box is not reliable.
-        let view = self.view.get();
-        let (view_w, view_h) = (f32::from(view.width), f32::from(view.height));
-        let (image_w, image_h) = (w * scale, h * scale);
-        framed(
-            root.overflow_scroll().track_scroll(&self.scroll).child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .w(px(view_w.max(image_w + 2. * PADDING)))
-                    .h(px(view_h.max(image_h + 2. * PADDING)))
-                    .child(
-                        img(source)
-                            .debug_selector(|| "media-image".into())
-                            .absolute()
-                            .left(px(image_start(view_w, image_w)))
-                            .top(px(image_start(view_h, image_h)))
-                            .w(px(image_w))
-                            .h(px(image_h))
-                            .object_fit(ObjectFit::Fill),
-                    ),
-            ),
-        )
+        viewer::picture(&self.viewer, source, size, false, cx)
+    }
+
+    /// The viewer's keys, for a picture.
+    fn zoom_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let taken = self.is_picture() && self.viewer.zoom_key(event);
+        if taken {
+            cx.notify();
+        }
+        taken
+    }
+}
+
+impl Views for MediaItem {
+    fn viewer(&mut self) -> &mut Viewer {
+        &mut self.viewer
     }
 }
 
@@ -1019,7 +573,7 @@ impl MediaItem {
     fn end_drags(&mut self, cx: &mut Context<Self>) {
         self.audio_drag_end(cx);
         self.video_drag_end(cx);
-        if self.pan.take().is_some() {
+        if self.viewer.end_pan() {
             cx.notify();
         }
     }
@@ -1088,7 +642,7 @@ impl Render for MediaItem {
         } else {
             (None, None)
         };
-        self.picture = match self.kind {
+        self.viewer.picture = match self.kind {
             MediaKind::Image => pixels.map(|(w, h)| (w as f32, h as f32)),
             MediaKind::Svg => self.svg.image.as_ref().and(self.svg.intrinsic),
             _ => None,
@@ -1142,7 +696,7 @@ impl Render for MediaItem {
                 }
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.zoom_key_down(event, cx)
+                if this.zoom_key(event, cx)
                     || this.audio_key_down(event, cx)
                     || this.video_key_down(event, cx)
                 {
@@ -1153,7 +707,9 @@ impl Render for MediaItem {
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 this.audio_drag_move(event, cx);
                 this.video_drag_move(event, cx);
-                this.pan_move(event, cx);
+                if this.viewer.pan_move(event) {
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -1240,6 +796,7 @@ impl TabItem for MediaItem {
 
 #[cfg(test)]
 mod tests {
+    use super::viewer::png_from_bgra;
     use super::*;
 
     #[test]

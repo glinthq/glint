@@ -1019,6 +1019,20 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
         C::View,
         true,
     ),
+    // Another tab for the same file: its text, or what an extension shows it as (VS Code's ids).
+    // ⇧⌘P names the second one by the view: "Open as Drawing".
+    (
+        "workbench.action.reopenTextEditor",
+        "Open as Text",
+        C::View,
+        true,
+    ),
+    (
+        "workbench.action.toggleEditorType",
+        "Toggle Editor Type",
+        C::View,
+        true,
+    ),
     ("workbench.action.zoomIn", "Zoom In", C::View, true),
     ("workbench.action.zoomOut", "Zoom Out", C::View, true),
     ("workbench.action.zoomReset", "Reset Zoom", C::View, true),
@@ -1282,6 +1296,12 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
     (
         "glint.extensions.retryDownload",
         "Try Again to Download",
+        C::Extensions,
+        false,
+    ),
+    (
+        "glint.extensions.retryView",
+        "Try Again to Show the File",
         C::Extensions,
         false,
     ),
@@ -3470,12 +3490,12 @@ list.focusDown                             ctrl+n                -              
 
     /// And what a button, a menu of a row or an open list runs. A keymap can still name each.
     #[rustfmt::skip]
-    const RUN_BY_A_BUTTON: [&str; 43] = [
+    const RUN_BY_A_BUTTON: [&str; 44] = [
         "acceptSelectedCodeAction", "acceptSelectedSuggestion", "filesExplorer.cancelCut",
         "glint.agent.removeAgent", "glint.agent.use", "glint.agents.openWindow",
         "glint.extensions.ignoreRecommendation", "glint.extensions.moreReviews",
         "glint.extensions.nodeInstallGuide", "glint.extensions.reportReview", "glint.extensions.retryDownload",
-        "glint.extensions.retryReview", "glint.extensions.retryStore", "glint.extensions.stopInstall",
+        "glint.extensions.retryReview", "glint.extensions.retryStore", "glint.extensions.retryView", "glint.extensions.stopInstall",
         "glint.github.cancelSelectedRun", "glint.github.openSelectedOnGitHub", "glint.github.openStartedRun",
         "glint.github.openTokenSettings", "glint.github.rerunSelectedFailedJobs", "glint.github.rerunSelectedRun",
         "glint.github.retryLastAction", "glint.github.runSelectedWorkflow", "glint.keepLocalChanges",

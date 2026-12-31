@@ -9,10 +9,8 @@ use glint_lint::Finding;
 use gpui_kit::{Context, Entity, EntityId, Window};
 
 use super::Workspace;
-use glint_base::item::TabItem as _;
 use glint_base::notifications::Notification;
 use glint_project_host::project_host::lint::{LintShared, LinterStatus};
-use glint_tabs::items::editor::EditorItem;
 use glint_tabs::items::tools::ProblemsItem;
 
 /// A window's part of linting.
@@ -136,14 +134,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let editor = self
-            .items_of::<EditorItem>(cx)
-            .into_iter()
-            .find(|editor| editor.read(cx).document(cx) == *document);
-        if let Some(editor) = editor {
-            editor
-                .update(cx, |editor, cx| editor.save(window, cx))
-                .detach();
+        if let Some(tab) = self.file_tab_of(document, cx) {
+            tab.save(window, cx).detach();
         }
     }
 }
