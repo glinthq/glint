@@ -2738,7 +2738,13 @@ impl Session {
     /// Whether this particular question can still be answered. Interrupt
     /// cancels protocol requests before the last turn event reaches Glint.
     pub fn accepts_question(&self, id: &str, ticket: u64) -> bool {
-        if self.thread.is_stopping() || self.lost_machine() {
+        // A resumable link may have delivered only part of a line. Only
+        // the chat tracks what to replay after reconnecting. A local
+        // pipe write cannot settle that question on the panel's behalf.
+        if self.thread.is_stopping()
+            || self.lost_machine()
+            || self.remote().is_some_and(|remote| remote.session.is_some())
+        {
             return false;
         }
         let mut requests = self

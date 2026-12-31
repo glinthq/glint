@@ -79,6 +79,70 @@ fn pump(session: &mut Session, what: &str, done: impl Fn(&Session) -> bool) {
     assert!(done(session), "{what}: the stand-in did not get there");
 }
 
+/// A resumable helper accepting a line here cannot confirm that the other
+/// machine took it. The chat owns replay and must keep the question.
+#[test]
+fn a_resumable_link_keeps_answers_in_the_chat() {
+    let world = world("panel-link");
+    let steps = [
+        Step::Read,
+        fake::initialized(),
+        Step::Read,
+        fake::session_started("linked"),
+        Step::Say(
+            serde_json::json!({"type":"control_request","request_id":"field",
+            "request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion",
+            "tool_use_id":"ask","input":{"questions":[{"question":"Which field?"}]}}})
+            .to_string(),
+        ),
+        Step::ReadFor("field".into()),
+        Step::Read,
+    ];
+    let helper = fake::write(&world.cli, &steps).expect("stand-in link helper");
+    let mut pc = remote(&world, &helper);
+    pc.machine.ssh = helper;
+    pc.machine.carrier = glint_platform::remote::Carrier::Link {
+        state: world.root.join("link"),
+        addresses: Vec::new(),
+    };
+    pc.session = Some("resumable".into());
+    let mut session = Session::new(&world.local, "unused");
+    session.set_remote(Some(pc));
+    session.send("Choose", &[], Instant::now());
+    pump(&mut session, "a question", |s| {
+        !s.thread().pending_permissions().is_empty()
+    });
+    let pending = &session.thread().pending_permissions()[0];
+    assert!(pending.is_question());
+    let ticket = pending.ticket();
+    assert!(!session.accepts_question("field", ticket));
+    let answer = Decision::Allow {
+        input: serde_json::json!({"answers":{"Which field?":"Title"}}),
+        permissions: Vec::new(),
+    };
+    assert!(
+        session
+            .answer_question("field", ticket, answer.clone())
+            .is_none()
+    );
+    assert_eq!(session.thread().pending_permissions()[0].ticket(), ticket);
+    session.decide("field", answer);
+    pump(&mut session, "the chat's own response", |_| {
+        fake::received(&world.cli)
+            .iter()
+            .any(|s| s.contains("Title"))
+    });
+    assert_eq!(
+        fake::received(&world.cli)
+            .iter()
+            .filter(|s| s.contains("Title"))
+            .count(),
+        1
+    );
+    drop(session);
+    std::fs::remove_dir_all(&world.root).ok();
+}
+
 fn turns_ended(session: &Session) -> usize {
     session
         .thread()

@@ -107,8 +107,9 @@ mod mcp_chat;
 pub use mcp_chat::SignInCard;
 mod message;
 mod newest;
-pub mod panel;
 mod pictures;
+
+pub mod panel;
 pub mod pins;
 pub mod preview;
 pub mod pull_request;

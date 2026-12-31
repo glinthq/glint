@@ -646,8 +646,10 @@ permissions, live chat and original request again before sending. The extension
 cannot supply a reply. The host limits each typed answer to 4096 UTF-8 bytes and
 keeps checked options alongside extra text on multiple-choice questions. A reply
 counts as sent only after the agent's input accepts the complete line. A failed
-write returns a still-current question to the person. Commands, permission requests, special forms and merges
-stay in their usual interfaces.
+write returns a still-current question to the person. A resumable session
+on another computer can appear as waiting. Open that chat to reply so its
+own queue can handle a disconnect. Commands, permission requests, special
+forms and merges stay in their usual interfaces.
 
 ### Settings
 

@@ -369,6 +369,21 @@ impl Report {
         });
         (Self(receipt.clone()), receipt)
     }
+
+    // Keep a reported line together, including its terminator. A guard
+    // dropped before this point still wakes the caller with a failed write.
+    fn write(self, input: Option<&mut impl Write>, mut line: String) {
+        line.push('\n');
+        let written = input.is_some_and(|input| {
+            input
+                .write_all(line.as_bytes())
+                .and_then(|()| input.flush())
+                .is_ok()
+        });
+        self.0
+            .written
+            .store(written, std::sync::atomic::Ordering::Release);
+    }
 }
 impl Drop for Report {
     fn drop(&mut self) {
@@ -386,9 +401,11 @@ impl WriteReceipt {
 }
 
 enum Command_ {
-    Line(String, Option<Report>),
+    Line(String),
     /// A line made as it is written, on the process's thread: it reads files.
     Made(Box<dyn FnOnce() -> String + Send>),
+    /// A question stays pending until the writer has flushed this line.
+    Reported(String, Report),
     /// stdout reached its end.
     Eof,
     Kill,
@@ -655,13 +672,13 @@ impl<M: Send + 'static> Process<M> {
                 // Write what is sent until the child or its owner goes away.
                 loop {
                     let command = match received.recv() {
-                        Ok(Command_::Made(make)) => Ok(Command_::Line(make(), None)),
+                        Ok(Command_::Made(make)) => Ok(Command_::Line(make())),
                         command => command,
                     };
                     match command {
                         // Made into a line above.
                         Ok(Command_::Made(_)) => {}
-                        Ok(Command_::Line(line, report)) => {
+                        Ok(Command_::Line(line)) => {
                             let written = stdin.as_mut().is_some_and(|stdin| {
                                 writeln!(stdin, "{line}")
                                     .and_then(|()| stdin.flush())
@@ -670,14 +687,12 @@ impl<M: Send + 'static> Process<M> {
                             if !written {
                                 log::debug!("agent: the CLI no longer reads its input");
                             }
-                            if let Some(report) = report {
-                                report
-                                    .0
-                                    .written
-                                    .store(written, std::sync::atomic::Ordering::Release);
-                            }
                         }
                         Ok(Command_::Eof) => break,
+                        Ok(Command_::Reported(line, report)) => {
+                            report.write(stdin.as_mut(), line);
+                            continue;
+                        }
                         Ok(Command_::Kill) | Err(_) => {
                             // With what it started: behind npm's `.cmd` on
                             // Windows the CLI itself is a child of the child.
@@ -711,16 +726,20 @@ impl<M: Send + 'static> Process<M> {
         self.try_send(line, None);
     }
 
-    /// Whether the process thread accepted a line. A delayed decision
-    /// must not consume a request if this thread is already gone.
-    pub(crate) fn try_send(&self, line: String, report: Option<Report>) -> bool {
-        self.commands.send(Command_::Line(line, report)).is_ok()
-    }
-
     /// Sends the line `make` gives, made on the process's own thread, after the lines sent
     /// before it: for one that reads files, which the UI thread must not.
     pub fn send_made(&self, make: impl FnOnce() -> String + Send + 'static) {
         self.commands.send(Command_::Made(Box::new(make))).ok();
+    }
+
+    /// Whether the process thread accepted a line. A delayed decision
+    /// must not consume a request if this thread is already gone.
+    pub(crate) fn try_send(&self, line: String, report: Option<Report>) -> bool {
+        let command = match report {
+            Some(report) => Command_::Reported(line, report),
+            None => Command_::Line(line),
+        };
+        self.commands.send(command).is_ok()
     }
 
     /// Ends the child now (with what it started); its exit comes as an
