@@ -360,6 +360,8 @@ fn a_silent_link_is_lost() {
 /// whatever the first one had written out.
 #[test]
 fn the_helper_says_where_it_is() {
+    use std::io::Write as _;
+
     use glint_platform::remote::{LINK_NOTES, LINK_RESUME_AT, LinkNote};
     let (host, _) = host_limited("notes", glint_link::sessions::LOG_LIMIT);
     let wire = common::relay::Relay::to(&host);
@@ -386,12 +388,17 @@ fn the_helper_says_where_it_is() {
             let line = lines.recv_timeout(GUARD).expect("a line");
             match LinkNote::parse(&line) {
                 Some(note) if note == end => return said,
+                // Nothing was written to it yet.
+                Some(LinkNote::Took(0)) => {}
                 Some(note) => said.push(format!("{note:?}")),
                 None => said.push(line),
             }
         }
     };
     assert_eq!(until(&lines, LinkNote::At(4)), ["On", "one"]);
+    let input = first.stdin.as_mut().expect("piped");
+    input.write_all(b"hi\n").expect("the helper reads it");
+    assert_eq!(until(&lines, LinkNote::Took(3)), [""; 0]);
     wire.cut();
     assert_eq!(until(&lines, LinkNote::On), ["Away"]);
     std::fs::write(gates.join("more"), "").expect("the gate opens");
@@ -409,7 +416,7 @@ fn the_helper_says_where_it_is() {
     let mut second = mac.start(&taken_up);
     let again = lines_of(&mut second);
     let said = until(&again, LinkNote::At(20));
-    assert_eq!(said.first().map(String::as_str), Some("On"));
+    assert_eq!(said[..2], ["On", "Took(3)"]);
     assert!(!said.contains(&"one".to_string()), "{said:?}");
     assert!(said.contains(&"three".to_string()), "{said:?}");
     drop(second.stdin.take());
@@ -441,6 +448,21 @@ fn the_helper_says_where_it_is() {
         Some(glint_link::cli::UNREACHABLE)
     );
     assert!(host.sessions(mac.mac.identity.public()).is_empty());
+}
+
+/// The session of an agent that no later Glint can take up ends when Glint does, however that went.
+#[test]
+fn a_session_can_end_with_glint() {
+    use glint_platform::remote::{LINK_ENDS, LINK_NOTES};
+    let (host, _) = host_limited("with-glint", glint_link::sessions::LOG_LIMIT);
+    let run = script("echo up; exec sleep 60");
+    let mac = Helper::new(&host, address(&host), "chat-with-glint", run);
+    let mut helper = mac.start(&[(LINK_NOTES, "1"), (LINK_ENDS, "1")]);
+    let lines = lines_of(&mut helper);
+    while lines.recv_timeout(GUARD).expect("a line") != "up" {}
+    drop(helper.stdin.take());
+    helper.wait().expect("the helper ends");
+    until_sessions(&host, &mac.mac, <[SessionInfo]>::is_empty);
 }
 
 /// Ending a session forgets what the helper kept of it, so its id can be used again.

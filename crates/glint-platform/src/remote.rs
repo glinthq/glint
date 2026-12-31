@@ -107,6 +107,10 @@ pub const LINK_NOTES: &str = "GLINT_LINK_NOTES";
 /// one, from this many bytes of its output on ([`LinkNote::At`]).
 pub const LINK_RESUME_AT: &str = "GLINT_LINK_RESUME_AT";
 
+/// Set in the link helper's own environment beside [`LINK_NOTES`], it makes the helper end the session
+/// there once Glint is gone, closed or crashed: the agent in it is one no later Glint can take up.
+pub const LINK_ENDS: &str = "GLINT_LINK_ENDS";
+
 /// What a session's link helper says about the link, asked to by [`LINK_NOTES`]: a line of its own on
 /// stdout, which starts with a byte no agent's line of JSON has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +123,9 @@ pub enum LinkNote {
     /// All lines so far together with what the program wrote to stderr are this many bytes of its
     /// output: from here a helper can take the session up again ([`LINK_RESUME_AT`]).
     At(u64),
+    /// The machine has this many bytes of what was written to the session, from its start on. It is
+    /// said after every [`LinkNote::On`], and as more is taken.
+    Took(u64),
     /// The machine answers and has no such session: it was restarted, or the session was ended. The
     /// helper ends after this.
     Gone,
@@ -135,10 +142,15 @@ impl LinkNote {
             "on" => Some(LinkNote::On),
             "away" => Some(LinkNote::Away),
             "gone" => Some(LinkNote::Gone),
-            _ => note
-                .strip_prefix("at ")
-                .and_then(|at| at.parse().ok())
-                .map(LinkNote::At),
+            _ => {
+                let (what, bytes) = note.split_once(' ')?;
+                let bytes = bytes.parse().ok()?;
+                match what {
+                    "at" => Some(LinkNote::At(bytes)),
+                    "took" => Some(LinkNote::Took(bytes)),
+                    _ => None,
+                }
+            }
         }
     }
 }
@@ -151,6 +163,7 @@ impl std::fmt::Display for LinkNote {
             LinkNote::On => write!(f, "{mark}on"),
             LinkNote::Away => write!(f, "{mark}away"),
             LinkNote::At(at) => write!(f, "{mark}at {at}"),
+            LinkNote::Took(bytes) => write!(f, "{mark}took {bytes}"),
             LinkNote::Gone => write!(f, "{mark}gone"),
         }
     }
@@ -1318,6 +1331,7 @@ mod tests {
             LinkNote::Away,
             LinkNote::At(0),
             LinkNote::At(u64::MAX),
+            LinkNote::Took(7),
             LinkNote::Gone,
         ];
         for note in notes {
@@ -1328,6 +1342,7 @@ mod tests {
             "glint-link on",
             "{\"type\":\"system\"}",
             "\u{1e}glint-link at many",
+            "\u{1e}glint-link stood 7",
         ] {
             assert_eq!(LinkNote::parse(line), None, "{line}");
         }

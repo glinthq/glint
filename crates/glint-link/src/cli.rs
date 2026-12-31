@@ -18,10 +18,11 @@
 //! helper connects again and takes the output up where it stopped, and a helper started again with
 //! the same id (Glint was closed) does the same. What it already wrote is kept in
 //! `sessions/<id>.json` of the state folder, with when the link was lost and when it came back
-//! ([`SessionState`]). Glint's chats set two variables of the helper's own: with
-//! [`LINK_NOTES`] it says between the program's lines where the session is, and with
-//! [`LINK_RESUME_AT`] it takes a session up from the place Glint names. `sessions` prints this Glint's sessions there, `load` one reading of how
-//! busy the host is, each as JSON.
+//! ([`SessionState`]). Glint's chats set variables of the helper's own: with
+//! [`LINK_NOTES`] it says between the program's lines where the session is, with
+//! [`LINK_RESUME_AT`] it takes a session up from the place Glint names, and with [`LINK_ENDS`] it
+//! ends the session when Glint does. `sessions` prints this Glint's sessions there, `load` one
+//! reading of how busy the host is, each as JSON.
 //!
 //! `--state` is the link's folder: this Glint's key, and `hosts.json`, where each host was
 //! last reached (tried first next time).
@@ -35,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use glint_platform::remote::{LINK_NOTES, LINK_RESUME_AT, LinkNote};
+use glint_platform::remote::{LINK_ENDS, LINK_NOTES, LINK_RESUME_AT, LinkNote};
 
 use crate::client::{Event, Me, Run, Stdin};
 use crate::keys::{Identity, PublicKey};
@@ -668,13 +669,18 @@ const PIECE: usize = 16 * 1024;
 
 /// Reads this process's stdin into `held` until it ends. With `notes` its end means that the Glint
 /// that started the helper is gone, closed or crashed: the agent there must not take that for the
-/// end of its work, so the helper lets go of the session and ends.
-fn read_input(held: &Mutex<Held>, notes: bool) {
+/// end of its work, so the helper lets go of the session and ends, once it did what `last` asks.
+fn read_input(held: &Mutex<Held>, notes: bool, last: Option<&Args>) {
     let mut stdin = std::io::stdin();
     let mut buffer = [0u8; PIECE];
     loop {
         match stdin.read(&mut buffer) {
-            Ok(0) | Err(_) if notes => std::process::exit(UNREACHABLE),
+            Ok(0) | Err(_) if notes => {
+                if let Some(last) = last {
+                    exec(last);
+                }
+                std::process::exit(UNREACHABLE)
+            }
             Ok(0) | Err(_) => {
                 lock(held).end();
                 break;
@@ -786,9 +792,13 @@ fn session_there(
     let input: Arc<Mutex<Held>> = Arc::default();
     {
         let input = Arc::clone(&input);
+        let last = std::env::var_os(LINK_ENDS).map(|_| Args {
+            request: Request::EndSession(id.to_string()),
+            ..args.clone()
+        });
         let spawned = std::thread::Builder::new()
             .name("glint-link stdin".into())
-            .spawn(move || read_input(&input, notes));
+            .spawn(move || read_input(&input, notes, last.as_ref()));
         if let Err(error) = spawned {
             eprintln!("Could not read stdin: {error}");
         }
@@ -884,7 +894,12 @@ fn session_there(
                         write_session(&args.state, id, &state);
                     }
                 }
-                Ok(Event::Taken(bytes)) => lock(&input).taken(bytes, || running.input()),
+                Ok(Event::Taken(bytes)) => {
+                    lock(&input).taken(bytes, || running.input());
+                    if stdout.note(LinkNote::Took(bytes)).is_err() {
+                        return UNREACHABLE;
+                    }
+                }
                 Ok(Event::Exited(code)) => {
                     stdout.finish().ok();
                     running.confirm_end();
