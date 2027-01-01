@@ -28,6 +28,13 @@ pub struct NotificationAction {
     pub argument: Option<SharedString>,
 }
 
+impl NotificationAction {
+    /// Whether a press on it does what a press on `other` does, whatever each is called.
+    pub fn does_as(&self, other: &NotificationAction) -> bool {
+        self.command == other.command && self.argument == other.argument
+    }
+}
+
 /// A notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notification {
@@ -153,6 +160,17 @@ impl Notification {
             argument: None,
         }));
         self
+    }
+
+    /// Its buttons, the primary one first.
+    pub fn buttons(&self) -> impl Iterator<Item = &NotificationAction> {
+        [
+            self.action.as_ref(),
+            self.secondary.as_ref(),
+            self.tertiary.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
     }
 
     /// Adds a second button whose command acts on `argument`.
@@ -288,6 +306,29 @@ impl Notifications {
     pub fn replace(&mut self, id: u64, notification: Notification) {
         if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
             entry.notification = notification;
+        }
+    }
+
+    /// Leaves the notification `id` in the center as what was said, without its buttons.
+    pub fn take_buttons(&mut self, id: u64) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            let said = &mut entry.notification;
+            said.action = None;
+            said.secondary = None;
+            said.tertiary = None;
+        }
+    }
+
+    /// `pressed` is done with: every notification that offers it stays without its buttons.
+    pub fn answered(&mut self, pressed: &NotificationAction) {
+        let asked: Vec<u64> = self
+            .entries
+            .iter()
+            .filter(|entry| entry.notification.buttons().any(|b| b.does_as(pressed)))
+            .map(|entry| entry.id)
+            .collect();
+        for id in asked {
+            self.take_buttons(id);
         }
     }
 

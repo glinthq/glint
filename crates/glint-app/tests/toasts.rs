@@ -1,13 +1,16 @@
 //! The toasts are the kit's. They stay as long as they should, never more than three, their buttons
 //! run and close them, a clone's progress changes its words where it stands, and the screen always
-//! shows what the record behind the bell says.
+//! shows what the record behind the bell says. The bell's list has the buttons that still have
+//! something to do.
 
 use std::time::Duration;
 
+use glint_app::workspace::store_commands::INSTALL_COMMAND;
 use glint_app::workspace::{Overlay, Workspace};
 use glint_base::item::OpenMode;
 use glint_base::notifications::{DISMISS_COMMAND, Notification};
 use glint_base::tools::Dock;
+use glint_base::updater::{NOTES_COMMAND, RESTART_COMMAND};
 use gpui_kit::base::test_support::ElementSnapshot;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -15,10 +18,13 @@ use gpui_kit::{
     VisualTestContext, point, px, size,
 };
 
-use crate::common::{self, Project};
+use crate::common::{self, Project, click_in_row, open_bell, row_buttons};
 
 /// A command whose work can be seen: the left panel opens or closes.
 const TOGGLE: &str = "workbench.action.toggleSidebarVisibility";
+
+/// Trust Folder.
+const TRUST: &str = "glint.trustWorkspace";
 
 /// Away from the toasts' corner.
 const AWAY: Point<Pixels> = Point {
@@ -321,6 +327,219 @@ fn a_toasts_buttons(cx: &mut TestAppContext) {
         2,
         "Dismiss takes it out of the bell"
     );
+}
+
+/// The bell takes the toasts away, and its list has their buttons. One pressed there does what it
+/// does in the toast, over a list that is closed by then, and the keyboard stays in the editor,
+/// or comes back to it from the list.
+#[gpui_kit::test]
+fn the_bells_list_keeps_the_buttons(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let offer = Notification::info("Offer")
+        .action_with("Install", INSTALL_COMMAND, "typescript")
+        .secondary("Files", TOGGLE);
+    say(&workspace, cx, offer);
+    let plain = say(&workspace, cx, Notification::info("Plain"));
+    settle(cx);
+    let bell = bounds(cx, "title-bell").center();
+    cx.simulate_click(bell, Modifiers::default());
+    settle(cx);
+    assert_eq!(overlay(&workspace, cx), Some(Overlay::Notifications));
+    assert!(shown(&workspace, cx).is_empty());
+    assert_eq!(row_buttons("Offer", &workspace, cx), ["Install", "Files"]);
+    assert!(row_buttons("Plain", &workspace, cx).is_empty());
+
+    let words = common::row(plain, cx).center();
+    cx.simulate_click(words, Modifiers::default());
+    settle(cx);
+    assert!(editor_has_keyboard(&workspace, cx), "the words take none");
+    assert_eq!(overlay(&workspace, cx), Some(Overlay::Notifications));
+
+    let before = files_open(&workspace, cx);
+    click_in_row("Files", "Offer", &workspace, cx);
+    assert_ne!(files_open(&workspace, cx), before, "the button ran");
+    assert_eq!(overlay(&workspace, cx), None, "the list closed");
+    assert!(editor_has_keyboard(&workspace, cx));
+
+    for leaves in ["enter", "escape"] {
+        let id = say(&workspace, cx, sticky("Cannot save"));
+        open_bell(&workspace, cx);
+        let reached = (0..200).any(|_| {
+            cx.update(|window, cx| window.focus_next(cx));
+            draw(cx);
+            cx.update(|window, _| window.find(("notification-action", id)).focused()) == Some(true)
+        });
+        assert!(reached && !editor_has_keyboard(&workspace, cx));
+        cx.update(|window, cx| window.press(leaves, cx));
+        settle(cx);
+        assert_eq!(overlay(&workspace, cx), None, "{leaves}");
+        assert!(editor_has_keyboard(&workspace, cx), "{leaves}");
+    }
+}
+
+/// Dismiss pressed with the keyboard takes its row, and the list is still open: the next key is
+/// not typed into the file behind it. The editor has the keyboard once the list is closed.
+#[gpui_kit::test]
+fn dismiss_by_keyboard_leaves_the_keyboard_in_the_list(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let note = Notification::info("Note").action("Dismiss", DISMISS_COMMAND);
+    let id = say(&workspace, cx, note);
+    open_bell(&workspace, cx);
+    let reached = (0..200).any(|_| {
+        cx.update(|window, cx| window.focus_next(cx));
+        draw(cx);
+        cx.update(|window, _| window.find(("notification-action", id)).focused()) == Some(true)
+    });
+    assert!(reached);
+    cx.update(|window, cx| window.press("enter", cx));
+    settle(cx);
+    assert!(common::said(&workspace, cx).is_empty());
+    assert_eq!(overlay(&workspace, cx), Some(Overlay::Notifications));
+    assert!(!editor_has_keyboard(&workspace, cx));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert_eq!(overlay(&workspace, cx), None);
+    assert!(editor_has_keyboard(&workspace, cx));
+}
+
+/// A button that does its work once is gone from the list when it was pressed, in the toast or
+/// there, and from every notification that has it. One that opens something stays. Two that do
+/// the same are one, at the newest. Dismiss takes its row away and leaves the list open.
+#[gpui_kit::test]
+fn a_pressed_button_leaves_the_list(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let failed = |title: &str, about: &str| {
+        Notification::error(title.to_string()).action_with("Files", TOGGLE, about.to_string())
+    };
+    say(&workspace, cx, failed("Other", "another"));
+    say(&workspace, cx, failed("Old", "this"));
+    say(&workspace, cx, failed("New", "this"));
+    open_bell(&workspace, cx);
+    assert_eq!(row_buttons("New", &workspace, cx), ["Files"]);
+    let old = row_buttons("Old", &workspace, cx);
+    assert!(old.is_empty(), "the newer one has it");
+    let other = row_buttons("Other", &workspace, cx);
+    assert_eq!(other, ["Files"], "it is about something else");
+
+    let before = files_open(&workspace, cx);
+    click_in_row("Files", "New", &workspace, cx);
+    assert_ne!(files_open(&workspace, cx), before);
+    open_bell(&workspace, cx);
+    for answered in ["New", "Old"] {
+        assert!(row_buttons(answered, &workspace, cx).is_empty());
+    }
+    assert_eq!(row_buttons("Other", &workspace, cx), ["Files"]);
+    act(&workspace, cx, |ws, cx| {
+        ws.toggle_overlay(Overlay::Notifications, cx)
+    });
+
+    say(&workspace, cx, failed("In a toast", "this"));
+    settle(cx);
+    let at = bounds(cx, "toast-action").center();
+    cx.simulate_click(at, Modifiers::default());
+    settle(cx);
+    for title in ["First", "Second"] {
+        let opens = Notification::info(title)
+            .action(format!("Notes of {title}"), NOTES_COMMAND)
+            .secondary("Dismiss", DISMISS_COMMAND);
+        say(&workspace, cx, opens);
+    }
+    open_bell(&workspace, cx);
+    assert!(row_buttons("In a toast", &workspace, cx).is_empty());
+    click_in_row("Notes of Second", "Second", &workspace, cx);
+    open_bell(&workspace, cx);
+    let second = row_buttons("Second", &workspace, cx);
+    assert_eq!(second, ["Notes of Second", "Dismiss"], "it opens something");
+    assert_eq!(row_buttons("First", &workspace, cx), ["Dismiss"]);
+    click_in_row("Dismiss", "Second", &workspace, cx);
+    assert_eq!(overlay(&workspace, cx), Some(Overlay::Notifications));
+    assert!(!common::said(&workspace, cx).contains(&"Second".to_string()));
+    let first = row_buttons("First", &workspace, cx);
+    assert_eq!(first, ["Notes of First", "Dismiss"]);
+}
+
+/// A button whose work is done some other way, or can no longer be done, is not in the list: a
+/// press would do nothing, or harm. Reload of a conflict that is over would discard what was typed
+/// since.
+#[gpui_kit::test]
+fn a_button_with_nothing_to_do_leaves_the_list(cx: &mut TestAppContext) {
+    const CONFLICT: &str = "main.rs changed on disk";
+    let project = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let item = common::active_editor(&workspace, cx);
+    let document = common::document(&item, cx);
+
+    common::typed("mine ", cx);
+    project.write("src/main.rs", "fn main() { /* changed on the disk */ }\n");
+    document.update(cx, |document, cx| document.check_disk(cx));
+    common::settle(cx);
+    open_bell(&workspace, cx);
+    let buttons = row_buttons(CONFLICT, &workspace, cx);
+    assert_eq!(buttons, ["Reload", "Keep Mine"]);
+    // Keep Mine of the bar over the text.
+    document.update(cx, |document, cx| document.keep_local(cx));
+    open_bell(&workspace, cx);
+    let buttons = row_buttons(CONFLICT, &workspace, cx);
+    assert!(buttons.is_empty(), "the conflict is over");
+
+    let ready = Notification::success("Ready").action("Restart", RESTART_COMMAND);
+    say(&workspace, cx, ready);
+    let ready = row_buttons("Ready", &workspace, cx);
+    assert!(ready.is_empty(), "no update waits");
+
+    let trust = Notification::info("Trust?").action("Trust Folder", TRUST);
+    say(&workspace, cx, trust);
+    assert_eq!(row_buttons("Trust?", &workspace, cx), ["Trust Folder"]);
+    act(&workspace, cx, |ws, cx| ws.trust_workspace(cx));
+    let trust = row_buttons("Trust?", &workspace, cx);
+    assert!(trust.is_empty(), "the folder is trusted");
+}
+
+/// Trust Folder trusts the folder its notification was about, also when no tab of that folder is
+/// left in the window, and not the window's own in its place.
+#[gpui_kit::test]
+fn trust_folder_is_about_the_folder_it_named(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let elsewhere = Project::rust();
+    let (workspace, cx) = setup(&project, cx);
+    let folder = elsewhere.root().to_string_lossy().into_owned();
+    let asks = Notification::info("Trust?").action_with("Trust Folder", TRUST, folder);
+    say(&workspace, cx, asks);
+    settle(cx);
+    let at = bounds(cx, "toast-action").center();
+    cx.simulate_click(at, Modifiers::default());
+    settle(cx);
+    let trusted = |project: &Project| glint_base::persistence::is_trusted(project.root());
+    assert!(trusted(&elsewhere));
+    assert!(!trusted(&project), "nobody asked about it");
+    open_bell(&workspace, cx);
+    let buttons = row_buttons("Trust?", &workspace, cx);
+    assert!(buttons.is_empty(), "no window shows that folder");
+}
+
+/// What a window asks as it opens a folder nobody trusted, and what a formatter says later there,
+/// are about one folder: only the newer has Trust Folder.
+#[gpui_kit::test]
+fn trust_folder_of_one_folder_is_one_button(cx: &mut TestAppContext) {
+    let project = Project::rust();
+    let kept = glint_app::workspace::WorkspaceOptions {
+        persist: true,
+        ..common::options()
+    };
+    let (workspace, cx) = common::window(Some(project.root()), kept, cx);
+    settle(cx);
+    let asked = common::said(&workspace, cx).pop().expect("the question");
+    open_bell(&workspace, cx);
+    assert_eq!(row_buttons(&asked, &workspace, cx), ["Trust Folder"]);
+    let root = act(&workspace, cx, |ws, cx| ws.root(cx)).expect("a folder");
+    let root = root.to_string_lossy().into_owned();
+    let later = Notification::info("Later").action_with("Trust Folder", TRUST, root);
+    say(&workspace, cx, later);
+    assert_eq!(row_buttons("Later", &workspace, cx), ["Trust Folder"]);
+    assert!(row_buttons(&asked, &workspace, cx).is_empty());
 }
 
 /// With the keyboard in a toast the window's keys work: a command runs, Esc hides the toasts, the

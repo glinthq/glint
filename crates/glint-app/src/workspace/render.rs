@@ -12,10 +12,10 @@ use glint_ui::{
 };
 use gpui_kit::base::Selectable as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, DragMoveEvent, Entity, ExternalPaths,
-    Hsla, InteractiveElement, IntoElement, KeyContext, MouseButton, ParentElement, Pixels, Render,
-    SharedString, StatefulInteractiveElement, Styled, TestSupportExt as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, DragMoveEvent, Entity,
+    ExternalPaths, Hsla, InteractiveElement, IntoElement, KeyContext, MouseButton, ParentElement,
+    Pixels, Render, SharedString, StatefulInteractiveElement, Styled, TestSupportExt as _, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use super::markdown_preview::Placement;
@@ -1058,8 +1058,9 @@ impl Workspace {
     fn render_overlay(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let overlay = self.popups.overlay?;
         let content = match overlay {
-            Overlay::Notifications => self.render_notification_center(cx),
-            _ => self.render_title_menu(window, cx)?,
+            // Drawn over this one, see `render_notification_center`.
+            Overlay::Notifications => None,
+            _ => Some(self.render_title_menu(window, cx)?),
         };
         Some(
             div()
@@ -1084,15 +1085,35 @@ impl Workspace {
                             }),
                         ),
                 )
-                .child(content)
+                .children(content)
                 .into_any_element(),
         )
     }
 
-    /// The bell's list, as the Agents window's is drawn; a project window's rows keep no
-    /// buttons.
-    fn render_notification_center(&self, cx: &mut Context<Self>) -> AnyElement {
-        crate::notices::list(&self.notices.notifications, false, cx).into_any_element()
+    /// The bell's list, when it is open, in the window's corner. Its rows keep the buttons that
+    /// still have something to do.
+    ///
+    /// What is around it is always drawn: closed with the keyboard in it, the list is told by it
+    /// (`list_focus`). It has no size, so a press on the list's words does not bring the keyboard
+    /// there.
+    fn render_notification_center(&self, cx: &mut Context<Self>) -> Div {
+        let open = self.popups.overlay == Some(Overlay::Notifications);
+        let list = open.then(|| {
+            let offers = |button: &_, cx: &App| self.offers_notice_button(button, cx);
+            crate::notices::list(&self.notices.notifications, offers, cx).child(
+                div()
+                    .absolute()
+                    .size_0()
+                    .track_focus(&self.notices.in_list_focus),
+            )
+        });
+        div()
+            .absolute()
+            .top_0()
+            .right_0()
+            .size_0()
+            .track_focus(&self.notices.list_focus)
+            .children(list)
     }
 
     fn render_language_picker(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1296,7 +1317,7 @@ impl crate::notices::ShowsNotifications for Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_notification_action(&action.command, action.argument.as_deref(), window, cx);
+        self.press_notice_button(action, window, cx);
     }
 }
 
@@ -1344,6 +1365,7 @@ impl Render for Workspace {
         let info_bar = (!welcome).then(|| self.render_info_bar(window, cx));
         self.sync_title_menu(window, cx);
         let overlay = self.render_overlay(window, cx);
+        let notification_center = self.render_notification_center(cx);
         let editor_menu = self.render_editor_menu();
         let git_prompt = self.render_git_prompt();
         let github_sign_in = self.github_sign_in();
@@ -2185,6 +2207,7 @@ impl Render for Workspace {
             // Under every menu, list and picker: what the person opened is on top.
             .child(self.notices.toasts.element(cx))
             .children(overlay)
+            .child(notification_center)
             .children(editor_menu)
             .children(popup)
             .children(branch_picker)

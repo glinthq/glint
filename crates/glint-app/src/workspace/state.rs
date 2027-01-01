@@ -152,6 +152,10 @@ pub(super) struct Notices {
     pub(super) notifications: Notifications,
     /// The kit's toasts of `notifications` on screen.
     pub(super) toasts: crate::notices::Toasts,
+    /// Around the bell's list, to know whether the keyboard is in it.
+    pub(super) list_focus: FocusHandle,
+    /// In the open list: has the keyboard when the button that had it is gone (Dismiss).
+    pub(super) in_list_focus: FocusHandle,
 }
 
 /// Saving the window's state, and closing the window.

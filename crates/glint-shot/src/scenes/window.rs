@@ -22,6 +22,7 @@ use crate::scene::{Scene, Step, click_at, files, focus_editor, on, scene, step};
 pub(crate) const LIGHT: &[&str] = &[
     "workspace",
     "crash-notice",
+    "notification-center-buttons",
     "all-panels",
     "popup-actions",
     "one-window-chats",
@@ -119,6 +120,26 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
                 }),
             ],
         ),
+        // The same list where the toasts had buttons, in English and Russian: under the words.
+        scene(
+            "notification-center-buttons",
+            vec![
+                files(open_files),
+                step(|_, _, _| {}),
+                notices_with_buttons(),
+            ],
+        ),
+        Scene {
+            locale: glint_l10n::Locale::Ru,
+            ..scene(
+                "notification-center-buttons-ru",
+                vec![
+                    files(open_files),
+                    step(|_, _, _| {}),
+                    notices_with_buttons(),
+                ],
+            )
+        },
         // The notice on the start after a crash, in English and Russian.
         scene("crash-notice", vec![files(open_files), crash_notice()]),
         Scene {
@@ -400,6 +421,23 @@ fn crash_notice() -> Step {
             glint_app::crash_notice::notification(report, glint_ui::locale(cx)),
             cx,
         );
+    })
+}
+
+/// The bell's list open over notifications that had buttons in their toasts.
+fn notices_with_buttons() -> Step {
+    step(|ws, _, cx| {
+        glint_base::extensions::set_glint_extensions(Vec::new(), Default::default(), cx);
+        ws.notify(Notification::success("Switched to main"), cx);
+        ws.notify(
+            glint_app::crash_notice::notification(
+                std::path::Path::new("2026-12-17T09-30-12.345Z-1a2b3c.txt"),
+                glint_ui::locale(cx),
+            ),
+            cx,
+        );
+        ws.offer_extension("typescript", cx);
+        ws.toggle_overlay(Overlay::Notifications, cx);
     })
 }
 

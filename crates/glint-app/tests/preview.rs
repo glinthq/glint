@@ -28,7 +28,8 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{Entity, Focusable, TestAppContext, VisualTestContext};
 
 use crate::common::{
-    Project, frame, keys, notification, options, press, run, said, settings, settle, window,
+    Project, click_in_row, frame, keys, notification, open_bell, options, press, row_buttons, run,
+    said, settings, settle, window,
 };
 
 /// Notes a line for each start: its process, its child's, whether the child of its last run still
@@ -624,6 +625,34 @@ fn untrusted_starts_nothing(cx: &mut TestAppContext) {
     assert_eq!(button.command, "glint.trustWorkspace");
     assert!(logs("my-app", &workspace, cx).is_empty());
     assert!(starts("my-app", &project).is_empty());
+}
+
+/// The chat in front may work in another folder than the window's: Trust Folder of a start it was
+/// refused trusts that one.
+#[gpui_kit::test]
+fn trust_folder_of_a_refused_start_is_about_the_chats_folder(cx: &mut TestAppContext) {
+    let [own, other] = [project(false), project(false)];
+    let [port] = free_ports();
+    launch_json(&[("my-app", port, "wait", "")], &other);
+    let (workspace, cx) = open_window(Some(own.root()), cx);
+    let folder = other.root().to_path_buf();
+    cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.new_chat_in(Some(folder), window, cx);
+        })
+    });
+    settle(cx);
+    run("glint.preview.start", &workspace, cx);
+    let refused = "Cannot start my-app";
+    wait(&workspace, cx, "the refusal", |cx| {
+        said(&workspace, cx).iter().any(|title| title == refused)
+    });
+    open_bell(&workspace, cx);
+    assert_eq!(row_buttons(refused, &workspace, cx), ["Trust Folder"]);
+    click_in_row("Trust Folder", refused, &workspace, cx);
+    let trusted = |project: &Project| glint_base::persistence::is_trusted(project.root());
+    assert!(trusted(&other));
+    assert!(!trusted(&own), "nobody asked about it");
 }
 
 #[gpui_kit::test]

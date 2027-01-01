@@ -362,7 +362,7 @@ pub fn window_with_root(
     Some((found.handle, workspace_of(&found)?.downgrade()))
 }
 
-fn canonical(path: &Path) -> PathBuf {
+pub(super) fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

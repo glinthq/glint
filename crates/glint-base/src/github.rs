@@ -758,7 +758,8 @@ impl GitHubActions {
         self.remote.as_ref().map(|(_, repo)| repo)
     }
 
-    fn signed_in(&self, cx: &App) -> bool {
+    /// Whether someone is signed in to GitHub.
+    pub fn signed_in(&self, cx: &App) -> bool {
         self.account.read(cx).signed_in()
     }
 
@@ -1512,6 +1513,11 @@ impl GitHubActions {
                 })
                 .ok();
             }));
+    }
+
+    /// Whether [`Self::retry_last_action`] has a request to send again.
+    pub fn can_retry(&self) -> bool {
+        self.last_failed.is_some()
     }
 
     /// Retry on a run's action GitHub did not answer: the same request again (a cancel
