@@ -619,9 +619,12 @@ fn a_preview_with_pending_text_survives_another_preview_and_save_all(cx: &mut Te
     assert!(ws.read_with(cx, |ws, cx| {
         ws.items_of::<ExtensionView>(cx).contains(&view)
     }));
-    settled(&view, cx);
-    common::settle(cx);
-    assert!(project.read("one.board").contains("Чай"));
+    // The view is behind the other tab now, and a tab that is not in sight draws nothing. When the
+    // extension answers only here, the picture waits until the tab is shown, but the save does not.
+    until(cx, "the text was saved", |_| {
+        project.read("one.board").contains("Чай")
+    });
+    assert!(open(&project.path("one.board"), &ws, cx) == view);
 }
 
 #[gpui_kit::test]
