@@ -21,7 +21,7 @@
 
 /* V2. The colors come from look.css's scales (--g*, --a*), the corners, heights and shadow from its
    style tokens (--r-*, --btn-h, --row-h, --elev). This file holds the preset's tokens and the
-   site's, the one scale, and the parts every page shares. */
+   site's, the one scale, the menu and the footer. What pages are made of is in parts.css. */
 
 @theme inline {
   --font-sans: var(--font-sans);
@@ -91,12 +91,7 @@
   --glow: light-dark(color-mix(in srgb, var(--a500) 18%, transparent), color-mix(in srgb, var(--a500) 20%, transparent));
   --shadow: 0 40px 80px -20px light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.7)),
     0 8px 24px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.4));
-  /* The band is in the other appearance. */
-  --band: light-dark(var(--g950), var(--g100));
-  --band-2: light-dark(var(--g900), #ffffff);
-  --band-line: light-dark(var(--g800), var(--g200));
-  --band-ink: light-dark(var(--g50), var(--g950));
-  --band-muted: light-dark(var(--g400), var(--g600));
+  /* On the band, which is in the other appearance (landing.css). */
   --ok-bg: light-dark(color-mix(in srgb, var(--a500) 22%, transparent), color-mix(in srgb, var(--a500) 18%, transparent));
   --ok-tx: light-dark(var(--a300), var(--a800));
   --mac-bg: light-dark(rgba(43, 127, 255, 0.18), rgba(43, 127, 255, 0.14));
@@ -241,9 +236,6 @@ html:has(#ap-dark:checked) {
   color: var(--foreground);
   font: 13px var(--font-mono), ui-monospace, monospace;
 }
-.page kbd {
-  font: inherit;
-}
 .page b {
   color: var(--foreground);
   font-weight: 600;
@@ -265,46 +257,6 @@ html:has(#ap-dark:checked) {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.mono {
-  font-family: var(--font-mono), ui-monospace, monospace;
-}
-
-/* Every block leads with one two-tone sentence: ink, then gray. */
-.lead {
-  max-width: 40ch;
-  margin: 0;
-  color: var(--foreground);
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: var(--t-lead);
-  font-weight: 400;
-  line-height: 1.08;
-  letter-spacing: -0.004em;
-  text-wrap: balance;
-}
-.lead span {
-  color: var(--muted-foreground);
-}
-
-/* A window's shadow and the dots on their way to the picker pass under the words. */
-.figl,
-.lead,
-.lk-l {
-  position: relative;
-  z-index: 1;
-}
-/* "FIG. n" under every picture. */
-.figl {
-  margin: 16px 0 0;
-  color: var(--text-2);
-  font-size: 16px;
-}
-.figl > b:first-child {
-  margin-inline-end: 12px;
-  color: var(--brand-text);
-  font: 500 13px var(--font-mono), ui-monospace, monospace;
-  letter-spacing: 0.05em;
-}
-
 /* ------------------------------------------------------------------ layout */
 
 .wrap {
@@ -474,28 +426,6 @@ html:has(#ap-dark:checked) {
   }
 }
 
-/* ------------------------------------------------------------------ buttons, chips, badges */
-
-.page a.pill,
-.page button.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--btn-h);
-  padding: 0 24px;
-  border: 0;
-  border-radius: var(--r-btn);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font: 500 16px/1 var(--font-sans), ui-sans-serif, sans-serif;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.page .navpill a.pill {
-  height: calc(var(--btn-h) - 8px);
-  padding: 0 16px;
-  font-size: 14px;
-}
 @container (max-width: 560px) {
   .navpill .platform {
     display: none;
@@ -509,99 +439,9 @@ html:has(#ap-dark:checked) {
   .navpill .logo svg {
     width: 56px;
   }
-  .page .navpill a.pill {
+  .page .navpill .pill {
     padding: 0 12px;
   }
-}
-.download-warning {
-  margin-top: 8px;
-  font-size: 14px;
-}
-.page a.pill:active {
-  translate: 0 1px;
-}
-.page a.ghost {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--btn-h);
-  padding: 0 8px;
-  color: var(--foreground);
-  font: 500 16px/1 var(--font-sans), ui-sans-serif, sans-serif;
-  text-decoration: none;
-}
-.badge {
-  display: inline-flex;
-  align-items: center;
-  height: var(--badge-h);
-  padding: 0 8px;
-  border: 1px solid var(--input);
-  border-radius: var(--r-chip);
-  background: var(--muted);
-  color: var(--text-2);
-  font: 500 12px/1 var(--font-sans), ui-sans-serif, sans-serif;
-  white-space: nowrap;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--chip-h);
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-chip);
-  background: var(--card);
-  color: var(--text-2);
-  font-size: 13px;
-}
-.page a.chip {
-  color: var(--text-2);
-  text-decoration: none;
-}
-.chip i {
-  display: block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--brand);
-}
-
-/* A command to select, with its Copy button (hidden until the island starts). */
-.cmd {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 12px;
-  padding: 8px 8px 8px 16px;
-  border: 1px solid var(--cmd-line, var(--border));
-  border-radius: var(--r-lg);
-  background: var(--cmd-bg, var(--card));
-  color: var(--cmd-ink, var(--foreground));
-  font: 13px var(--font-mono), ui-monospace, monospace;
-}
-.cmd > span {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.cmd > span i {
-  color: var(--cmd-prompt, var(--brand-text));
-  font-style: normal;
-}
-.copy {
-  display: inline-flex;
-  align-items: center;
-  height: var(--chip-h);
-  padding: 0 12px;
-  border: 1px solid var(--cmd-line, var(--border));
-  border-radius: var(--r-btn);
-  background: transparent;
-  color: var(--cmd-ink, var(--foreground));
-  font: 500 13px var(--font-sans), ui-sans-serif, sans-serif;
-  cursor: pointer;
-}
-.copy:not([data-ready]) {
-  visibility: hidden;
 }
 
 /* ------------------------------------------------------------------ the footer */
@@ -663,10 +503,8 @@ html:has(#ap-dark:checked) {
 /* ------------------------------------------------------------------ forced colors */
 
 @media (forced-colors: active) {
-  .page a.pill,
-  .copy,
-  .frame,
-  .page kbd {
+  .page .pill,
+  .frame {
     border: 1px solid CanvasText;
   }
   .caret {

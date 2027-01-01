@@ -164,8 +164,8 @@ class Stats(SiteTest):
                     commands = tab.eval("[...document.querySelectorAll('button.copy')]"
                                         ".map((b) => b.parentElement.querySelector('span').textContent.trim())")
                     keys = {"xattr": "xattr", "shasum": "shasum", "Get-FileHash": "get-filehash",
-                            "curl": "linux-install"}
-                    self.assertEqual(len(commands), 4 if path == "/install/" else 3)
+                            "sha256sum": "sha256sum", "curl": "linux-install"}
+                    self.assertEqual(len(commands), 5 if path == "/install/" else 3)
                     for i, command in enumerate(commands):
                         press = f"document.querySelectorAll('button.copy')[{i}].click()"
                         key = keys.pop(command.removeprefix("$").split()[0])

@@ -22,7 +22,7 @@ export function CopyButton({ text, label, done, command }: {
   text: string;
   label: string;
   done: string;
-  /** The command's key in the stats: `linux-install`, `xattr`, `shasum`, `get-filehash` … */
+  /** The command's key in the stats: `linux-install`, `xattr`, `shasum`, `sha256sum`, `get-filehash` … */
   command: string;
 }) {
   // False in the server's HTML, true once the island runs in the browser.
@@ -34,9 +34,10 @@ export function CopyButton({ text, label, done, command }: {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
+    // What buttonVariants({ variant: "outline", size: "xs" }) gives: the browser would download its library.
     <button
       type="button"
-      className="copy"
+      className="copy pill line xs"
       data-ready={ready ? "" : undefined}
       onClick={() => {
         send("copy", { command });

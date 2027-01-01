@@ -21,29 +21,12 @@ import { Languages, LookMemory } from "./look-memory";
 import { CommandLine } from "./command-line";
 import { ShareLink } from "./copy-button";
 import { ChatDemo, ChatsDemo, GitDemo, ImportDemo, LanguageDemo, PaletteDemo, WorkDemo } from "./demos";
+import { Cards, Dashes, Fig, Lead, Steps, Switch, Tile } from "./parts";
 import { Badge } from "./ui/badge";
 import { buttonVariants } from "./ui/button";
+import { cardVariants } from "./ui/card";
 import { KbdGroup } from "./ui/kbd";
 import { HeroTasks, HeroWindow, LookWindow } from "./window";
-
-/** A block's lead: one two-tone sentence, ink then gray, as its h2. */
-function Lead({ id, a, b }: { id: string; a: React.ReactNode; b: React.ReactNode }) {
-  return (
-    <h2 className="lead" id={id}>
-      {a} <span>{b}</span>
-    </h2>
-  );
-}
-
-/** "FIG. n" and the caption under a picture. */
-function Fig({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <p className={className ? `figl ${className}` : "figl"}>
-      <b>{label}</b>
-      {children}
-    </p>
-  );
-}
 
 export type LandingProps = {
   lang: Lang;
@@ -65,14 +48,7 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
   const os = shownSystem(system);
   const home = ORIGIN + pagePath(lang, "/");
   const cards = (section: keyof typeof CARDS) => (
-    <div className="bento">
-      {CARDS[section].map((item) => (
-        <div className="b" key={item}>
-          <p className="b-title">{s[`${item}_title`]}</p>
-          <p>{t(`${item}_text`)}</p>
-        </div>
-      ))}
-    </div>
+    <Cards of={CARDS[section].map((item) => ({ title: s[`${item}_title`], text: t(`${item}_text`) }))} />
   );
 
   return (
@@ -147,16 +123,8 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
 
             <section className="blk" id="agents-tour" aria-labelledby="b-workspace">
               <Lead id="b-workspace" a={t("workspace_lead")} b={t("workspace_lead2")} />
-              <div className="seg" role="radiogroup" aria-labelledby="b-workspace">
-                <label>
-                  <input type="radio" name="agents" id="agents-file" defaultChecked />
-                  {s.workspace_file}
-                </label>
-                <label>
-                  <input type="radio" name="agents" id="agents-island" />
-                  {s.workspace_chat}
-                </label>
-              </div>
+              <Switch name="agents" aria-labelledby="b-workspace"
+                options={[["agents-file", s.workspace_file], ["agents-island", s.workspace_chat]]} />
               <figure className="frame showcase">
                 <ChatsDemo ru={ru} system={system} s={s} />
               </figure>
@@ -166,16 +134,8 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
 
             <section className="blk" aria-labelledby="b-git">
               <Lead id="b-git" a={t("git_lead")} b={t("git_lead2")} />
-              <div className="seg" role="radiogroup" aria-label={s.diff_switch}>
-                <label>
-                  <input type="radio" name="diff" id="diff-inline" defaultChecked />
-                  {s.diff_inline}
-                </label>
-                <label>
-                  <input type="radio" name="diff" id="diff-side" />
-                  {s.diff_side}
-                </label>
-              </div>
+              <Switch name="diff" aria-label={s.diff_switch}
+                options={[["diff-inline", s.diff_inline], ["diff-side", s.diff_side]]} />
               <figure className="frame showcase">
                 <GitDemo ru={ru} system={system} s={s} />
               </figure>
@@ -187,27 +147,27 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
               <div className="agents2">
                 <div className="sticky">
                   <Lead id="b-agent" a={t("agent_lead")} b={t("agent_lead2")} />
-                  <div className="picker">
+                  <div className={`picker ${cardVariants({ padding: "none" })}`}>
                     <div className="pk">
-                      <span className="mk">
+                      <Tile>
                         <img src={claude.src} width={22} height={22} alt="" />
-                      </span>
+                      </Tile>
                       <b>Claude Code</b>
                       <code dir="ltr">claude</code>
                     </div>
                     <div className="pk">
-                      <span className="mk">
+                      <Tile>
                         <img className="l-only" src={openaiLight.src} width={40} height={40} alt="" />
                         <img className="d-only" src={openaiDark.src} width={40} height={40} alt="" />
-                      </span>
+                      </Tile>
                       <b>OpenAI Codex</b>
                       <code dir="ltr">codex</code>
                     </div>
                     <div className="pk">
-                      <span className="mk">
+                      <Tile>
                         <img className="l-only" src={cursorLight.src} width={19} height={22} alt="" />
                         <img className="d-only" src={cursorDark.src} width={19} height={22} alt="" />
-                      </span>
+                      </Tile>
                       <b>Cursor · Grok Build</b>
                       <code dir="ltr">{os === "windows" ? "agent.exe" : "cursor-agent"}</code>
                     </div>
@@ -219,11 +179,7 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
                       {ACP_SOON ? <Badge>{s.soon}</Badge> : null}
                     </div>
                   </div>
-                  <ul className="facts">
-                    <li>{t("f3_point1")}</li>
-                    <li>{t("f3_point2")}</li>
-                    <li>{t("f3_point3")}</li>
-                  </ul>
+                  <Dashes of={[t("f3_point1"), t("f3_point2"), t("f3_point3")]} />
                 </div>
                 <div className="agent-example">
                   <figure className="frame">
@@ -268,20 +224,13 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
 
             <section className="blk" aria-labelledby="b-isl">
               <Lead id="b-isl" a={t("isl_lead")} b={t("isl_lead2")} />
-              <div className="seg" role="radiogroup" aria-label={s.pop_switch}>
-                {(
-                  [
-                    ["all", "pop_all", "⌘P"],
-                    ["actions", "pop_actions", "⇧⌘P"],
-                    ["search", "pop_search", "⇧⌘F"],
-                  ] as const
-                ).map(([id, key, chord]) => (
-                  <label key={id}>
-                    <input type="radio" name="pop" id={`pop-${id}`} defaultChecked={id === "all"} />
-                    {s[key]} <KbdGroup chord={chord} system={system} />
-                  </label>
-                ))}
-              </div>
+              <Switch name="pop" aria-label={s.pop_switch} options={(
+                [
+                  ["all", "pop_all", "⌘P"],
+                  ["actions", "pop_actions", "⇧⌘P"],
+                  ["search", "pop_search", "⇧⌘F"],
+                ] as const
+              ).map(([id, key, chord]) => [`pop-${id}`, <>{s[key]} <KbdGroup chord={chord} system={system} /></>])} />
               <figure className="frame showcase">
                 <PaletteDemo ru={ru} system={system} s={s} />
               </figure>
@@ -293,29 +242,20 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
             <section className="blk twocol" aria-labelledby="b-keys">
               <div>
                 <Lead id="b-keys" a={t("keys_lead")} b={t("keys_lead2")} />
-                <ol className="st">
-                  <li>
-                    <b>01</b>
-                    <span>{t("keys_step1")}</span>
-                  </li>
-                  <li>
-                    <b>02</b>
-                    <span>
-                      {t("keys_step2")}
-                      <span className="src">
-                        <span>VS Code</span>
-                        <span>Cursor</span>
-                        <span>Zed</span>
-                        <span>{s.keys_jetbrains}</span>
-                        <span>Sublime Text</span>
-                      </span>
+                <Steps of={[
+                  t("keys_step1"),
+                  <>
+                    {t("keys_step2")}
+                    <span className="src">
+                      <span>VS Code</span>
+                      <span>Cursor</span>
+                      <span>Zed</span>
+                      <span>{s.keys_jetbrains}</span>
+                      <span>Sublime Text</span>
                     </span>
-                  </li>
-                  <li>
-                    <b>03</b>
-                    <span>{t("keys_step3")}</span>
-                  </li>
-                </ol>
+                  </>,
+                  t("keys_step3"),
+                ]} />
               </div>
               <div className="sticky">
                 <figure className="frame">
@@ -436,7 +376,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
           <div className="inst" id="install">
             <Lead id="install-title" a={t("install_lead")} b={t("install_lead2")} />
             <div className="osbox">
-              <nav className="ostabs" aria-label={s.install_tabs}>
+              <nav className="seg ostabs" aria-label={s.install_tabs}>
                 <a className={`t-mac ${def("mac")}`} href="#install-mac">
                   macOS
                 </a>
@@ -452,11 +392,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
                   <div>
                     <p><a href={pagePath(lang, "/install/#mac")}>{downloadButton("mac", lang, "install", "install").label + next}</a></p>
                     <p>{t("install_intro")}</p>
-                    <ol>
-                      <li>{t("install1")}</li>
-                      <li>{t("install2")}</li>
-                      <li>{t("install3")}</li>
-                    </ol>
+                    <Steps of={[t("install1"), t("install2"), t("install3")]} />
                   </div>
                   {/* On a phone these lines stay on the install page: there is no Terminal to paste them into. */}
                   <div className="shell">
@@ -475,10 +411,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
               <div className={`ospanel ${def("windows")}`} id="install-windows">
                 <p><a href={pagePath(lang, "/install/#windows")}>{downloadButton("windows", lang, "install", "install").label + next}</a></p>
                 <p>{t("install_win_intro")}</p>
-                <ol>
-                  <li>{t("install_win1")}</li>
-                  <li>{t("install_win2")}</li>
-                </ol>
+                <Steps of={[t("install_win1"), t("install_win2")]} />
               </div>
               <div className={`ospanel ${def("linux")}`} id="install-linux">
                 <p><a href={pagePath(lang, "/install/#linux")}>{s.dl_archive + (release?.linux?.sha256 ? " · SHA-256" : "") + next}</a></p>
@@ -486,7 +419,7 @@ function StatusAndInstall({ lang, system, release, ctx }: { lang: Lang; system: 
                 <CommandLine of={INSTALL_ON_LINUX} lang={lang} />
                 <p>{t("install_linux_after")}</p>
               </div>
-              <p className="after">{t("install_after")}</p>
+              <p className="note after">{t("install_after")}</p>
               <p className="more">
                 <a href={pagePath(lang, "/install/")}>{t("install_more")}</a>
               </p>

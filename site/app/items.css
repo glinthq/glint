@@ -1,4 +1,4 @@
-/* What the catalog's pages and an extension's page share: shadcn's Item, Card and Button in the site's tokens. */
+/* What the catalog's pages and an extension's page share: the lists, and the links in them, which are cards (parts.css). */
 
 .x-room {
   --vh: 100vh;
@@ -10,41 +10,28 @@
     display: none !important;
   }
 }
-.page :is(.x-head, .x-steps, .x-below) kbd {
-  display: inline-block;
-  padding: 0 8px;
-  border: 1px solid var(--input);
-  border-radius: var(--r-xs);
-  background: var(--card);
-  color: var(--foreground);
-  font: 500 13px/24px var(--font-mono), ui-monospace, monospace;
-  white-space: nowrap;
+/* A button with a sign for a name, and a chip to press. */
+.page .icon {
+  width: calc(var(--btn-h) - 8px);
+  padding: 0;
+}
+button.chip:hover {
+  border-color: var(--input);
 }
 .x-group {
   margin-top: var(--near);
   scroll-margin-top: 96px;
 }
-.x-group .lead {
-  margin-bottom: 24px;
-  font-size: 32px;
-}
 .x-rows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
 }
 .page :is(.x-item, .x-card) {
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
   text-decoration: none;
 }
 .page :is(.x-item, .x-card):hover {
-  background: var(--muted);
-}
-.page :is(.x-item, .x-card):focus-visible {
-  outline: 0;
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  border-color: var(--input);
 }
 .x-item {
   display: flex;
@@ -52,74 +39,18 @@
   gap: 16px;
   padding: 12px 16px;
 }
-.x-media {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-}
-.x-media img {
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
-}
-.x-letter {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--muted);
-  color: var(--foreground);
-  font-weight: 500;
-}
 .x-text {
   flex: 1;
   min-width: 0;
 }
-.page :is(.x-item, .x-card, .x-found) b {
+.x-text :is(b, small) {
   display: block;
-  font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-.x-text small {
-  display: block;
-  color: var(--muted-foreground);
-  font-size: 14px;
-  line-height: 1.45;
-}
-.x-item .badge {
-  flex: none;
 }
 .x-note {
   max-width: 68ch;
   margin-top: 24px;
-  color: var(--muted-foreground);
-  font-size: 14px;
-}
-.page .x-button {
-  display: inline-flex;
-  align-items: center;
-  height: 40px;
-  padding: 0 16px;
-  border: 1px solid var(--primary);
-  border-radius: var(--r-btn);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.page .x-button.line {
-  border-color: var(--input);
-  background: none;
-  color: var(--foreground);
 }
 
 @container (max-width: 860px) {
@@ -128,9 +59,6 @@
   }
 }
 @container (max-width: 560px) {
-  .x-group .lead {
-    font-size: 24px;
-  }
   .x-rows .badge {
     display: none;
   }

@@ -3,9 +3,6 @@
 /* ------------------------------------------------------------------ motion */
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :is(.pill, .ghost, .copy):is(:hover, :focus-within) {
-    animation: nudge 385ms;
-  }
   :root:active-view-transition .page :is(a, button, summary, label) {
     transition: none;
   }
@@ -13,10 +10,5 @@
   ::view-transition-new(root) {
     animation: none;
     mix-blend-mode: normal;
-  }
-}
-@keyframes nudge {
-  45% {
-    transform: translateY(-2px);
   }
 }

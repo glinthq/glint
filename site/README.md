@@ -9,9 +9,11 @@ by itself: the server reads the release and its notes from the update worker whi
 | --- | --- |
 | `app/` | the pages (`(en)/…`, `ru/…`, and `lang/[lang]/…` for the other eight, which `next.config.ts` rewrites `/zh/…` to), the plain files (`index.md`, `install.sh`, `robots.txt`, `sitemap.xml`, `llms.txt`, `favicon.ico`, the IndexNow key), the stats' tracker and collect proxy and what dresses the catalog's window (`a/`), the stylesheets, the fonts (WOFF2 subsets and their licenses), the link previews |
 | `app/look.css` | generated from glint-theme (`palette.rs`, `style.rs`): "Make it yours" |
+| `app/globals.css`, `app/parts.css`, `app/window.css` | what every page shares: the tokens with the menu and the footer, the parts ("The parts of a page" below), and Glint's window |
 | `components/` | the page's parts, and in `routes/` each page with its head, once for every language: the files in `app/` only name the language; `copy-button.tsx`, `look-memory.tsx` and `fitting-room.tsx` are the only client code |
 | `lib/` | the logic the tests read: the visitor's system, strings, the release, the notes, the look, the stats, the extension store's index and its pictures of packs, the security headers, the plain answers |
 | `content/` | the languages (`langs.json`) and every string of each (same keys), the measured numbers, the features' state, the languages glint-syntax highlights; what the catalog adds to the store's index (`extensions.json`, `themes.json`, `catalog.*.json`, `permissions.json`, `logos/`) |
+| `components/parts.tsx`, `components/ui/` | the shared parts as components |
 | `components/window.tsx`, `components/demos.tsx` | HTML scenes for the hero, the product tour and the appearance picker |
 | `brand/` | the logos, the agents' marks and the icons (copied by the assets step) |
 | `proxy.ts` | per request: the nonce and the CSP, the language, `Vary`, the 404 and 503 marks |
@@ -27,6 +29,27 @@ by itself: the server reads the release and its notes from the update worker whi
 | `test/test_site.py` | the tests of the whole site, in four parts: what the server sends (`test_pages.py`), how Chrome draws it (`test_look.py`), its stats (`test_stats.py`) and the landing page's motion (`test_motion.py`). They share `harness.py`: the server they ask, its fake release, its fake store and its fake Umami |
 | `test/chrome.py`, `test/shots.py` | headless Chrome for the style tests, and screenshots to judge the look by |
 | `test/test_deploy.py` | the tests of `deploy.sh`, `indexnow.py` and `.github/workflows/site.yml`, against a fake server |
+
+## The parts of a page
+
+The landing page is the model: what it has, the other pages take from the same place. A page's own stylesheet says where a
+part stands and how wide it is, never how it looks. `test_one_set_of_parts` compares the parts on a page of each kind, on a
+large screen, on a phone and in another picked style.
+
+| Part | Component | Class |
+| --- | --- | --- |
+| A page's title, the line under it, a logo beside it | `PageHead` | `.title`, `.lede` |
+| A section's heading, and a smaller one; the second half is gray | `Lead`, `Sub` | `.lead`, `.sub` |
+| "FIG. n" under a picture | `Fig` | `.figl` |
+| Steps, a list, names with their values | `Steps`, `Dashes`, `Facts` | `.numbered`, `.dashed`, `.facts` |
+| The name of a fact or of a choice; what is said aside | | `.label`, `.note` |
+| A button: filled, with a line, as text; three sizes and one for a sign | `buttonVariants` | `.pill`, `.line`, `.ghost`, `.sm`, `.xs`, `.icon` |
+| One of a few: radio buttons, links or buttons | `Switch` | `.seg` |
+| A card, with room inside or without; the points under a section | `cardVariants`, `Cards` | `.box`, `.pad` |
+| A chip, a chip to pick, a badge | `Badge` | `.chip`, `.chips`, `.badge` |
+| A logo or a letter in its place | `Tile` | `.mk` |
+| A command with its Copy button, a key | `CommandLine`, `Kbd` | `.cmd`, `kbd` |
+| Glint's window | `TitleBar` and the scenes | `.win` |
 
 ## Work on it
 

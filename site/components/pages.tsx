@@ -1,7 +1,7 @@
 // The site's other pages: /install/, /changelog/, /numbers/ and the 404 page.
 import { DL } from "@/lib/addresses";
 import { formatDate, type Entry } from "@/lib/changelog";
-import { INSTALL_ON_LINUX, macChecksum, UNQUARANTINE, windowsChecksum } from "@/lib/commands";
+import { INSTALL_ON_LINUX, linuxChecksum, macChecksum, UNQUARANTINE, windowsChecksum } from "@/lib/commands";
 import { LANGUAGES, NUMBERS, strings, type Key } from "@/lib/content";
 import { ACCENTS, GRAYS, STYLES, title } from "@/lib/look";
 import { LANG_INFO, type Lang } from "@/lib/langs";
@@ -11,6 +11,7 @@ import { releaseValues, type Release, type SystemFile } from "@/lib/release";
 import { rich, type Context } from "@/lib/strings";
 import { CommandLine } from "./command-line";
 import { ReleaseList } from "./copy-button";
+import { Facts, PageHead, Steps, Sub } from "./parts";
 import { Badge } from "./ui/badge";
 import { buttonVariants } from "./ui/button";
 
@@ -21,37 +22,15 @@ function size(bytes: number, lang: Lang): string {
   return `${mb} ${LANG_INFO[lang].mb}`;
 }
 
-function Head({ heading, lede }: { heading: React.ReactNode; lede: React.ReactNode }) {
-  return (
-    <div className="head">
-      <h1 className="serif">{heading}</h1>
-      <p>{lede}</p>
-    </div>
-  );
-}
-
 function FileFacts({ file, lang }: { file: SystemFile | null; lang: Lang }) {
   const s = strings(lang);
   if (!file) return null;
   return (
-    <dl className="facts-list">
-      <div>
-        <dt>{s.dl_file}</dt>
-        <dd>
-          <code dir="ltr">{file.file}</code>
-        </dd>
-      </div>
-      <div>
-        <dt>{s.dl_size}</dt>
-        <dd>{size(file.bytes, lang)}</dd>
-      </div>
-      {file.sha256 ? (
-        <div>
-          <dt>SHA-256</dt>
-          <dd className="sha">{file.sha256}</dd>
-        </div>
-      ) : null}
-    </dl>
+    <Facts of={[
+      [s.dl_file, <code key="file" dir="ltr">{file.file}</code>],
+      [s.dl_size, size(file.bytes, lang)],
+      ["SHA-256", file.sha256 ? <code key="sha" dir="ltr">{file.sha256}</code> : null],
+    ]} />
   );
 }
 
@@ -65,16 +44,12 @@ function FirstLaunch({ system, lang, file, ctx }: {
   const s = strings(lang);
   const t = (key: Key) => rich(s[key], ctx);
   return (
-    <div className="steps">
-      <h3 id={`first-${system}`}>{s.inst_first}</h3>
+    <div className="first">
+      <h3 className="label" id={`first-${system}`}>{s.inst_first}</h3>
       {system === "mac" ? (
         <>
           <p>{t("install_intro")}</p>
-          <ol>
-            <li>{t("install1")}</li>
-            <li>{t("install2")}</li>
-            <li>{t("install3")}</li>
-          </ol>
+          <Steps of={[t("install1"), t("install2"), t("install3")]} />
           <p>{t("install_terminal")}</p>
           <CommandLine of={UNQUARANTINE} lang={lang} />
           {file?.sha256 ? (
@@ -87,10 +62,7 @@ function FirstLaunch({ system, lang, file, ctx }: {
       ) : system === "windows" ? (
         <>
           <p>{t("inst_win_why")}</p>
-          <ol>
-            <li>{t("install_win1")}</li>
-            <li>{t("install_win2")}</li>
-          </ol>
+          <Steps of={[t("install_win1"), t("install_win2")]} />
           {file?.sha256 ? (
             <>
               <p>{t("inst_win_checksum")}</p>
@@ -114,28 +86,26 @@ export function InstallPage({ lang, system, release }: { lang: Lang; system: Sys
   return (
     <main className="wrap">
       <div className="inner">
-        <Head heading={s.inst_heading} lede={rich(s.inst_lede, ctx)} />
+        <PageHead title={s.inst_heading} lede={rich(s.inst_lede, ctx)} />
         <div className="dl">
           {order.map((key) => {
             const button = downloadButton(key, lang, "install", "install");
             const file = release?.[key] ?? null;
             return (
               <section key={key} className="dl-block" id={key} aria-labelledby={`dl-${key}`}>
-                <h2 className="serif" id={`dl-${key}`}>
-                  {SYSTEM_NAMES[key]}
-                </h2>
-                <p className="min">{rich(s[mins[key]], ctx)}</p>
+                <Sub id={`dl-${key}`} a={SYSTEM_NAMES[key]} />
+                <p>{rich(s[mins[key]], ctx)}</p>
+                <FileFacts file={file} lang={lang} />
                 {key === "linux" ? (
                   <>
-                    <FileFacts file={file} lang={lang} />
                     <a className={buttonVariants()} href={`${DL}/download/linux?from=install`} rel="nofollow">
                       {s.dl_archive}
                     </a>
                     {file?.sha256 && (
-                      <div className="verify">
-                        <b>{s.dl_check}</b>
+                      <div className="first">
+                        <p className="label">{s.dl_check}</p>
                         <p>{s.dl_compare}</p>
-                        <code dir="ltr">sha256sum {file.file}</code>
+                        <CommandLine of={linuxChecksum(file.file)} lang={lang} />
                         <p>{s.dl_extract}</p>
                       </div>
                     )}
@@ -144,11 +114,10 @@ export function InstallPage({ lang, system, release }: { lang: Lang; system: Sys
                   </>
                 ) : (
                   <>
-                    <FileFacts file={file} lang={lang} />
-                    <p className="download-warning" id={`warning-${key}`}>{s[`dl_warn_${key}`]}</p>
                     <a className={buttonVariants()} href={button.href} rel="nofollow" aria-describedby={`warning-${key}`}>
                       {button.label}
                     </a>
+                    <p className="note download-warning" id={`warning-${key}`}>{s[`dl_warn_${key}`]}</p>
                   </>
                 )}
                 <FirstLaunch system={key} lang={lang} file={file} ctx={ctx} />
@@ -169,7 +138,7 @@ export function ChangelogPage({ lang, system, notes }: { lang: Lang; system: Sys
     return (
       <main className="wrap">
         <div className="inner">
-          <Head heading={s.notes_heading} lede={rich(s.notes_unavailable, ctx)} />
+          <PageHead title={s.notes_heading} lede={rich(s.notes_unavailable, ctx)} />
         </div>
       </main>
     );
@@ -177,7 +146,7 @@ export function ChangelogPage({ lang, system, notes }: { lang: Lang; system: Sys
   return (
     <main className="wrap">
       <div className="inner">
-        <Head heading={s.notes_heading} lede={rich(s.notes_lede, ctx)} />
+        <PageHead title={s.notes_heading} lede={rich(s.notes_lede, ctx)} />
         <div className="cols">
           <nav className="rail" aria-label={s.notes_versions}>
             {notes.map((entry) => (
@@ -203,47 +172,24 @@ export function NumbersPage({ lang, system }: { lang: Lang; system: System }) {
     values: { recognized: String(LANGUAGES.recognized), highlighted: String(LANGUAGES.highlighted.length) },
   };
   const t = (key: Key) => rich(s[key], ctx);
+  const { machine } = NUMBERS;
   const timing = (id: string, heading: Key, text: Key, runs: number[], none?: Key) => {
     const mid = median(runs);
     return (
       <section className="measure" id={id} aria-labelledby={`h-${id}`}>
-        <h2 className="serif" id={`h-${id}`}>
-          {s[heading]}
-        </h2>
+        <Sub id={`h-${id}`} a={s[heading]} />
         <p>{t(text)}</p>
         {mid === null && none ? (
-          <p className="none">{t(none)}</p>
+          <p className="note">{t(none)}</p>
         ) : (
-          <dl className="facts-list">
-            <div>
-              <dt>{s.numbers_median}</dt>
-              <dd>{mid === null ? "" : run(mid, lang)}</dd>
-            </div>
-            <div>
-              <dt>{s.numbers_runs}</dt>
-              <dd>{runs.map((r) => run(r, lang)).join(" · ")}</dd>
-            </div>
-            <div>
-              <dt>{s.numbers_command}</dt>
-              <dd>
-                <code dir="ltr">{NUMBERS.command}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>{s.numbers_machine}</dt>
-              <dd>
-                {NUMBERS.machine.model}, {NUMBERS.machine.chip}, {NUMBERS.machine.memory}, {NUMBERS.machine.os}
-              </dd>
-            </div>
-            <div>
-              <dt>{s.numbers_version}</dt>
-              <dd>{NUMBERS.glint}</dd>
-            </div>
-            <div>
-              <dt>{s.numbers_date}</dt>
-              <dd>{formatDate(NUMBERS.date, lang)}</dd>
-            </div>
-          </dl>
+          <Facts of={[
+            [s.numbers_median, mid === null ? "" : run(mid, lang)],
+            [s.numbers_runs, runs.map((r) => run(r, lang)).join(" · ")],
+            [s.numbers_command, <code key="command" dir="ltr">{NUMBERS.command}</code>],
+            [s.numbers_machine, [machine.model, machine.chip, machine.memory, machine.os].join(", ")],
+            [s.numbers_version, NUMBERS.glint],
+            [s.numbers_date, formatDate(NUMBERS.date, lang)],
+          ]} />
         )}
       </section>
     );
@@ -251,14 +197,12 @@ export function NumbersPage({ lang, system }: { lang: Lang; system: System }) {
   return (
     <main className="wrap">
       <div className="inner">
-        <Head heading={s.numbers_heading} lede={t("numbers_lede")} />
+        <PageHead title={s.numbers_heading} lede={t("numbers_lede")} />
         <div className="measures">
           {timing("open-100-mb", "numbers_open", "numbers_open_text", NUMBERS.open_100_mb.runs_ms, "numbers_open_none")}
           {timing("keystroke", "numbers_keystroke", "numbers_keystroke_text", NUMBERS.keystroke.runs_ms)}
           <section className="measure" id="languages" aria-labelledby="h-languages">
-            <h2 className="serif" id="h-languages">
-              {s.numbers_languages}
-            </h2>
+            <Sub id="h-languages" a={s.numbers_languages} />
             <p>{t("numbers_languages_text")}</p>
             <ul className="chips">
               {LANGUAGES.highlighted.map((name) => (
@@ -267,30 +211,13 @@ export function NumbersPage({ lang, system }: { lang: Lang; system: System }) {
             </ul>
           </section>
           <section className="measure" id="themes" aria-labelledby="h-themes">
-            <h2 className="serif" id="h-themes">
-              {s.numbers_themes}
-            </h2>
+            <Sub id="h-themes" a={s.numbers_themes} />
             <p>{t("numbers_themes_text")}</p>
-            <dl className="facts-list">
-              <div>
-                <dt>
-                  {s.numbers_accents} ({ACCENTS.length})
-                </dt>
-                <dd>{ACCENTS.map(title).join(", ")}</dd>
-              </div>
-              <div>
-                <dt>
-                  {s.numbers_grays} ({GRAYS.length})
-                </dt>
-                <dd>{GRAYS.map(title).join(", ")}</dd>
-              </div>
-              <div>
-                <dt>
-                  {s.numbers_styles} ({STYLES.length})
-                </dt>
-                <dd>{STYLES.map(title).join(", ")}</dd>
-              </div>
-            </dl>
+            <Facts of={[
+              [`${s.numbers_accents} (${ACCENTS.length})`, ACCENTS.map(title).join(", ")],
+              [`${s.numbers_grays} (${GRAYS.length})`, GRAYS.map(title).join(", ")],
+              [`${s.numbers_styles} (${STYLES.length})`, STYLES.map(title).join(", ")],
+            ]} />
           </section>
         </div>
       </div>
@@ -304,7 +231,7 @@ export function NotFoundPage({ lang }: { lang: Lang }) {
   return (
     <main className="wrap">
       <div className="inner">
-        <Head heading={s.nf_heading} lede={rich(s.nf_text, ctx)} />
+        <PageHead title={s.nf_heading} lede={rich(s.nf_text, ctx)} />
       </div>
     </main>
   );

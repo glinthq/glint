@@ -49,7 +49,7 @@ export function Shell(props: {
   return (
     <div className="page" data-look={look.look} data-accent={look.accent} data-gray={look.gray} data-style={look.style}>
       <Menu icon={<MenuIcon size={20} aria-hidden />} lang={lang} path={path} languages={languages.length < LANGS.length ? languages : undefined} current={current} onHome={onHome}
-        download={{ ...button, verb, className: buttonVariants() }} warning={warning} showWarning={where === "other"}
+        download={{ ...button, verb, className: buttonVariants({ size: "sm" }) }} warning={warning} showWarning={where === "other"}
         labels={{ nav: s.nav_label, features: s.nav_features, extensions, notes: s.nav_notes, install: s.nav_install, language: s.lang_label }} />
       {children}
       <Footer lang={lang} install={s.nav_install} changelog={s.nav_changelog} numbers={s.nav_numbers} guides={guides.length ? guides : undefined}

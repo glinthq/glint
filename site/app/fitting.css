@@ -14,15 +14,11 @@
 .x-kits {
   min-width: 0;
 }
-.x-kits h2 {
-  color: var(--foreground);
-  font-size: 24px;
-  line-height: 1.2;
+.x-kits .sub {
+  margin: 0;
 }
 .x-kits p {
   margin: 8px 0 12px;
-  color: var(--muted-foreground);
-  font-size: 14px;
 }
 .x-kits ul {
   display: grid;
@@ -64,9 +60,9 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px 24px;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
-.x-group > header .lead {
+.x-group > header .sub {
   margin: 0;
 }
 .x-group > header a {
@@ -91,25 +87,10 @@
 .x-grounds {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
   margin-bottom: 16px;
-}
-.x-grounds small {
-  align-self: center;
-  margin-inline-start: auto;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.page button.chip {
-  cursor: pointer;
-  white-space: nowrap;
-}
-.page button.chip:hover {
-  border-color: var(--input);
-}
-.page button.chip[aria-pressed="true"] {
-  border-color: var(--foreground);
-  color: var(--foreground);
 }
 .x-stage {
   --h: clamp(240px, var(--vh) - 330px, 600px);
@@ -123,17 +104,13 @@
   gap: 12px;
   height: 40px;
 }
-.x-worn h2 {
+.x-worn .sub {
   min-width: 0;
-  color: var(--foreground);
-  font-size: 30px;
+  margin: 0;
   line-height: 40px;
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
-}
-.x-worn .badge {
-  flex: none;
 }
 .x-turn {
   display: flex;
@@ -141,24 +118,6 @@
   align-items: center;
   gap: 8px;
   margin-inline-start: auto;
-}
-.x-turn small {
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-.x-turn button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-btn);
-  background: var(--card);
-  color: var(--foreground);
-  cursor: pointer;
-}
-.x-turn button:hover {
-  border-color: var(--input);
 }
 /* The space above the window is that of the chips, which need a script. */
 @media not (scripting: enabled) {
@@ -189,20 +148,21 @@
   --h: clamp(140px, var(--vh) - 512px, 420px);
 }
 .x-icons .x-win {
-  grid-template-rows: 36px minmax(0, 1fr) 0;
+  grid-template-rows: 42px minmax(0, 1fr) 0;
 }
 .x-icons .x-term {
   display: none;
 }
 .x-samples {
   --ic: 20px;
+  position: relative;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
   margin-top: 12px;
   padding: 16px;
   border: 1px solid var(--c-border);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--c-panel);
   color: var(--c-text);
   font: min(12px, 0.97cqw)/20px var(--font-mono), ui-monospace, monospace;
@@ -218,14 +178,14 @@
   white-space: nowrap;
   overflow: hidden;
 }
+/* Over the window's shadow. */
 .x-below {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
   margin-top: 16px;
-  color: var(--muted-foreground);
-  font-size: 14px;
 }
 /* Always two rows, so that a long name changes no height: the words of the longest fit in one. */
 .x-below p {
@@ -251,9 +211,6 @@
   }
   .x-split .x-packs {
     --columns: 1;
-  }
-  .x-grounds small {
-    flex: 0 0 100%;
   }
   .x-stage {
     top: 144px;
@@ -283,9 +240,6 @@
   .page .x-below p,
   .page .x-below p :is(kbd, code) {
     font-size: 12px;
-  }
-  .page .x-below p kbd {
-    padding: 0 4px;
   }
 }
 /* On a phone the window is at the top, and the list goes under it. */
@@ -318,7 +272,7 @@
     border-bottom: 1px solid var(--border);
   }
   .x-stage .x-win {
-    grid-template: 32px minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: 42px minmax(0, 1fr) / minmax(0, 1fr);
   }
   .x-stage .x-tree,
   .x-icons .x-win,
@@ -329,7 +283,7 @@
     height: 36px;
     gap: 8px;
   }
-  .x-worn h2 {
+  .x-worn .sub {
     font-size: 20px;
     line-height: 36px;
   }
@@ -358,9 +312,9 @@
     margin-top: 12px;
     font-size: 13px;
   }
-  .page .x-below .x-button {
+  .page .x-below .pill {
     flex: none;
-    height: 32px;
+    height: var(--chip-h);
     padding: 0 12px;
     font-size: 13px;
   }

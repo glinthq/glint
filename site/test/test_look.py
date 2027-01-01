@@ -192,7 +192,7 @@ class Look(SiteTest):
         measure = """(() => {
             const sizes = [12, 13, 14, 16, 18, 20, 24, 30, 32, 40, 46, 48, 64, 88];
             const spaces = [0, 4, 8, 12, 16, 20, 24, 32, 48, 72, 96, 144];
-            const heights = {'.chip, .chips > li, .src > span, .opt, .tag, .copy': 32, '.badge, .state': 24};
+            const heights = {'.chip, .chips > li, .src > span, .opt, .copy': 32, '.badge, .state': 24};
             const off = [];
             for (const el of document.querySelectorAll('body *')) {
                 if (el.closest('[data-picture], script, svg')) continue;
@@ -219,6 +219,61 @@ class Look(SiteTest):
                 for path in [*PAGES, *GUIDE_PAGES, *CATALOG_PAGES, *KIND_PAGES, *PACK_PAGES, "/extensions/figma/", "/ru/extensions/ruff/"]:
                     off = self.open(browser, path, width=width).eval(measure)
                     self.assertEqual(off[:20], [], f"{path} at {width} px: {len(off)} off the scale")
+
+    def test_one_set_of_parts(self):
+        """A part that several pages have, as app/parts.css and app/window.css draw it, looks the same on each of them:
+        on a large screen, on a phone and in another picked style. On the landing page's band the colors are the other
+        appearance's, and the rest is the same. The landing page is the model: it has each part but what only a page inside needs."""
+        text = ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color"]
+        frame = ["borderTopWidth", "borderTopStyle", "borderTopColor", "borderTopLeftRadius", "backgroundColor", "boxShadow"]
+        room = ["height", "paddingLeft", "paddingRight"]
+        rows = ["paddingTop", "paddingBottom", "paddingInlineStart", "borderTopWidth", "borderTopColor"]
+        picked = ":is([aria-current], [aria-pressed=true], :has(:checked))"
+        parts = {
+            ".title": text, ".lede": text, ".sub": text, ".lead": text, ".label": text, ".note": ["fontSize", "color"], ".figl": text,
+            ".figl > b": text, ".numbered > li": rows, ".dashed > li": rows, ".facts .label": text, "kbd": ["fontFamily", "fontSize", *frame, "paddingLeft"],
+            ".pill:not(.line, .sm, .xs)": [*text, *frame, *room], ".pill.sm:not(.line)": [*text, *frame, *room],
+            ".pill.xs": [*text, *frame, *room], ".seg": [*frame, "height", "paddingLeft"],
+            f".seg > {picked}": ["fontSize", *frame, *room], f".seg > :not({picked})": ["fontSize", *frame, *room],
+            ".chip:not([aria-pressed=true])": ["fontSize", *frame, "height", "paddingRight"],
+            ".chips > li": ["fontSize", *frame, "height", "paddingRight"],
+            ".badge:not(.latest)": [*text, *frame, *room], ".box": frame, ".box.pad": ["paddingTop", "paddingLeft"],
+            ".mk": [*frame, "height", "width"], ".cmd": [*text, *frame, "paddingLeft"],
+            ".win": ["borderTopWidth", "borderTopLeftRadius", "boxShadow", "fontFamily"], ".win > .w-title": ["height"],
+        }
+        inside = {".title", ".facts .label", ".badge:not(.latest)"}
+        # What a page has of its own: the hero's glow, the drawn keys, the field without a logo, the logo beside a title and
+        # the one in a picture, the name over the window, which has one line, the marked chip, and on a phone the menu and
+        # the row under the window, which are narrow.
+        own = [".stage .win", "[data-picture] *:not(.w-title)", ".mk.dash", ".head .mk", "[data-name]", ".hot"]
+        phone = [".navpill *", ".x-below", ".x-below *"]
+        measure = """((parts, own) => Object.fromEntries(Object.entries(parts).map(([part, names]) => {
+            const drawn = (els, names) => [...new Set(els.map(el => {
+                const style = getComputedStyle(el);
+                return names.map(name => `${name}: ${style[name]}`).join('; ');
+            }))];
+            const all = seen(part).filter(el => !el.matches(own));
+            return [part, [drawn(all, names.filter(name => !/color/i.test(name))), drawn(all.filter(el => !el.closest('.band')), names)]];
+        })))"""
+        with self.chrome() as browser:
+            for width, look in ((1440, None), (390, None), (1440, "light.violet.slate.lyra")):
+                found = {part: ({}, {}) for part in parts}
+                without = ", ".join([*own, *phone] if width < 600 else own)
+                for path in KINDS:
+                    tab = self.open(browser, path, width=width, cookies={"glint-look": look} if look else {})
+                    for part, both in tab.eval(f"{measure}({json.dumps(parts)}, {json.dumps(without)})").items():
+                        for drawn, at in zip(both, found[part]):
+                            for one in drawn:
+                                at.setdefault(one, []).append(path)
+                    tab.leave()
+                for part, both in found.items():
+                    with self.subTest(part=part, width=width, look=look):
+                        for drawn in both:
+                            self.assertLessEqual(len(drawn), 1, json.dumps(drawn, indent=1))
+                        if width > 600:
+                            [pages] = both[0].values()
+                            self.assertGreater(len(pages), 1, "only here")
+                            self.assertEqual("/" in pages, part not in inside)
 
     # ----------------------------------------------------------------- how wide
 
@@ -321,7 +376,7 @@ class Look(SiteTest):
                     if (cut(one('[data-name]'))) names.add(one('[data-name]').textContent);
                     if (below.offsetHeight !== high) names.add(`${one('[data-name]').textContent}: ${below.offsetHeight}, not ${high}`);
                     const {left, right, top, bottom} = below.getBoundingClientRect();
-                    for (const el of seen('.x-below :is(.x-button, p)')) {
+                    for (const el of seen('.x-below :is(.pill, p)')) {
                         const at = el.getBoundingClientRect();
                         if (cut(el) || at.left < left - 1 || at.right > right + 1 || at.top < top - 1 || at.bottom > bottom + 1)
                             names.add(`${one('[data-name]').textContent}: ${el.textContent}`);
@@ -412,7 +467,7 @@ class Look(SiteTest):
             self.assertEqual(len(tab.eval(pictures)), len({pack[0]["dark"] for pack in ICON_PACKS.values()}), "no light one on a dark theme")
             self.assertLessEqual(sum(len(self.get(file).body) for file in tab.eval(pictures)), 600_000)
             self.assertEqual(self.open(browser, "/install/").eval("""[...document.querySelectorAll('.copy')]
-                .map(button => button.checkVisibility({visibilityProperty: true}))"""), [False] * 4)
+                .map(button => button.checkVisibility({visibilityProperty: true}))"""), [False] * 5)
         clients = {file.relative_to(SITE).as_posix() for folder in ("app", "components", "lib")
                    for file in (SITE / folder).rglob("*.ts*")
                    if re.match(r"""\s*(//.*\n\s*)*["']use client["']""", file.read_text(encoding="utf-8"))}

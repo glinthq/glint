@@ -17,8 +17,13 @@ html:has(.fallback[data-look="light"]) {
 }
 .fallback h1 {
   margin: 0;
-  font: clamp(48px, 7vw, 92px)/1 Georgia, serif;
-  letter-spacing: -.025em;
+  font: 64px/1 Georgia, serif;
+  letter-spacing: -0.018em;
+}
+@media (max-width: 560px) {
+  .fallback h1 {
+    font-size: 40px;
+  }
 }
 .fallback a {
   color: inherit;

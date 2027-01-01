@@ -1,0 +1,317 @@
+/* What every page is made of, drawn once: the landing page is the model (components/parts.tsx, components/ui/). A page's own
+   sheet says where a part stands and how wide it is, never how it looks: test_one_set_of_parts compares them. */
+
+/* ------------------------------------------------------------------ headings and text */
+
+/* A section of the landing page leads with one two-tone sentence, ink and then gray. Inside a page and a card it is smaller. */
+.lead,
+.sub {
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+  text-wrap: balance;
+}
+.lead {
+  max-width: 40ch;
+  font-size: var(--t-lead);
+  line-height: 1.08;
+  letter-spacing: -0.004em;
+}
+.sub {
+  font-size: var(--t-title);
+  line-height: 1.1;
+}
+:is(.lead, .sub) span {
+  color: var(--muted-foreground);
+}
+/* The line under a page's title. */
+.lede {
+  max-width: 56ch;
+  color: var(--muted-foreground);
+  font-size: var(--t-lede);
+  line-height: 1.5;
+}
+/* The name of a fact or of a choice. */
+.label {
+  color: var(--muted-foreground);
+  font: 500 12px var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+/* What is said aside. */
+.note {
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+/* A window's shadow and the dots on their way to the picker pass under the words. */
+.figl,
+.lead,
+.lk-l {
+  position: relative;
+  z-index: 1;
+}
+/* "FIG. n" under every picture. */
+.figl {
+  margin: 16px 0 0;
+  color: var(--text-2);
+  font-size: 16px;
+}
+.figl > b:first-child {
+  margin-inline-end: 12px;
+  color: var(--brand-text);
+  font: 500 13px var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+}
+
+/* ------------------------------------------------------------------ lists */
+
+/* What to do in order: 01, 02, 03 between hairlines. */
+.numbered {
+  counter-reset: step;
+}
+.numbered > li {
+  padding: 12px 0;
+  padding-inline-start: 48px;
+  border-top: 1px solid var(--border);
+  counter-increment: step;
+}
+.dashed {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dashed > li {
+  padding-inline-start: 32px;
+}
+:is(.numbered, .dashed) > li::before {
+  display: inline-block;
+  width: 32px;
+  margin-inline-start: -32px;
+  content: "—";
+  color: var(--faint);
+}
+.numbered > li::before {
+  width: 48px;
+  margin-inline-start: -48px;
+  content: counter(step, decimal-leading-zero);
+  color: var(--brand-text);
+  font: 500 12px var(--font-mono), ui-monospace, monospace;
+  letter-spacing: 0.05em;
+}
+
+/* ------------------------------------------------------------------ buttons and switches */
+
+.page :is(.pill, .ghost) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 24px;
+  border-radius: var(--r-btn);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 500 16px/1 var(--font-sans), ui-sans-serif, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page .pill:active {
+  translate: 0 1px;
+}
+.page .ghost {
+  padding: 0 8px;
+  background: none;
+  color: var(--foreground);
+}
+.page .line {
+  border: 1px solid var(--input);
+  background: none;
+  color: var(--foreground);
+}
+.page .sm {
+  height: calc(var(--btn-h) - 8px);
+  padding: 0 16px;
+  font-size: 14px;
+}
+.page .xs {
+  height: var(--chip-h);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* One of a few: radio buttons, links or buttons in one frame. */
+.seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--r-btn) + min(var(--r-btn), 4px));
+  background: var(--card);
+  box-shadow: var(--elev);
+}
+.page .seg > * {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--btn-h) - 8px);
+  padding: 0 12px;
+  border-radius: var(--r-btn);
+  color: var(--muted-foreground);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.page .seg > :hover {
+  color: var(--foreground);
+}
+.page .seg > label:has(input:checked),
+.page .seg > :is([aria-current], [aria-pressed="true"]) {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* A key or a chord, in text and in a switch. */
+.page kbd {
+  display: inline-block;
+  min-width: 1.65em;
+  padding: 0 4px;
+  border: 1px solid #8886;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #8882;
+  font: 12px/1.45 var(--font-mono), ui-monospace, monospace;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ chips and badges */
+
+.chip,
+.chips > li,
+.src > span,
+.opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--chip-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.page a.chip {
+  color: var(--text-2);
+  text-decoration: none;
+}
+.chip i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 16px 0 0;
+}
+.chips > li {
+  position: relative;
+  direction: ltr;
+  font-family: var(--font-mono), ui-monospace, monospace;
+}
+@container (max-width: 560px) {
+  .chips > li {
+    padding: 0 8px;
+  }
+}
+/* One to pick. */
+button.chip,
+.opt {
+  position: relative;
+  cursor: pointer;
+}
+.chip[aria-pressed="true"],
+.opt:has(input:checked) {
+  border-color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--foreground);
+  color: var(--foreground);
+}
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--badge-h);
+  padding: 0 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--r-chip);
+  background: var(--muted);
+  color: var(--text-2);
+  font: 500 12px/1 var(--font-sans), ui-sans-serif, sans-serif;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ cards */
+
+.box {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--elev);
+}
+.pad {
+  padding: var(--card-pad);
+}
+/* A logo in its place. */
+.mk {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.mk img {
+  max-width: none;
+}
+
+/* A command to select, with its Copy button, which is hidden until its script has started. */
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  color: var(--foreground);
+  font: 13px var(--font-mono), ui-monospace, monospace;
+}
+.cmd > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cmd > span i {
+  color: var(--brand-text);
+  font-style: normal;
+}
+.copy:not([data-ready]) {
+  visibility: hidden;
+}

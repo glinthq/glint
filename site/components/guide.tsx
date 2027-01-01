@@ -7,27 +7,28 @@ import { downloadButton, type System } from "@/lib/os";
 import { shot } from "@/lib/shots";
 import { rich, type Context } from "@/lib/strings";
 import { CopyButton } from "./copy-button";
+import { Dashes, Fig, PageHead, Steps, Sub } from "./parts";
 import { buttonVariants } from "./ui/button";
 
 /** Glint's window in the page's appearance. The browser fetches the one of the two it shows. */
-function Picture({ of, system }: { of: Shot; system: System }) {
+function Picture({ of, n, ctx: { lang, system } }: { of: Shot; n: number; ctx: Context }) {
   const { light, dark } = shot(of.name, system);
   return (
     <figure className="shot">
       <img className="l-only" src={light.src} width={light.width} height={light.height} alt={of.alt} loading="lazy" />
       <img className="d-only" src={dark.src} width={dark.width} height={dark.height} alt={of.alt} loading="lazy" />
-      <figcaption className="figl">{of.caption}</figcaption>
+      <Fig as="figcaption" label={`${strings(lang).fig} ${n}`}>{of.caption}</Fig>
     </figure>
   );
 }
 
-function Block({ part, ctx }: { part: Part; ctx: Context }) {
+function Block({ part, figure, ctx }: { part: Part; figure: number; ctx: Context }) {
   const s = strings(ctx.lang);
-  const list = (items: string[]) => items.map((item) => <li key={item}>{rich(item, ctx)}</li>);
+  const list = (items: string[]) => items.map((item) => rich(item, ctx));
   if (part.p) return <p>{rich(part.p, ctx)}</p>;
-  if (part.ul) return <ul>{list(part.ul)}</ul>;
-  if (part.ol) return <ol>{list(part.ol)}</ol>;
-  if (part.shot) return <Picture of={part.shot} system={ctx.system} />;
+  if (part.ul) return <Dashes of={list(part.ul)} />;
+  if (part.ol) return <Steps of={list(part.ol)} />;
+  if (part.shot) return <Picture of={part.shot} n={figure} ctx={ctx} />;
   if (part.code) {
     return (
       <div className="cmd" dir="ltr">
@@ -63,23 +64,23 @@ function Block({ part, ctx }: { part: Part; ctx: Context }) {
 export function GuidePage({ lang, system, text }: { lang: Lang; system: System; text: Guide }) {
   const ctx: Context = { lang, system, values: {} };
   const { questions, sources } = text;
+  // The pictures are numbered down the page.
+  const shots = [text.shot, ...text.sections.flatMap(({ parts }) => parts.map(({ shot }) => shot))].filter(Boolean);
   return (
     <main className="wrap">
       <div className="inner guide">
-        <div className="head">
-          <h1 className="serif">{text.h1}</h1>
-          <p>{rich(text.lede, ctx)}</p>
-          <p className="checked">{text.checked}</p>
-        </div>
-        {text.shot ? <Picture of={text.shot} system={system} /> : null}
+        <PageHead title={text.h1} lede={rich(text.lede, ctx)}>
+          <p className="note checked">{text.checked}</p>
+        </PageHead>
+        {text.shot ? <Picture of={text.shot} n={1} ctx={ctx} /> : null}
         {text.sections.map(({ h2, parts }) => (
           <section key={h2}>
-            <h2 className="serif">{h2}</h2>
-            {parts.map((part, i) => <Block key={i} part={part} ctx={ctx} />)}
+            <Sub a={h2} />
+            {parts.map((part, i) => <Block key={i} part={part} figure={shots.indexOf(part.shot) + 1} ctx={ctx} />)}
           </section>
         ))}
         <section>
-          <h2 className="serif">{questions.h2}</h2>
+          <Sub a={questions.h2} />
           {questions.items.map(({ q, a }) => (
             <div key={q}>
               <h3>{q}</h3>
@@ -91,16 +92,8 @@ export function GuidePage({ lang, system, text }: { lang: Lang; system: System; 
           {downloadButton("other", lang, "other", "install").label}
         </a>
         <section className="sources">
-          <h2 className="serif">{sources.h2}</h2>
-          <ul>
-            {sources.links.map(({ text: name, href }) => (
-              <li key={href}>
-                <a href={href} rel="nofollow noopener">
-                  {name}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <Sub a={sources.h2} />
+          <Dashes of={sources.links.map(({ text: name, href }) => <a key={href} href={href} rel="nofollow noopener">{name}</a>)} />
         </section>
       </div>
     </main>

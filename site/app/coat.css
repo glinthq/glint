@@ -1,3 +1,5 @@
+@import "./window.css";
+
 /* What wears a theme and icons: the window, the sheet of samples and the cards of the packs. The colors (--c-*, --e, --a)
    and the pictures (--p on a dark theme, --q on a light one) come from the sheets of /a/wear/ (lib/wardrobe.ts) and from
    the script. `coat` is what the window wears, `wear-<id>` a pack's own. Without a picture there are Glint's own icons. */
@@ -61,68 +63,26 @@
 
 /* ------------------------------------------------------------------ the window */
 
+/* Glint's window (window.css) in the colors of a theme. */
 .x-win {
   --ic: 16px;
-  position: relative;
+  --w-bg: var(--c-canvas);
+  --w-isl: var(--c-panel);
+  --w-line: var(--c-border);
+  --w-sel: var(--c-selection);
+  --w-tx: var(--c-text);
+  --w-tx2: var(--c-text);
+  --w-mu: var(--c-muted);
   display: grid;
-  grid-template: 36px minmax(0, 1fr) 118px / var(--tree, 220px) minmax(0, 1fr);
+  grid-template: 42px minmax(0, 1fr) 118px / var(--tree, 220px) minmax(0, 1fr);
   gap: 0 8px;
   height: var(--h, 560px);
   padding: 0 8px 8px;
-  border: 1px solid var(--c-border);
-  border-radius: 14px;
-  background: var(--c-canvas);
-  color: var(--c-text);
-  font: 12.5px/20px var(--font-mono), ui-monospace, monospace;
-  box-shadow: 0 14px 28px -18px light-dark(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.8));
-  overflow: hidden;
   user-select: none;
 }
 .x-win .w-title {
   grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
-  color: var(--c-muted);
-}
-.x-win .w-fill {
-  flex: 1;
-}
-.x-win .w-name {
-  position: absolute;
-  left: 50%;
-  translate: -50%;
-}
-.x-win .w-dots {
-  display: flex;
-  gap: 8px;
-}
-.x-win .w-dots i {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #ff5f57;
-}
-.x-win .w-dots :nth-child(2) {
-  background: #febc2e;
-}
-.x-win .w-dots :nth-child(3) {
-  background: #28c840;
-}
-.x-win .wb span {
-  display: inline-block;
-  width: 32px;
-  text-align: center;
-}
-.x-win .isl {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--c-border);
-  border-radius: 12px;
-  background: var(--c-panel);
-  overflow: hidden;
+  padding: 0 6px;
 }
 .x-win .x-tree {
   grid-row: 2 / 4;
@@ -136,49 +96,13 @@
   color: var(--c-terminalText);
 }
 .x-win .tabs {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 6px;
-  border-bottom: 1px solid var(--c-border);
   background: var(--c-panel);
-  color: var(--c-muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.x-win .tab {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-}
-.x-win .tab.on {
-  border-color: var(--c-border);
-  background: var(--c-selection);
-  color: var(--c-text);
 }
 .x-win .rows {
-  padding: 6px;
-}
-.x-win .row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 8px;
-  white-space: nowrap;
+  padding: 6px 0;
 }
 .x-win .in {
   padding-left: 22px;
-}
-.x-win .sel {
-  background: var(--c-selection);
 }
 .x-win .m > * {
   color: var(--c-modified);
@@ -263,15 +187,12 @@
 .x-packs {
   display: grid;
   grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
-  gap: 16px;
+  gap: 8px;
 }
 .x-pack {
   position: relative;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--card);
   scroll-margin: 100px 0 24px;
 }
 .x-pack:hover {
@@ -329,8 +250,6 @@
   overflow-wrap: anywhere;
 }
 .x-cap > small {
-  color: var(--muted-foreground);
-  font-size: 13px;
   line-height: 24px;
 }
 /* A theme's dots or its one word have a line of their own, so that every card is as high. */
@@ -389,14 +308,11 @@ button.hit {
 .x-cap .dots small {
   flex-basis: auto;
   margin-inline-start: 4px;
-  color: var(--muted-foreground);
-  font-size: 13px;
 }
 
 @container (max-width: 860px) {
   .x-packs {
     --columns: 2;
-    gap: 12px;
   }
   .x-code {
     padding: 12px;
@@ -409,7 +325,7 @@ button.hit {
   }
   .x-win {
     height: var(--h, 420px);
-    grid-template: 36px minmax(0, 1fr) / 150px minmax(0, 1fr);
+    grid-template: 42px minmax(0, 1fr) / 150px minmax(0, 1fr);
     font-size: 11.5px;
   }
   .x-win .x-term {

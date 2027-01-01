@@ -9,8 +9,16 @@
       color 150ms,
       border-radius 150ms;
   }
+  :is(.pill, .ghost):is(:hover, :focus-within) {
+    animation: nudge 385ms;
+  }
   /* Beside the catalog's window the keys go through a long list, and each card has to be there at once. */
   html:not(:has(#hero-title, [data-stage])) {
     scroll-behavior: smooth;
+  }
+}
+@keyframes nudge {
+  45% {
+    transform: translateY(-2px);
   }
 }
