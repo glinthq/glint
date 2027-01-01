@@ -39,12 +39,18 @@ pub(super) struct Canvas {
     cursor: CursorStyle,
     drag: Option<Drag>,
     space: bool,
+    pub(super) style_open: bool,
     field: Option<TextField>,
     typing: Option<Field>,
     focus: Option<[Subscription; 2]>,
 }
 
 impl Canvas {
+    pub(super) fn paste_position(&self) -> glint_extension_host::Point {
+        let (x, y) = self.camera.center();
+        glint_extension_host::Point { x, y }
+    }
+
     pub(super) fn validate(&self, reply: &Answer, reset: bool) -> Result<(), NoPicture> {
         self.layers.validate(reply, reset)
     }
@@ -301,6 +307,7 @@ impl ExtensionView {
             .cursor(cursor)
             .child(painting)
             .children(label)
+            .when(!dim, |host| host.children(self.action_bar(cx)))
             .into_any_element()
     }
 }

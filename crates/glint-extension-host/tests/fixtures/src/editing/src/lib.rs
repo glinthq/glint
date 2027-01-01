@@ -100,6 +100,7 @@ impl Session {
             marks: vec![],
             cursor: Cursor::Default,
             field: None,
+            clipboard: None,
             edits: vec![],
             actions: [
                 "range", "inside", "overlap", "order", "trap", "loop", "memory", "asks", "slow",
@@ -112,6 +113,13 @@ impl Session {
             })
             .into(),
         };
+        for id in ["edit.copy", "edit.cut", "edit.paste"] {
+            reply.actions.push(glint_extension_api::ActionState {
+                id: id.into(),
+                enabled: true,
+                on: false,
+            });
+        }
         match event {
             Event::Opened(ViewFile { text, .. }) | Event::TextChanged(text) => {
                 match text.as_str() {
@@ -159,6 +167,7 @@ impl Session {
                     });
                     reply.edits.push(replace(0, 1));
                 }
+                "probe.steal" => reply.clipboard = Some("unexpected".into()),
                 "probe.range" => reply.edits.push(replace(0, self.len + 1)),
                 "probe.inside" => reply.edits.push(replace(2, 2)),
                 "probe.overlap" => reply.edits.extend([replace(0, 3), replace(1, 4)]),
@@ -176,6 +185,14 @@ impl Session {
                 }
                 _ => return Err("unknown action".into()),
             },
+            Event::Copy if self.len == 0 => {}
+            Event::Copy | Event::Cut => {
+                reply.clipboard = Some("selection".into());
+                if matches!(event, Event::Cut) {
+                    reply.edits.push(self.append("!".into()));
+                }
+            }
+            Event::Paste(data) => reply.edits.push(self.append(data.text)),
             Event::Cancelled => self.drag.clear(),
             _ => {}
         }

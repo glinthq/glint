@@ -3,7 +3,7 @@
 
 use super::{Drawing, ExtensionView, Fonts, canvas::Canvas};
 use futures_channel::oneshot;
-use glint_extension_host::{ActionState, Answer, EditText, Event, Phase};
+use glint_extension_host::{ActionState, Answer, EditText, Event, Paste, Phase};
 use glint_project_host::extension_host::{EditRequest, EditSession, NoPicture};
 use glint_text::ChangeSet;
 use gpui_kit::{App, AppContext as _, Context, KeyDownEvent, Task, Window};
@@ -15,6 +15,7 @@ pub(super) struct Editing {
     session: EditSession,
     version: u64,
     queue: VecDeque<EditRequest>,
+    writing_clipboard: bool,
     /// A refused edit is still reported after the picture catches up.
     pub(super) warning: Option<NoPicture>,
     actions: Vec<ActionState>,
@@ -23,6 +24,10 @@ pub(super) struct Editing {
     ready: bool,
     ending: bool,
     waiters: Vec<oneshot::Sender<anyhow::Result<()>>>,
+}
+
+fn clipboard_write(request: &EditRequest) -> bool {
+    matches!(request, EditRequest::Input(Event::Copy | Event::Cut))
 }
 
 fn movement(request: &EditRequest) -> bool {
@@ -126,6 +131,7 @@ impl ExtensionView {
                     dark,
                 )]),
                 warning: None,
+                writing_clipboard: false,
                 actions: Vec::new(),
                 ready: false,
                 draft: None,
@@ -181,6 +187,72 @@ impl ExtensionView {
                 .is_some_and(|e| e.ready && e.actions.iter().any(|a| a.id == id && a.enabled))
     }
 
+    pub(super) fn action_on(&self, id: &str) -> bool {
+        self.editing
+            .as_ref()
+            .is_some_and(|e| e.actions.iter().any(|a| a.id == id && a.on))
+    }
+
+    // Only Glint's own edit commands carry clipboard data. A shortcut
+    // chosen by a guest or a button it names cannot trigger a paste.
+    fn handles_clipboard(&self, id: &str, cx: &App) -> bool {
+        self.editable(cx)
+            && self.trouble.is_none()
+            && !self.field_open()
+            && self
+                .editing
+                .as_ref()
+                .is_some_and(|e| e.ready && e.actions.iter().any(|a| a.id == id && a.enabled))
+    }
+
+    pub(super) fn copy_in_view(&mut self, cx: &mut Context<Self>) {
+        if self.handles_clipboard("edit.copy", cx) {
+            self.send_event(Event::Copy, cx);
+        } else if !self.field_open() {
+            self.copy_image(cx);
+        }
+    }
+
+    pub(super) fn cut_in_view(
+        &mut self,
+        _: &gpui_kit::base::input::Cut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.focus_handle.is_focused(window) && self.handles_clipboard("edit.cut", cx) {
+            self.send_event(Event::Cut, cx);
+        } else {
+            cx.propagate();
+        }
+    }
+
+    pub(super) fn paste_in_view(
+        &mut self,
+        _: &gpui_kit::base::input::Paste,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.focus_handle.is_focused(window) || !self.handles_clipboard("edit.paste", cx) {
+            cx.propagate();
+            return;
+        }
+        let Some(edit) = &self.editing else { return };
+        let at = edit.canvas.paste_position();
+        // A quick Paste belongs to the preceding Copy or Cut. Do not read
+        // older clipboard text or read the system clipboard later on.
+        let text = if edit.writing_clipboard || edit.queue.iter().any(clipboard_write) {
+            String::new()
+        } else if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
+            && !text.is_empty()
+            && text.len() <= 32 * 1024 * 1024
+        {
+            text
+        } else {
+            return;
+        };
+        self.send_event(Event::Paste(Paste { text, at }), cx);
+    }
+
     /// Invokes a command of this view. The guest never gets a command capability.
     pub fn run_view_action(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.action_enabled(id, cx) {
@@ -229,13 +301,25 @@ impl ExtensionView {
         if pending || !bindings.is_empty() {
             return;
         }
+        let mac = glint_theme::platform(cx).is_mac();
         let matches = |action: &glint_extensions::glint::manifest::ViewAction| {
-            let seq = glint_settings::KeySequence::parse(action.key.as_deref()?).ok()?;
-            let stroke = seq.first();
-            let m = stroke.modifiers;
-            let k = key.modifiers;
-            (stroke.key == key.key
-                && (m.ctrl, m.alt, m.shift, m.cmd) == (k.control, k.alt, k.shift, k.platform)
+            let pressed = action
+                .key
+                .iter()
+                .chain(&action.alternate_keys)
+                .any(|binding| {
+                    let Ok(seq) = glint_settings::KeySequence::parse(binding) else {
+                        return false;
+                    };
+                    let seq = if mac { seq } else { seq.cmd_as_ctrl() };
+                    let stroke = seq.first();
+                    let m = stroke.modifiers;
+                    let k = key.modifiers;
+                    stroke.key == key.key
+                        && (m.ctrl, m.alt, m.shift, m.cmd)
+                            == (k.control, k.alt, k.shift, k.platform)
+                });
+            (pressed
                 && glint_base::config::key_for_command(&action.id, cx).is_none()
                 && self.action_enabled(&action.id, cx))
             .then(|| action.id.clone())
@@ -265,7 +349,10 @@ impl ExtensionView {
         // A preview can be replaced before the extension's first edit
         // arrives. Keep the tab as soon as a gesture can change the file.
         if matches!(&event, Event::Pointer(p) if matches!(p.phase, Phase::Down))
-            || matches!(event, Event::Action(_) | Event::Typed(_))
+            || matches!(
+                event,
+                Event::Action(_) | Event::Typed(_) | Event::Paste(_) | Event::Cut
+            )
         {
             cx.emit(super::ItemEvent::Pin);
         }
@@ -317,10 +404,18 @@ impl ExtensionView {
         let Some(edit) = &mut self.editing else {
             return;
         };
-        let Some(request) = edit.queue.pop_front() else {
-            edit.finish(self.trouble.as_ref());
-            return;
+        let request = loop {
+            let Some(request) = edit.queue.pop_front() else {
+                edit.finish(self.trouble.as_ref());
+                return;
+            };
+            // An unsuccessful copy leaves its waiting pastes empty.
+            if !matches!(&request,EditRequest::Input(Event::Paste(data)) if data.text.is_empty()) {
+                break request;
+            }
         };
+        let copy = matches!(request, EditRequest::Input(Event::Copy));
+        edit.writing_clipboard = clipboard_write(&request);
         let version = edit.version;
         let reset = matches!(request, EditRequest::Open(..));
         let sync = reset || matches!(request, EditRequest::Text(_));
@@ -328,7 +423,12 @@ impl ExtensionView {
         let input = matches!(
             request,
             EditRequest::Input(
-                Event::Pointer(_) | Event::Typed(_) | Event::Action(_) | Event::TypingEnded
+                Event::Pointer(_)
+                    | Event::Typed(_)
+                    | Event::Action(_)
+                    | Event::TypingEnded
+                    | Event::Paste(_)
+                    | Event::Cut
             )
         );
         // A new press can safely start from a re-opened picture. An
@@ -371,6 +471,7 @@ impl ExtensionView {
                 let Some(edit) = &mut this.editing else {
                     return;
                 };
+                edit.writing_clipboard = false;
                 if ending {
                     edit.ending = false;
                 }
@@ -413,7 +514,12 @@ impl ExtensionView {
                         if ending && let Some(edit) = &mut this.editing {
                             edit.draft = None;
                         }
-                        this.accept(reply, reset, sync, input, cx)
+                        let picture = copy && reply.clipboard.is_none();
+                        let accepted = this.accept(reply, reset, sync, input, cx);
+                        if picture && accepted.is_ok() {
+                            this.copy_canvas(cx);
+                        }
+                        accepted
                     }
                     // A partial line typed beside the drawing can fail to parse.
                     // Its failure cannot cancel a later snapshot in the queue.
@@ -526,6 +632,14 @@ impl ExtensionView {
                 ));
             }
             edit.version = self.document.read(cx).version();
+        }
+        if let Some(text) = reply.clipboard.take() {
+            for pending in edit.queue.iter_mut().take_while(|r| !clipboard_write(r)) {
+                if let EditRequest::Input(Event::Paste(paste)) = pending {
+                    paste.text.clone_from(&text);
+                }
+            }
+            super::viewer::copy_selection(text, cx);
         }
         if edit.ending {
             reply.field = None;

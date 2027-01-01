@@ -114,8 +114,8 @@ pub use bindings::glint::extension::views::{Picture, ViewFile};
 
 #[cfg(feature = "v0_3")]
 pub use bindings::glint::extension::views::{
-    ActionState, Align, Answer, Button, Cursor, Event, Layer, Line, Mark, Phase, Point, Pointer,
-    Rect, TextField,
+    ActionState, Align, Answer, Button, Cursor, Event, Layer, Line, Mark, Paste, Phase, Point,
+    Pointer, Rect, TextField,
 };
 
 /// What an extension does when Glint asks it. Each method has a default, so an extension

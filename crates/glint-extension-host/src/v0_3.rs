@@ -23,8 +23,8 @@ pub use crate::v0_1::bindings::glint::extension::types::TextEdit as EditText;
 pub(crate) use bindings::Extension as Bindings;
 pub(crate) use bindings::ExtensionPre as BindingsPre;
 pub use bindings::glint::extension::views::{
-    ActionState, Align, Answer, Button, Cursor, Event, Layer, Line, Mark, Phase, Point, Pointer,
-    Rect, TextField, ViewFile as EditFile,
+    ActionState, Align, Answer, Button, Cursor, Event, Layer, Line, Mark, Paste, Phase, Point,
+    Pointer, Rect, TextField, ViewFile as EditFile,
 };
 
 // Reuse the first API's functions under the name the new component imports.

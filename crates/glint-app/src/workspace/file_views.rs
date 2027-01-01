@@ -341,8 +341,8 @@ impl Workspace {
                     .and_then(|action| action.key.as_deref())
                     .and_then(|key| glint_settings::KeySequence::parse(key).ok())
                     .map(|key| {
-                        if !glint_theme::platform(cx).is_mac() && key.to_vscode() == "cmd+a" {
-                            "ctrl-a".into()
+                        if !glint_theme::platform(cx).is_mac() {
+                            key.cmd_as_ctrl().to_gpui().into()
                         } else {
                             key.to_gpui().into()
                         }

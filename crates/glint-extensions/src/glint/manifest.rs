@@ -2628,8 +2628,143 @@ mod tests {
                 ru: Some("Переименовать".into()),
                 icon: Some("pencil".into()),
                 key: Some("enter".into()),
+                alternate_keys: Vec::new(),
+                toolbar: false,
+                group: None,
+                group_ru: None,
+                swatch: None,
             }
         );
+    }
+
+    fn toolbar(actions: &str) -> String {
+        viewer(
+            "0.3",
+            &format!(
+                r#""views": [{{
+                    "id": "xx.view", "title": "Board", "files": ["*.board"], "edits": true,
+                    "actions": [{actions}]
+                }}]"#
+            ),
+        )
+    }
+
+    #[test]
+    fn view_toolbar_reads_tools_and_localized_choices() {
+        let text = toolbar(
+            r##"{ "id": "xx.select", "title": "Select", "toolbar": true, "icon": "mouse-pointer-2",
+                  "key": "v", "alternateKeys": ["1", "shift+ctrl+a"] },
+                { "id": "xx.red", "title": "Red", "group": "Stroke", "swatch": "#cc0011",
+                  "l10n": { "ru": { "title": "Красный", "group": "Обводка" } } },
+                { "id": "xx.none", "title": "None", "group": "Fill", "swatch": "transparent" },
+                { "id": "xx.fill", "title": "Solid", "group": "Fill" },
+                { "id": "xx.front", "title": "Bring to front", "key": "cmd+]", "alternateKeys": ["ctrl+]"] },
+                { "id": "xx.back", "title": "Send to back", "key": "cmd+[", "alternateKeys": ["ctrl+["] }"##,
+        );
+        let manifest = Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("tools");
+        let actions = &manifest.editable_views["xx.view"];
+        assert_eq!(actions.len(), 6);
+        assert_eq!(actions[0].key.as_deref(), Some("v"));
+        assert_eq!(actions[0].alternate_keys, ["1", "ctrl+shift+a"]);
+        assert!(actions[0].toolbar);
+        assert_eq!(actions[1].ru.as_deref(), Some("Красный"));
+        assert_eq!(actions[1].group.as_deref(), Some("Stroke"));
+        assert_eq!(actions[1].group_ru.as_deref(), Some("Обводка"));
+        assert_eq!(actions[1].swatch.as_deref(), Some("#cc0011"));
+        assert_eq!(actions[2].swatch.as_deref(), Some("transparent"));
+        assert!(actions[3].swatch.is_none());
+        assert_eq!(actions[4].key.as_deref(), Some("cmd+]"));
+        assert_eq!(actions[4].alternate_keys, ["ctrl+]"]);
+        assert_eq!(actions[5].key.as_deref(), Some("cmd+["));
+        assert_eq!(actions[5].alternate_keys, ["ctrl+["]);
+    }
+
+    #[test]
+    fn view_toolbar_names_only_bundled_icons() {
+        for icon in [
+            "mouse-pointer-2",
+            "square",
+            "diamond",
+            "circle",
+            "move-up-right",
+            "minus",
+            "pencil",
+            "type",
+            "eraser",
+            "palette",
+        ] {
+            let text = toolbar(&format!(
+                r#"{{ "id": "xx.draw", "title": "Draw", "icon": "{icon}", "toolbar": true }}"#
+            ));
+            Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("a bundled icon");
+        }
+    }
+
+    #[test]
+    fn view_toolbar_reports_each_mistake_at_its_source() {
+        for (extra, why) in [
+            (r#""toolbar": ˇ1"#, "`toolbar` must be true or false"),
+            (r#"ˇ"toolbar": true"#, "`toolbar` requires an icon"),
+            (
+                r#""toolbar": true, "icon": "square", ˇ"group": "Style""#,
+                "a toolbar action cannot also be in a group",
+            ),
+            (r#""group": ˇ" ""#, "`group` is empty"),
+            (r#""group": ˇ"two\nlines""#, "`group` is one line"),
+            (
+                r#""l10n": { "ru": { "title": "Вид", ˇ"group": "Цвет" } }"#,
+                "`l10n.ru.group` requires a group",
+            ),
+            (
+                r#""icon": ˇ"../../tool.svg""#,
+                "unknown view action icon `../../tool.svg`",
+            ),
+            (r#"ˇ"swatch": "transparent""#, "`swatch` requires a group"),
+            (
+                r#""group": "Stroke", "swatch": ˇ"red""#,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (
+                r##""group": "Stroke", "swatch": ˇ"#12FGae""##,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (
+                r##""group": "Stroke", "swatch": ˇ"#ff0011ff""##,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (r#""alternateKeys": ˇ"1""#, "`alternateKeys` must be a list"),
+            (
+                r#""alternateKeys": [ˇ1]"#,
+                "each of `alternateKeys` must be a string",
+            ),
+            (
+                r#""alternateKeys": [ˇ"bad-key"]"#,
+                "`bad-key` is not a view shortcut",
+            ),
+            (
+                r#""key": "r", "alternateKeys": ["2", ˇ"r"]"#,
+                "`r` is written twice",
+            ),
+            (
+                r#""alternateKeys": ["shift+alt+t", ˇ"alt+shift+t"]"#,
+                "`alt+shift+t` is written twice",
+            ),
+            (
+                r#""alternateKeys": ["1"] }, { "id": "xx.other", "title": "Other", "key": ˇ"1""#,
+                "`1` is written twice",
+            ),
+            (
+                r#""key": "a" }, { "id": "xx.other", "title": "Other", "alternateKeys": [ˇ"a"]"#,
+                "`a` is written twice",
+            ),
+        ] {
+            refused_at(
+                &toolbar(&format!(
+                    r#"{{ "id": "xx.tool", "title": "Tool", {extra} }}"#
+                )),
+                why,
+            );
+        }
     }
 
     #[test]

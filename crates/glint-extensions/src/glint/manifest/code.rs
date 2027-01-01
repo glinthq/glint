@@ -5,6 +5,7 @@
 //! command or reads a setting, so a manifest that has them and no `code` is a
 //! mistake, said where it is.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glint_extension_host::{Api, ExtensionInfo, Hook, LoadError, Permissions, ServerHooks};
@@ -116,6 +117,16 @@ pub struct ViewAction {
     pub icon: Option<String>,
     /// Default shortcut in the spelling of `keymap.json`.
     pub key: Option<String>,
+    /// Additional default shortcuts for the same command, in declaration order.
+    pub alternate_keys: Vec<String>,
+    /// The toolbar shows the action's icon while the view is open.
+    pub toolbar: bool,
+    /// The heading for this choice in the toolbar's popover.
+    pub group: Option<String>,
+    /// The Russian heading, if supplied by the extension.
+    pub group_ru: Option<String>,
+    /// A color choice as `#rrggbb` or `transparent`.
+    pub swatch: Option<String>,
 }
 
 impl ViewContribution {
@@ -217,6 +228,12 @@ const VIEW_ICONS: &[&str] = &[
     "square-pen",
     "plus",
     "minus",
+    "mouse-pointer-2",
+    "diamond",
+    "move-up-right",
+    "type",
+    "eraser",
+    "palette",
 ];
 
 impl<'a> Reader<'a> {
@@ -463,7 +480,7 @@ impl<'a> Reader<'a> {
             ));
         }
         let title = self.line(self.required(&fields, "title", object)?)?;
-        let ru = self.view_title_ru(&fields)?;
+        let (ru, _) = self.view_text_ru(&fields, false)?;
         let files_prop = self.required(&fields, "files", object)?;
         let mut files: Vec<String> = Vec::new();
         for item in self.list(files_prop)? {
@@ -511,22 +528,56 @@ impl<'a> Reader<'a> {
         ))
     }
 
-    fn view_title_ru(&self, fields: &Fields<'_, 'a>) -> Result<Option<String>, ReadError> {
-        let ru = match fields.get("l10n") {
-            None => None,
-            Some(prop) => {
-                let object = self.object(&prop.value, "`l10n`")?;
-                match self.fields(object, &["ru"])?.get("ru") {
-                    None => None,
-                    Some(prop) => {
-                        let object = self.object(&prop.value, "`ru`")?;
-                        let fields = self.fields(object, &["title"])?;
-                        Some(self.line(self.required(&fields, "title", object)?)?)
-                    }
-                }
-            }
+    fn view_text_ru(
+        &self,
+        fields: &Fields<'_, 'a>,
+        action: bool,
+    ) -> Result<(Option<String>, Option<String>), ReadError> {
+        let Some(prop) = fields.get("l10n") else {
+            return Ok((None, None));
         };
-        Ok(ru)
+        let object = self.object(&prop.value, "`l10n`")?;
+        let locales = self.fields(object, &["ru"])?;
+        let Some(prop) = locales.get("ru") else {
+            return Ok((None, None));
+        };
+        let object = self.object(&prop.value, "`ru`")?;
+        let names = self.fields(
+            object,
+            if action {
+                &["title", "group"]
+            } else {
+                &["title"]
+            },
+        )?;
+        let title = self.line(self.required(&names, "title", object)?)?;
+        if let Some(prop) = names.get("group")
+            && !fields.contains_key("group")
+        {
+            return Err(self.error(name_range(prop), "`l10n.ru.group` requires a group"));
+        }
+        Ok((Some(title), self.optional_line(&names, "group")?))
+    }
+
+    fn view_swatch(&self, fields: &Fields<'_, 'a>) -> Result<Option<String>, ReadError> {
+        let Some(prop) = fields.get("swatch") else {
+            return Ok(None);
+        };
+        if !fields.contains_key("group") {
+            return Err(self.error(name_range(prop), "`swatch` requires a group"));
+        }
+        let color = self.text(prop)?;
+        if color != "transparent"
+            && !color
+                .strip_prefix('#')
+                .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err(self.error(
+                range_of(&prop.value),
+                "`swatch` must be #rrggbb or transparent",
+            ));
+        }
+        Ok(Some(color))
     }
 
     fn view_actions(
@@ -556,10 +607,35 @@ impl<'a> Reader<'a> {
             return Err(self.error(name_range(prop), "`actions` requires `edits` set to true"));
         }
 
+        // All shortcuts in this view share a single namespace, including
+        // aliases of a command and alternate spellings of its modifiers.
+        let mut shortcuts = BTreeSet::new();
+        let mut shortcut = |value: &Ast<'a>, key: String| {
+            let Some(binding) = view_shortcut(&key) else {
+                return Err(self.error(range_of(value), format!("`{key}` is not a view shortcut")));
+            };
+            if !shortcuts.insert(binding.clone()) {
+                return Err(self.error(range_of(value), format!("`{key}` is written twice")));
+            }
+            Ok(binding)
+        };
         let mut actions: Vec<ViewAction> = Vec::new();
         for item in self.list(prop)? {
             let object = self.object(item, "a view action")?;
-            let fields = self.fields(object, &["id", "title", "l10n", "icon", "key"])?;
+            let fields = self.fields(
+                object,
+                &[
+                    "id",
+                    "title",
+                    "l10n",
+                    "icon",
+                    "key",
+                    "alternateKeys",
+                    "toolbar",
+                    "group",
+                    "swatch",
+                ],
+            )?;
             let id_prop = self.required(&fields, "id", object)?;
             let id = self.string(id_prop)?;
             if id.len() > 128 || !is_name_of(&id, &manifest.id) {
@@ -593,29 +669,51 @@ impl<'a> Reader<'a> {
             } else {
                 None
             };
-            let key = if let Some(prop) = fields.get("key") {
-                let key = self.text(prop)?;
-                let Some(shortcut) = view_shortcut(&key) else {
-                    return Err(self.error(
-                        range_of(&prop.value),
-                        format!("`{key}` is not a view shortcut"),
-                    ));
-                };
-                if actions.iter().any(|a| a.key.as_ref() == Some(&shortcut)) {
-                    return Err(
-                        self.error(range_of(&prop.value), format!("`{key}` is written twice"))
-                    );
+            let toolbar = match fields.get("toolbar") {
+                Some(prop) => {
+                    let Ast::BooleanLit(value) = &prop.value else {
+                        return Err(
+                            self.error(range_of(&prop.value), "`toolbar` must be true or false")
+                        );
+                    };
+                    if value.value && icon.is_none() {
+                        return Err(self.error(name_range(prop), "`toolbar` requires an icon"));
+                    }
+                    value.value
                 }
-                Some(shortcut)
-            } else {
-                None
+                None => false,
             };
+            if toolbar && let Some(group) = fields.get("group") {
+                return Err(self.error(
+                    name_range(group),
+                    "a toolbar action cannot also be in a group",
+                ));
+            }
+            let key = fields
+                .get("key")
+                .map(|prop| shortcut(&prop.value, self.text(prop)?))
+                .transpose()?;
+            let mut alternate_keys = Vec::new();
+            if let Some(prop) = fields.get("alternateKeys") {
+                for item in self.list(prop)? {
+                    alternate_keys.push(shortcut(
+                        item,
+                        self.string_value(item, "each of `alternateKeys`")?,
+                    )?);
+                }
+            }
+            let (ru, group_ru) = self.view_text_ru(&fields, true)?;
             actions.push(ViewAction {
                 id,
                 title: self.line(self.required(&fields, "title", object)?)?,
-                ru: self.view_title_ru(&fields)?,
+                ru,
                 icon,
                 key,
+                alternate_keys,
+                toolbar,
+                group: self.optional_line(&fields, "group")?,
+                group_ru,
+                swatch: self.view_swatch(&fields)?,
             });
         }
         Ok(Some(actions))
@@ -805,12 +903,15 @@ fn view_shortcut(key: &str) -> Option<String> {
         "down",
         "enter",
         "backspace",
+        "escape",
         "delete",
         "tab",
         "home",
         "end",
         "pageup",
         "pagedown",
+        "[",
+        "]",
     ];
     const MODIFIERS: [&str; 4] = ["ctrl", "shift", "alt", "cmd"];
     let mut parts = key.rsplit('+');

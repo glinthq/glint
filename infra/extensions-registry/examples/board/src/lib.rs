@@ -197,7 +197,7 @@ impl Tab {
                     commit = true;
                 }
             }
-            Event::Closed => {}
+            Event::Copy | Event::Cut | Event::Paste(_) | Event::Closed => {}
         }
         let mut edits = vec![];
         if commit {
@@ -271,6 +271,7 @@ impl Tab {
             None => Cursor::Default,
         };
         Ok(Answer {
+            clipboard: None,
             changed,
             removed: (n..if reset { n } else { before.len() })
                 .map(|i| i.to_string())

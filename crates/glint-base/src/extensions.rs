@@ -382,6 +382,14 @@ fn follow(then: fn(&Followers) -> followers::Then, cx: &mut App) {
     );
 }
 
+// Two groups can legitimately have the same choice, such as a color.
+fn view_label(name: &str, group: Option<&str>, title: &str) -> String {
+    match group {
+        Some(group) => format!("{name}: {group} — {title}"),
+        None => format!("{name}: {title}"),
+    }
+}
+
 fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCommand> + '_ {
     let manifest = &extension.manifest;
     let commands = manifest.commands.iter().map(|command| {
@@ -403,11 +411,14 @@ fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCo
                 view: Some(view.clone()),
                 id: action.id.clone(),
                 extension: manifest.id.clone(),
-                label: format!("{}: {}", manifest.name, action.title),
-                label_ru: action
-                    .ru
-                    .as_ref()
-                    .map(|title| format!("{}: {title}", manifest.name)),
+                label: view_label(&manifest.name, action.group.as_deref(), &action.title),
+                label_ru: action.ru.as_ref().map(|title| {
+                    view_label(
+                        &manifest.name,
+                        action.group_ru.as_deref().or(action.group.as_deref()),
+                        title,
+                    )
+                }),
             })
         },
     ));

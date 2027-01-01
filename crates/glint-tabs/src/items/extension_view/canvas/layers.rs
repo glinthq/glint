@@ -289,6 +289,7 @@ mod tests {
             marks: vec![],
             cursor: glint_extension_host::Cursor::Default,
             field: None,
+            clipboard: None,
             edits: vec![],
             actions: vec![],
         }

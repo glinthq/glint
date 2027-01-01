@@ -18,11 +18,12 @@ fn install(project: &Project, probe: bool, cx: &mut VisualTestContext) {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let fixtures = repo.join("crates/glint-extension-host/tests/fixtures");
     let (manifest, component) = if probe {
-        let actions: Vec<_> = [
+        let mut actions: Vec<_> = [
             "range", "inside", "overlap", "order", "trap", "change", "broken",
         ]
         .map(|id| serde_json::json!({"id": format!("probe.{id}"), "title": id}))
         .into();
+        actions.push(serde_json::json!({"id":"probe.append","title":"Add","key":"r","alternateKeys":["0","1","2","escape"],"icon":"square","toolbar":true}));
         (serde_json::json!({
             "id": "probe", "name": "Probe", "version": "1.0.0", "publisher": "glint",
             "description": "Checks the file view.", "license": "MIT",
@@ -591,4 +592,79 @@ fn select_all_reaches_the_view_but_leaves_native_inputs_alone(cx: &mut TestAppCo
     common::keys("cmd-a", cx);
     common::typed("replaced", cx);
     assert_eq!(text(&view, cx), "replaced");
+}
+
+#[gpui_kit::test]
+fn the_focused_view_handles_clipboard_commands_and_tool_aliases(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "Page")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::frame(cx);
+    cx.update(|_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("old".into())));
+    cx.simulate_keystrokes("cmd-c");
+    settled(&view, cx);
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(copied.as_deref(), Some("selection"));
+    cx.simulate_keystrokes("cmd-v");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "Pageselection");
+    cx.simulate_keystrokes("cmd-x");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "Pageselection!");
+    cx.simulate_keystrokes("cmd-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "Pageselection");
+    for key in ["r", "0", "1", "2"] {
+        cx.simulate_keystrokes(key);
+        settled(&view, cx);
+    }
+    assert_eq!(text(&view, cx), "Pageselection!!!!");
+}
+
+#[gpui_kit::test]
+fn a_quick_paste_after_cut_uses_the_answer_to_cut(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "Page")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::frame(cx);
+    cx.update(|_, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("previous".into()))
+    });
+    run("probe.change", &ws, cx);
+    cx.simulate_keystrokes("cmd-x cmd-v");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "Page!!selection");
+}
+
+#[gpui_kit::test]
+fn a_view_may_finish_a_series_of_clicks_on_escape(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "Page")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::frame(cx);
+    cx.simulate_keystrokes("escape");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "Page!");
+}
+
+#[gpui_kit::test]
+fn copy_without_an_element_payload_copies_the_picture(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::frame(cx);
+    cx.simulate_keystrokes("cmd-c");
+    settled(&view, cx);
+    until(cx, "a picture on the clipboard", |cx| {
+        cx.read_from_clipboard()
+            .is_some_and(|item| matches!(item.entries(), [gpui_kit::ClipboardEntry::Image(_)]))
+    });
 }

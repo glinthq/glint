@@ -416,6 +416,20 @@ impl Runner {
             })?
             .ok_or_else(revoked)?
             .map_err(CallError::Failed)?;
+        // There is no general clipboard import. An unsolicited payload
+        // must never overwrite what the person has on the clipboard.
+        if answer.clipboard.as_ref().is_some_and(|data| {
+            !matches!(event, Event::Copy | Event::Cut)
+                || data.len() > crate::limits::LARGEST_PICTURE
+        }) || (matches!(event, Event::Copy) && !answer.edits.is_empty())
+            || (matches!(event, Event::Cut)
+                && !answer.edits.is_empty()
+                && answer.clipboard.is_none())
+        {
+            return Err(CallError::unusable(format!(
+                "Invalid clipboard reply from {view}."
+            )));
+        }
         if !answer.is_drawable() {
             return Err(CallError::unusable(format!(
                 "The view {view} returned invalid drawing data."

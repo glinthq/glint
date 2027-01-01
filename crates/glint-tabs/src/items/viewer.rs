@@ -598,12 +598,25 @@ pub(super) fn clipboard_png(raster: &RenderImage) -> Result<gpui_kit::Image, Cop
     Ok(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png))
 }
 
+// The clipboard is shared across windows. A slow PNG must never
+// overwrite a newer selection, even in a different tab.
+#[derive(Default)]
+struct PictureCopy(Option<Task<()>>);
+
+impl gpui_kit::Global for PictureCopy {}
+
+/// Places the accepted Copy or Cut result on the clipboard.
+pub(super) fn copy_selection(text: String, cx: &mut App) {
+    cx.default_global::<PictureCopy>().0 = None;
+    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+}
+
 /// Puts the picture that `encoded` becomes on the clipboard, and says so.
 pub(super) fn copy<T: EventEmitter<ItemEvent>>(
     encoded: Task<Result<gpui_kit::Image, CopyError>>,
     cx: &mut Context<T>,
 ) {
-    cx.spawn(async move |this, cx| {
+    let pending = cx.spawn(async move |this, cx| {
         let result = encoded.await;
         this.update(cx, |_, cx| match result {
             Ok(image) => {
@@ -615,8 +628,8 @@ pub(super) fn copy<T: EventEmitter<ItemEvent>>(
             )),
         })
         .ok();
-    })
-    .detach();
+    });
+    cx.default_global::<PictureCopy>().0 = Some(pending);
 }
 
 /// Asks where, then saves a copy of the file at `source` there: `unsaved`, its text, when that is
@@ -667,4 +680,35 @@ pub(super) fn save_as<T: EventEmitter<ItemEvent>>(
         .ok();
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui_kit::test]
+    fn a_slow_picture_copy_cannot_overwrite_a_new_cut(cx: &mut gpui_kit::TestAppContext) {
+        struct View;
+        impl EventEmitter<ItemEvent> for View {}
+        let view = cx.new(|_| View);
+        let (finish, wait) = futures_channel::oneshot::channel();
+        view.update(cx, |_, cx| {
+            let encoded = cx.background_spawn(async move {
+                wait.await.map_err(|_| CopyError::NotEncoded)?;
+                Ok(gpui_kit::Image::from_bytes(
+                    gpui_kit::ImageFormat::Png,
+                    png_from_bgra(&[0, 0, 0, 255], 1, 1).unwrap(),
+                ))
+            });
+            copy(encoded, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| copy_selection("selection".into(), cx));
+        finish.send(()).ok();
+        cx.run_until_parked();
+        assert_eq!(
+            cx.read_from_clipboard().and_then(|i| i.text()).as_deref(),
+            Some("selection")
+        );
+    }
 }

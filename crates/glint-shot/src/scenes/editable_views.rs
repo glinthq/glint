@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use crate::scene::{Scene, Step, scene, step};
-use glint_base::{extensions, item::OpenMode};
+use crate::scene::{Scene, Step, click_on, scene, step};
+use glint_app::layout;
+use glint_base::{extensions, item::OpenMode, tools::Dock};
 use glint_extension_host::{Button, Event, Phase, Pointer};
 use glint_l10n::Locale;
 use glint_theme::Platform;
@@ -15,6 +16,9 @@ pub(crate) const LIGHT: &[&str] = &[
     "editable-view-resizing",
     "editable-view-writing",
     "editable-view-stopped",
+    "editable-view-tools",
+    "editable-view-styles",
+    "editable-view-tools-400",
 ];
 
 #[derive(Clone, Copy)]
@@ -23,16 +27,19 @@ enum State {
     Resizing,
     Writing,
     Stopped,
+    Tools,
+    Styles,
+    Narrow,
 }
 
-fn link(stopped: bool) -> std::io::Result<PathBuf> {
+fn link(state: State) -> std::io::Result<PathBuf> {
     static RUN: AtomicU32 = AtomicU32::new(0);
     let dir =
         glint_platform::temp::run_dir(&format!("view-{}", RUN.fetch_add(1, Ordering::Relaxed)));
     let folder = dir.join("board");
     let root = dir.join("extensions");
     std::fs::create_dir_all(&folder)?;
-    let (manifest, code): (&str, &[u8]) = if stopped {
+    let (manifest, code): (&str, &[u8]) = if matches!(state, State::Stopped) {
         (
             r#"{
             "id":"probe","name":"Board","publisher":"glint","version":"0.1.0",
@@ -51,10 +58,44 @@ fn link(stopped: bool) -> std::io::Result<PathBuf> {
             include_bytes!("../../../glint-extension-host/tests/fixtures/example-board.wasm"),
         )
     };
-    std::fs::write(
-        folder.join("glint-extension.json"),
-        manifest.replace(">=0.13.0", ">=0.12.0"),
-    )?;
+    let mut manifest = manifest.replace(">=0.13.0", ">=0.12.0");
+    if matches!(state, State::Tools | State::Styles | State::Narrow) {
+        // Only the scene's copy offers these controls. A selected box enables
+        // the board's two actions. The extra choices show the disabled state.
+        let mut board: serde_json::Value = serde_json::from_str(&manifest)?;
+        board["contributes"]["views"][0]["actions"] = serde_json::json!([
+            {"id":"board.select","title":"Select","toolbar":true,"icon":"mouse-pointer-2",
+             "l10n":{"ru":{"title":"Выделить"}}},
+            {"id":"board.box","title":"Box","toolbar":true,"icon":"square",
+             "l10n":{"ru":{"title":"Блок"}}},
+            {"id":"board.decision","title":"Decision","toolbar":true,"icon":"diamond",
+             "l10n":{"ru":{"title":"Решение"}}},
+            {"id":"board.start","title":"Start","toolbar":true,"icon":"circle",
+             "l10n":{"ru":{"title":"Начало"}}},
+            {"id":"board.connect","title":"Connect","toolbar":true,"icon":"arrow-right",
+             "l10n":{"ru":{"title":"Соединить"}}},
+            {"id":"board.copy","title":"Copy","toolbar":true,"icon":"copy",
+             "l10n":{"ru":{"title":"Копировать"}}},
+            {"id":"board.rename","title":"Rename","toolbar":true,"icon":"pencil","key":"enter",
+             "l10n":{"ru":{"title":"Переименовать"}}},
+            {"id":"board.add","title":"Add","toolbar":true,"icon":"plus",
+             "l10n":{"ru":{"title":"Добавить"}}},
+            {"id":"board.undo","title":"Undo","toolbar":true,"icon":"rotate-ccw",
+             "l10n":{"ru":{"title":"Отменить"}}},
+            {"id":"board.delete","title":"Clear","group":"Background","swatch":"transparent",
+             "l10n":{"ru":{"title":"Очистить","group":"Фон"}}},
+            {"id":"board.blue","title":"Blue","group":"Background","swatch":"#93c5fd",
+             "l10n":{"ru":{"title":"Синий","group":"Фон"}}},
+            {"id":"board.green","title":"Green","group":"Background","swatch":"#86efac",
+             "l10n":{"ru":{"title":"Зелёный","group":"Фон"}}},
+            {"id":"board.small","title":"16","group":"Text size",
+             "l10n":{"ru":{"title":"16","group":"Размер текста"}}},
+            {"id":"board.large","title":"24","group":"Text size",
+             "l10n":{"ru":{"title":"24","group":"Размер текста"}}}
+        ]);
+        manifest = board.to_string();
+    }
+    std::fs::write(folder.join("glint-extension.json"), manifest)?;
     std::fs::write(folder.join("extension.wasm"), code)?;
     glint_extensions::glint::link_folder(&folder, &root, &extensions::host())
         .map_err(std::io::Error::other)?;
@@ -77,7 +118,7 @@ fn prepare(state: State, ru: bool) -> Step {
         if matches!(state, State::Stopped) {
             text = "trap".into();
         }
-        match std::fs::write(&path, text).and_then(|()| link(matches!(state, State::Stopped))) {
+        match std::fs::write(&path, text).and_then(|()| link(state)) {
             Ok(dir) => extensions::set_glint_extensions_dir(dir, cx),
             Err(error) => {
                 println!("board: {error}");
@@ -187,6 +228,33 @@ pub(crate) fn scenes() -> Vec<Scene> {
                 "ru-editable-view-stopped",
             ],
         ),
+        (
+            State::Tools,
+            [
+                "editable-view-tools",
+                "win-editable-view-tools",
+                "linux-editable-view-tools",
+                "ru-editable-view-tools",
+            ],
+        ),
+        (
+            State::Styles,
+            [
+                "editable-view-styles",
+                "win-editable-view-styles",
+                "linux-editable-view-styles",
+                "ru-editable-view-styles",
+            ],
+        ),
+        (
+            State::Narrow,
+            [
+                "editable-view-tools-400",
+                "win-editable-view-tools-400",
+                "linux-editable-view-tools-400",
+                "ru-editable-view-tools-400",
+            ],
+        ),
     ] {
         for (name, platform) in names.into_iter().zip([
             Platform::Mac,
@@ -202,6 +270,9 @@ pub(crate) fn scenes() -> Vec<Scene> {
                 wait(),
             ]
             .concat();
+            if matches!(state, State::Styles | State::Narrow) {
+                steps.push(click_on("view-style-trigger"));
+            }
             if matches!(state, State::Writing) {
                 steps.push(step(move |ws, window, cx| {
                     if let Some(tab) = ws.active_file_view(cx)
@@ -228,7 +299,12 @@ pub(crate) fn scenes() -> Vec<Scene> {
                 fresh: true,
                 platform,
                 locale: if ru { Locale::Ru } else { Locale::En },
-                width: 1060.,
+                width: if matches!(state, State::Narrow) {
+                    // Three gaps and the island's two borders surround the canvas and Files.
+                    400. + 2. + layout::limits(Dock::Left).default + 3. * layout::GAP
+                } else {
+                    1060.
+                },
                 height: 680.,
                 ..scene(name, steps)
             });

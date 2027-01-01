@@ -96,6 +96,10 @@ interface views {
     units-per-pixel: f64,
   }
 
+  /// Text from the clipboard, only when the person requested Paste.
+  /// The point is the place on the canvas at which to paste.
+  record paste { text: string, at: point }
+
   /// A session starts or starts over with opened. An outside change ends
   /// any unfinished gesture. Typed carries the field's entire current text.
   /// Closed is the last event, so the guest can forget this session.
@@ -108,6 +112,9 @@ interface views {
     action(string),
     typed(string),
     typing-ended,
+    copy,
+    cut,
+    paste(paste),
     closed,
   }
 
@@ -146,6 +153,9 @@ interface views {
     cursor: cursor,
     field: option<text-field>,
     edits: list<text-edit>,
+    /// Only Copy and Cut may return text. None on Copy asks Glint
+    /// to copy the picture instead.
+    clipboard: option<string>,
     actions: list<action-state>,
   }
 }

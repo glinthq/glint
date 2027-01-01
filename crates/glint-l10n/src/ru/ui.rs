@@ -8,6 +8,7 @@
 /// `(context, English, Russian)`.
 pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     // ----- Menus: the menu bar (macOS) and ☰ (Windows, Linux) -----
+    ("", "Drawing style", "Стиль рисования"),
     ("", "About Glint", "О программе Glint"),
     ("", "Check for Updates…", "Проверить наличие обновлений…"),
     ("", "Settings…", "Параметры…"),

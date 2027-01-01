@@ -168,6 +168,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn editable_tools_show_the_style_menu_and_a_narrow_tab_in_both_themes() {
+        let all = names();
+        for state in ["tools", "styles", "tools-400"] {
+            for prefix in ["", "win-", "linux-", "ru-"] {
+                let name = format!("{prefix}editable-view-{state}");
+                assert!(all.contains(&name.as_str()) && in_light(&name), "{name}");
+            }
+        }
+    }
+
     /// Two scenes of one name would write one picture over the other.
     #[test]
     fn every_scene_has_a_name_of_its_own() {

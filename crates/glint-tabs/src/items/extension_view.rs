@@ -16,6 +16,7 @@
 
 mod canvas;
 mod editing;
+mod toolbar;
 
 use editing::Editing;
 use std::path::{Path, PathBuf};
@@ -695,6 +696,8 @@ impl Render for ExtensionView {
                     .on_key_down(cx.listener(Self::view_key))
                     .on_key_down(cx.listener(Self::canvas_key_down))
                     .on_key_up(cx.listener(Self::canvas_key_up))
+                    .on_action(cx.listener(Self::cut_in_view))
+                    .on_action(cx.listener(Self::paste_in_view))
                     .on_action(cx.listener(Self::select_all_in_view))
                     .on_action(cx.listener(|this, _: &gpui_kit::base::input::Undo, _, cx| {
                         this.history(false, cx)
@@ -705,7 +708,7 @@ impl Render for ExtensionView {
             })
             // ⌘C and Edit's Copy, as in the image viewer.
             .on_action(cx.listener(|this, _: &gpui_kit::base::input::Copy, _, cx| {
-                this.copy_image(cx);
+                this.copy_in_view(cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if this.shown.is_some() && this.viewer.zoom_key(event) {
@@ -748,7 +751,7 @@ impl Render for ExtensionView {
                         })
                     };
                     menu.when(picture, |menu| {
-                        menu.item(item(tr!(locale, "Copy"), Self::copy_image))
+                        menu.item(item(tr!(locale, "Copy"), Self::copy_in_view))
                     })
                     .item(item(tr!(locale, "Save As…"), Self::save_as))
                     .separator()

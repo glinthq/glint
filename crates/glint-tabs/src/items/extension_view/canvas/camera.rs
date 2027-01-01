@@ -10,6 +10,12 @@ pub(super) struct Camera {
 }
 
 impl Camera {
+    // Reading the center also works before the first layout, when there
+    // is no scale yet to turn a position in pixels into drawing units.
+    pub(super) fn center(&self) -> (f64, f64) {
+        self.center
+    }
+
     pub(super) fn place(
         &mut self,
         viewport: (f64, f64),
@@ -67,6 +73,16 @@ mod tests {
         assert_eq!(camera.drawing(1400., -750.), (-80., -15.));
         camera.place((400., 300.), (400., -200.), 0.25, true);
         assert_eq!(camera.screen(400., -200.), (200., 150.));
+    }
+
+    #[test]
+    fn the_paste_target_stays_at_the_middle_of_the_view_after_pan_and_zoom() {
+        let mut camera = Camera::default();
+        assert_eq!(camera.center(), (0., 0.));
+        camera.place((400., 300.), (-80., -15.), 0.5, true);
+        camera.pan(20., -40.);
+        camera.zoom(2., 90., 130.);
+        assert_eq!(camera.center(), camera.drawing(200., 150.));
     }
 
     #[test]

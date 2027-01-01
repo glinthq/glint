@@ -279,3 +279,26 @@ fn a_tab_revoked_during_compilation_keeps_its_text() {
         Err(CallError::SessionLost)
     ));
 }
+
+#[test]
+fn only_a_clipboard_gesture_can_write_the_clipboard() {
+    let app = App::new();
+    let folders = common::folders("clipboard", "editing");
+    let host = common::host(&app, &folders);
+    let extension = host.extension(editing(&folders));
+    edit(&extension, 1, open("A")).unwrap();
+    for event in [Event::Copy, Event::Cut] {
+        let reply = edit(&extension, 1, event).unwrap();
+        assert_eq!(reply.clipboard.as_deref(), Some("selection"));
+    }
+    let paste = glint_extension_host::Paste {
+        text: "abc".into(),
+        at: glint_extension_host::Point { x: 20., y: 34. },
+    };
+    let reply = edit(&extension, 1, Event::Paste(paste)).unwrap();
+    assert_eq!(reply.edits[0].text, "abc");
+    assert!(matches!(
+        edit(&extension, 1, action("steal")),
+        Err(CallError::Unusable(_))
+    ));
+}

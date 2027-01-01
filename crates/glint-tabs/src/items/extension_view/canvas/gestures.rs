@@ -9,6 +9,7 @@ use gpui_kit::{
     ScrollEvent, WeakEntity, Window, px,
 };
 
+use super::super::toolbar;
 use super::{Canvas, ExtensionView, Zoom};
 
 pub(super) fn cursor(value: Cursor) -> CursorStyle {
@@ -82,10 +83,25 @@ impl ExtensionView {
         let Some(edit) = &mut self.editing else {
             return;
         };
-        edit.canvas.drag = None;
+        let dragging = edit.canvas.drag.take().is_some();
         edit.canvas.space = false;
-        if self.field_open() {
+        if edit.canvas.style_open && !dragging {
+            edit.canvas.style_open = false;
+        } else if self.field_open() {
             self.end_typing(cx);
+        } else if !dragging
+            && let Some(action) = self.view.actions.iter().flatten().find(|a| {
+                a.key
+                    .iter()
+                    .chain(&a.alternate_keys)
+                    .any(|key| key == "escape")
+                    && glint_base::config::key_for_command(&a.id, cx).is_none()
+                    && self.action_enabled(&a.id, cx)
+            })
+        {
+            // Between clicks the finished vertices can be a complete path.
+            // A lost pointer during a drag must still discard the preview.
+            self.send_event(Event::Action(action.id.clone()), cx);
         } else {
             self.send_event(Event::Cancelled, cx);
         }
@@ -118,6 +134,17 @@ impl ExtensionView {
         match key.key.as_str() {
             "space" if key.modifiers == Modifiers::default() => edit.canvas.space = true,
             "escape" if key.modifiers == Modifiers::default() => self.cancel_canvas(cx),
+            // The viewer's bare digits are also tool shortcuts in some
+            // editable views. Let the view's action handler see them.
+            digit @ ("0" | "1")
+                if key.modifiers == Modifiers::default()
+                    && self.view.actions.iter().flatten().any(|a| {
+                        toolbar::claims_key(a, digit)
+                            && glint_base::config::key_for_command(&a.id, cx).is_none()
+                    }) =>
+            {
+                return;
+            }
             _ if self.viewer.zoom_key(event) => {}
             _ => return,
         }

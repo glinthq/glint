@@ -117,7 +117,7 @@ pub use load::WASMTIME_VERSION;
 pub use services::{ServiceError, Services};
 pub use v0_3::{
     ActionState, Align, Answer, Button, Cursor, EditFile, EditText, Event, Layer, Line, Mark,
-    Phase, Point, Pointer, Rect, TextField,
+    Paste, Phase, Point, Pointer, Rect, TextField,
 };
 
 use clock::Clock;

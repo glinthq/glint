@@ -565,6 +565,26 @@ a command with an id starting with the extension's id and a dot. It appears in t
 palette while the view is in front. A binding in `keymap.json` can replace the default.
 Default keys apply only with the keyboard on the canvas. Glint's keys take precedence.
 
+An action with `"toolbar": true` needs an `icon`. Glint collects those buttons above
+the canvas in manifest order. Give a choice a `group` instead to put it in the style
+menu. Use `l10n.ru.group` for a Russian heading. To make a row of colors, give each
+choice a `swatch` of `#RRGGBB` or `transparent`. Return `enabled` and `on` with each
+action state. The view decides what a click changes and which choices are active.
+
+```json
+"actions": [
+  { "id": "board.box", "title": "Box", "icon": "square", "toolbar": true,
+    "key": "r", "alternateKeys": ["2"], "l10n": { "ru": { "title": "Блок" } } },
+  { "id": "board.blue", "title": "Blue", "group": "Background", "swatch": "#a5d8ff",
+    "l10n": { "ru": { "title": "Голубой", "group": "Фон" } } }
+]
+```
+
+`alternateKeys` lists other defaults for the same action. Rebinding the command
+replaces all its defaults. Glint maps `cmd` to Ctrl on Windows and Linux. A tool can
+use bare 0 and 1 in place of the viewer's zoom keys. An enabled `escape` action may
+finish a series of clicks between presses. Losing a drag still sends `Cancelled`.
+
 Implement `Extension::edit(view: String, session: u64, event: Event) -> Result<Answer, String>`.
 See [the types](../crates/glint-extension-host/wit/v0.3/extension.wit). One instance serves
 several tabs. Keep a selection or a drag by session and forget it on `Closed`.
@@ -582,6 +602,13 @@ several tabs. Keep a selection or a drag by session and forget it on `Closed`.
 - Each answer describes the cursor, marks, action states and any text field as they are now.
   A field has an upright rectangle, a font family, size, alignment and a color in `#RRGGBB`.
   `Typed` gives the whole field. Finish the edit on `TypingEnded`.
+- To handle Glint's own clipboard commands, enable the special action states
+  `edit.copy`, `edit.cut` and `edit.paste` in the answer. They need no manifest entries.
+  Only a user paste sends text to the view, with the visible center in drawing units.
+  Only `Copy` and `Cut` can return `clipboard` text (up to 32 MiB). Copy cannot edit the
+  file. Returning no text on Copy asks Glint to copy the picture. A Cut that changes
+  the document must supply the text in the same answer. Glint validates both together.
+  A native text field handles its own clipboard commands.
 - Preview a gesture with layers alone. At release send `edits` for the text you were given,
   including your own earlier edits. They are ordered, disjoint ranges of UTF-8 bytes.
   Glint checks the whole list against the same document version before applying it in one
