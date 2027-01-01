@@ -2846,3 +2846,74 @@ fn a_chat_works_while_its_workflow_runs(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
 }
+
+/// An agent that works and says nothing new costs the chat no drawing: it is not drawn again with
+/// every frame of the screen, with its workflow's block and phase open and their wheels turning,
+/// but only for its clocks, which go by the second. Drawn with each frame, a chat took a quarter of a
+/// processor for hours with nothing to show for it. The light over the words of what runs is the
+/// kit's: its `small_parts.rs` counts how often it draws.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_quiet_agent_has_the_chat_drawn_by_the_second_not_by_the_frame(cx: &mut TestAppContext) {
+    use glint_agent::fake::{self, Step, workflow};
+    let agent = |name, index| workflow::agent(name, index, "start");
+    let agents = json!([
+        workflow::phase(1, "Greet"),
+        agent("one", 1),
+        agent("two", 2)
+    ]);
+    let mut steps = workflow::launched("w1", "greet");
+    steps.extend([workflow::progress("w1", agents), Step::Wait("turn".into())]);
+    steps.extend(a_turn());
+    let settings = fake::ultracode(true, true, true, "claude-opus-5-6");
+    let chat = claude_chat(cx, "workflow-quiet", Some(true), Some(settings), steps);
+    let draws = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        cx.read(|cx| chat.view.read(cx).sync_stats().draws)
+    };
+    let moves = |cx: &mut TestAppContext, moves: bool| {
+        cx.update(|cx| {
+            let mut theme = glint_theme::theme(cx).clone();
+            theme.motion.animations = moves;
+            glint_theme::set_theme(theme, cx);
+            cx.set_reduce_motion(!moves);
+        });
+    };
+    let quiet = |cx: &mut TestAppContext, when: &str| {
+        let before = draws(cx);
+        for _ in 0..10 {
+            cx.update_window(chat.window, |_, window, cx| {
+                window.simulate_next_frame(cx);
+            })
+            .expect("the window");
+            cx.run_until_parked();
+        }
+        assert_eq!(draws(cx), before, "{when}: no frame draws the chat");
+        // Where nothing else moves the clocks still go, second after second.
+        moves(cx, false);
+        for second in 1..=2 {
+            let before = draws(cx);
+            cx.executor().advance_clock(Duration::from_secs(1));
+            assert!(draws(cx) > before, "{when}, second {second}");
+        }
+        moves(cx, true);
+    };
+
+    moves(cx, true);
+    chat.update(cx, |view, cx| view.send("greet me", cx));
+    chat.until(cx, "the workflow", |view| {
+        view.session().thread().running_workflows().count() == 1
+    });
+    chat.until(cx, "its agents", |view| {
+        let run = view.session().thread().running_workflows().next();
+        run.is_some_and(|(_, run)| run.agents() == (0, 2))
+    });
+    click(cx, chat.window, "agent-workflow-phase-1");
+    assert!(chat.draws(cx, "agent-workflow-agent"));
+    quiet(cx, "in the turn");
+
+    chat.open_gate("turn");
+    chat.until(cx, "the turn's end", |view| turn_ends(view) > 0);
+    assert!(cx.read(|cx| chat.view.read(cx).is_working()));
+    quiet(cx, "after the turn");
+}

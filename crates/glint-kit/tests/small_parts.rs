@@ -1,14 +1,16 @@
 //! The small parts of the kit in a person's hands: what opens, moves, is typed and is dragged.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt::Debug;
 use std::rc::Rc;
+use std::time::Duration;
 
 use glint_kit::accordion::{Accordion, AccordionContent, AccordionItem, AccordionTrigger};
 use glint_kit::direction::{self, LayoutDirection};
 use glint_kit::input_otp::{InputOtp, InputOtpGroup, InputOtpSlot};
 use glint_kit::native_select::{NativeSelect, NativeSelectOptGroup, NativeSelectOption};
 use glint_kit::resizable::{ResizableHandle, ResizablePanel, ResizablePanelGroup};
+use glint_kit::shimmer::ShimmerText;
 use glint_kit::slider::{Slider, SliderOrientation, SliderValue};
 use glint_kit::toggle_group::{ToggleGroup, ToggleGroupItem, ToggleGroupOrientation};
 use gpui_kit::{
@@ -610,4 +612,31 @@ fn a_code_has_the_menu_of_a_field(cx: &mut TestAppContext) {
     assert_eq!(done.take(), ["4321"]);
     window.simulate_input("9");
     assert_eq!(done.take(), ["4329"], "the keyboard is in the code");
+}
+
+/// Words that shimmer draw the view they are in 30 times a second, however many there are, and no
+/// frame of the screen does: a chat has them for as long as its agent works.
+#[gpui_kit::test]
+fn lights_move_together_thirty_times_a_second(cx: &mut TestAppContext) {
+    let drawn = Rc::new(Cell::new(0));
+    let count = drawn.clone();
+    let window = show(cx, move |_, _| {
+        count.set(count.get() + 1);
+        div()
+            .child(ShimmerText::new("Running workflow"))
+            .child(ShimmerText::new("Working"))
+            .into_any_element()
+    });
+    window.run_until_parked();
+    let before = drawn.get();
+    for _ in 0..3 {
+        window.update(|window, cx| window.simulate_next_frame(cx));
+        window.run_until_parked();
+    }
+    assert_eq!(drawn.get(), before, "a frame draws nothing");
+    window
+        .executor()
+        .advance_clock(Duration::from_millis(1_010));
+    window.run_until_parked();
+    assert_eq!(drawn.get() - before, 30);
 }

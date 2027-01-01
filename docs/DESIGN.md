@@ -3561,9 +3561,16 @@ nothing longer than 200 ms, no springs, except the kit's toasts, which slide in 
 within one frame, first window frame < 150 ms, file tree < 300 ms.
 
 Whatever is at work shows `glint_ui::spinner` (shadcn's Spinner: the Lucide loader circle,
-turning once in 0.8 s at an even speed), never the loader glyph drawn still: a still loader
-reads as a hung one. With animations off it stands still. `glint-ui/tests/spinner.rs` keeps
-the glyph out of every other file.
+turning once a second at an even speed), never the loader glyph drawn still: a still loader
+reads as a hung one. With animations off it stands still. A rule of `owner_rules.rs` keeps the
+glyph out of every other file.
+
+What moves for as long as an agent works never draws the view around it with every frame of the
+screen: agents work for hours, and a chat drawn 120 times a second keeps a processor busy and
+the machine hot, for a picture that did not change. A spinner turns in the picture that is
+already drawn (GPUI's `TimedTransformation`). The light over the words of a running step moves in
+60 steps of its 2 s, all such lights at the same moments. A view that says a time has a timer for
+it (`glint_ui::Clock`): a chat goes by the second, the lists and a task's panel by the minute.
 
 ## Configurability (VS Code-level)
 

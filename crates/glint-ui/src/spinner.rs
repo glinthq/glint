@@ -8,8 +8,11 @@
 //!
 //! Every place that says "at work" uses this function, never a bare
 //! `icon(IconName::LoaderCircle, …)`: a still loader reads as a hung one (the owner,
-//! 2026-12-17, on loaders that did not turn). `tests/spinner.rs` keeps the icon out of every
-//! other file.
+//! 2026-12-17, on loaders that did not turn). A rule of `tests/owner_rules.rs` keeps the icon out of
+//! every other file.
+//!
+//! It turns in the picture that is already drawn, so a view whose words change with the time has a
+//! [`Clock`](crate::Clock) for them.
 
 use glint_kit::spinner::Spinner;
 use gpui_kit::{AnyElement, App, Hsla, IntoElement, Pixels};

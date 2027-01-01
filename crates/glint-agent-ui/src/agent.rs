@@ -90,6 +90,7 @@ pub mod chat_search;
 pub mod chats_list;
 pub mod checks;
 pub mod children;
+mod clock;
 mod codex_commands;
 pub mod compare;
 mod find;
@@ -1399,6 +1400,8 @@ pub struct AgentView {
     pictures: pictures::Pictures,
     /// What the reader opened inside the Workflow blocks.
     workflows: workflow::Opened,
+    /// Draws the chat again when the times it shows are a second behind.
+    clock: glint_ui::Clock,
     /// The runs of steps the reader opened or closed, by their first step
     /// (they start folded).
     groups: HashMap<EntryId, bool>,
@@ -1716,6 +1719,7 @@ impl AgentView {
             diff_syntax: HashMap::new(),
             pictures: pictures::Pictures::default(),
             workflows: workflow::Opened::default(),
+            clock: glint_ui::Clock::default(),
             groups: HashMap::new(),
             rows: Vec::new(),
             synced: ChangeMark::default(),
@@ -8364,11 +8368,7 @@ impl Render for AgentView {
             return self.render_terminal(window, cx);
         }
         let t = glint_theme::theme(cx).clone();
-        let running = self.session.thread().is_running();
-        if running || self.session.thread().has_running_workflow() {
-            // The elapsed time ticks.
-            window.request_animation_frame();
-        }
+        self.wake_at_second(cx);
         // A share of the window, as what a request would do gets.
         let script_height = window.viewport_size().height * ASKED_DETAIL_SHARE;
         if std::mem::replace(&mut self.workflows.script_height, script_height) != script_height

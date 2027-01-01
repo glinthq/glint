@@ -74,6 +74,7 @@ pub mod agent_mark;
 pub mod assets;
 mod card;
 mod chip;
+mod clock;
 mod code_frame;
 mod dialog;
 mod empty_state;
@@ -110,6 +111,7 @@ pub use agent_mark::AgentMark;
 pub use assets::{Assets, IconName, IconNamed};
 pub use card::Card;
 pub use chip::Chip;
+pub use clock::Clock;
 pub use dialog::DialogCard;
 pub use empty_state::EmptyState;
 pub use file_icon::{

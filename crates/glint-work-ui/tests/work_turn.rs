@@ -426,7 +426,8 @@ fn the_boards_header_filters_and_folds(cx: &mut TestAppContext) {
 }
 
 /// An agent's time counts from its turn's start and moves after a minute without a rebuild: the
-/// board and the Work tool redraw once a minute while it does.
+/// board and the Work tool redraw once a minute while it does. The task's panel, which says how long
+/// its reviewer has worked, does as long as it shows a task.
 #[gpui_kit::test]
 fn agent_time_moves(cx: &mut TestAppContext) {
     let project = Project::folder();
@@ -437,6 +438,9 @@ fn agent_time_moves(cx: &mut TestAppContext) {
     let links = links(&[(&chat, 1)]);
     let (_window, board) = open(cx, BoardView::new);
     let (_window, tool) = open(cx, WorkList::new);
+    let (_window, panel) = open(cx, TaskPanel::new);
+    let task = snap.task(1).cloned();
+    cx.update(|cx| panel.update(cx, |panel, cx| panel.set_task(task, vec![chat.clone()], cx)));
     let set_chat = |chat: &Row, cx: &mut TestAppContext| {
         cx.update(|cx| {
             board.update(cx, |board, cx| {
@@ -460,6 +464,7 @@ fn agent_time_moves(cx: &mut TestAppContext) {
         assert!(described.ends_with(&says), "{described}");
     }
     let redraws = Rc::new(Cell::new([0, 0]));
+    let panel_redraws = Rc::new(Cell::new(0));
     cx.update(|cx| {
         let seen = redraws.clone();
         cx.observe(&board, move |_, _| {
@@ -471,6 +476,9 @@ fn agent_time_moves(cx: &mut TestAppContext) {
             seen.update(|[board, tool]| [board, tool + 1])
         })
         .detach();
+        let seen = panel_redraws.clone();
+        cx.observe(&panel, move |_, _| seen.update(|panel| panel + 1))
+            .detach();
     });
     let redraws_after = |seconds, cx: &mut TestAppContext| {
         cx.run_until_parked();
@@ -479,9 +487,14 @@ fn agent_time_moves(cx: &mut TestAppContext) {
         cx.run_until_parked();
         redraws.get()
     };
+    // The panel draws itself once more for what it reads about its task.
+    cx.run_until_parked();
+    panel_redraws.set(0);
     assert_eq!(redraws_after(59, cx), [0, 0]);
+    assert_eq!(panel_redraws.get(), 0);
     assert_eq!(redraws_after(1, cx), [1, 1]);
     assert_eq!(redraws_after(60, cx), [1, 1]);
+    assert_eq!(panel_redraws.get(), 2);
 
     // The turn ends: nothing moves.
     chat.state = Some(State::Idle);

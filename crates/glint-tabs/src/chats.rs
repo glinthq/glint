@@ -23,6 +23,7 @@ mod row_menu;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::FolderChats;
@@ -101,6 +102,9 @@ fn main_or_past(row: Row, own: Option<&std::path::Path>, cx: &App) -> Option<Row
     }
 }
 
+/// How often the ages in the list ("5m") change.
+const AGES_GO: Duration = Duration::from_secs(60);
+
 /// The Chats tool. See the [module docs](self).
 pub struct ChatsList {
     /// The list's keyboard focus (⇧⌘A).
@@ -135,6 +139,8 @@ pub struct ChatsList {
     shown: Vec<EntityId>,
     /// The project of the window, whose main chat is the first row.
     main_project: Option<PathBuf>,
+    /// Draws the list again once a minute, for the ages of its chats.
+    clock: glint_ui::Clock,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -241,6 +247,7 @@ impl ChatsList {
             selected: None,
             shown: Vec::new(),
             main_project: None,
+            clock: glint_ui::Clock::default(),
             _subscriptions: subscriptions,
         };
         // The folders of the open windows are read once this list is made: a window that
@@ -698,6 +705,7 @@ impl ChatsList {
 
 impl Render for ChatsList {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        glint_ui::Clock::wake(self, |list| &mut list.clock, AGES_GO, cx);
         let t = glint_theme::theme(cx).clone();
         div()
             // Chats' own keys (⌘N, ⌘], ⌘[, ⌘F) work with the keyboard in it.
