@@ -956,7 +956,7 @@ impl Workspace {
                     this.work_git_changed(cx);
                     cx.notify();
                 }
-                project::ProjectUpdate::Index(_) => cx.notify(),
+                project::ProjectUpdate::Index => cx.notify(),
                 project::ProjectUpdate::Files(events) => {
                     this.check_panel_settings_files(events, window, cx);
                     this.on_files_changed(events, cx);

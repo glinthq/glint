@@ -11,7 +11,7 @@ use glint_base::item::OpenMode;
 use glint_base::tools::ToolId;
 use glint_editor::Editor;
 use glint_editor::test_support::{put, shown};
-use glint_lsp::fake::{FakeLauncher, FakeOptions, Held};
+use glint_lsp::fake::{FakeLauncher, FakeOptions, FakeServer, Held};
 use glint_tabs::items::tools::ProblemsItem;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
@@ -257,4 +257,52 @@ fn a_server_that_ends_late_takes_nothing_of_the_next_ones(cx: &mut TestAppContex
         cx.run_until_parked();
     }
     assert_eq!(reported(cx), 1);
+}
+
+/// The title bar says what a server does while it loads the project, in parts with pauses between
+/// them. What it does after that, as rust-analyzer indexes again when `Cargo.lock` changes, is in
+/// the ⚡ tooltip alone. A server started again loads again.
+#[gpui_kit::test]
+fn the_title_bar_names_a_servers_work_only_while_it_loads(cx: &mut TestAppContext) {
+    let (_project, workspace, _editor, cx) = opened(&[("main.rs", "fn main() {}\n")], cx);
+    let launcher = serve(FakeOptions::default(), &workspace, cx);
+    let title = |cx: &mut VisualTestContext| cx.update(|_, cx| workspace.read(cx).lsp_activity());
+    let tooltip = |cx: &mut VisualTestContext| {
+        let line = cx.update(|_, cx| workspace.update(cx, |ws, cx| ws.language_server_line(cx)));
+        line.expect("the server's line")
+    };
+    // Begins a piece of work, or ends it, and waits until the window knows.
+    let works = |server: &FakeServer, work: Option<&str>, cx: &mut VisualTestContext| {
+        server.works(work);
+        let state = work.map_or("Running".into(), |work| format!("Running · {work} 0%"));
+        until(cx, &state, |cx| tooltip(cx).ends_with(&state));
+    };
+    let pause = |seconds, cx: &mut VisualTestContext| {
+        cx.executor().advance_clock(Duration::from_secs(seconds));
+        cx.run_until_parked();
+    };
+
+    let first = launcher.started()[0].clone();
+    for part in ["Fetching", "Indexing"] {
+        works(&first, Some(part), cx);
+        let said = format!("rust-analyzer · {part} 0%");
+        assert_eq!(title(cx), Some(said));
+        // However long it takes.
+        pause(60, cx);
+        assert!(title(cx).is_some(), "{part}");
+        works(&first, None, cx);
+        assert_eq!(title(cx), None);
+        pause(2, cx);
+    }
+    pause(5, cx);
+    works(&first, Some("Indexing"), cx);
+    assert_eq!(title(cx), None, "it has loaded the project");
+    works(&first, None, cx);
+
+    run("glint.lsp.restart", &workspace, cx);
+    until(cx, "the next server", |cx| {
+        launcher.started().len() == 2 && tooltip(cx).ends_with("Running")
+    });
+    works(&launcher.started()[1], Some("Indexing"), cx);
+    assert_eq!(title(cx).as_deref(), Some("rust-analyzer · Indexing 0%"));
 }

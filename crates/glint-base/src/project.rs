@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use glint_project::git::{ChangeKind, GitOptions, GitPath, Head, StatusMap, StatusOptions};
 use glint_project::{
@@ -44,8 +44,8 @@ pub enum ProjectUpdate {
     IgnoredFiles(Arc<Vec<ProjectEvent>>),
     /// Git state was refreshed.
     Git,
-    /// The index made progress.
-    Index(IndexStatus),
+    /// What [`ProjectState::indexing`] says changed.
+    Index,
     /// The repository handle was replaced (`git init`, the folder became trusted):
     /// re-read [`ProjectState::project`]`.repository()`.
     Repository,
@@ -55,12 +55,28 @@ pub enum ProjectUpdate {
     Options,
 }
 
+/// How long a folder's first walk runs before the title bar says so. Most end sooner, and a line
+/// that only flashes distracts and tells nothing.
+const INDEXING_SHOWN_AFTER: Duration = Duration::from_secs(1);
+
+/// What the title bar says of an index that is `status` after `time`: the files found so far
+/// while the first walk takes long, nothing otherwise. A later walk goes on behind a list that
+/// has the whole project, so it is no news.
+fn indexing(status: IndexStatus, time: Duration) -> Option<usize> {
+    match status {
+        IndexStatus::Indexing { files } if time >= INDEXING_SHOWN_AFTER => Some(files),
+        IndexStatus::Indexing { .. } | IndexStatus::Ready { .. } => None,
+    }
+}
+
 /// The open project (a GPUI entity).
 pub struct ProjectState {
     project: Arc<Project>,
     watch: bool,
     index: ProjectIndex,
-    index_status: IndexStatus,
+    /// When `index` began its first walk.
+    index_began: Instant,
+    indexing: Option<usize>,
     git: GitInfo,
     /// Recently opened files (root-relative), most recent first.
     pub recent: RecentFiles,
@@ -265,8 +281,9 @@ impl ProjectState {
         let mut state = Self {
             project,
             watch,
-            index_status: index.status(),
             index,
+            index_began: cx.background_executor().now(),
+            indexing: None,
             git: GitInfo::default(),
             recent: RecentFiles::new(50, 4),
             watcher,
@@ -368,8 +385,9 @@ impl ProjectState {
         // reads the disk again: the index is built again, git state is read again, and on
         // `Options` the tree reads its open folders and the open tabs check their files.
         self.index = self.project.spawn_index(|_| {});
-        self.index_status = self.index.status();
-        cx.emit(ProjectUpdate::Index(self.index_status));
+        self.index_began = cx.background_executor().now();
+        self.indexing = None;
+        cx.emit(ProjectUpdate::Index);
         self.git_dirty = true;
         cx.emit(ProjectUpdate::Options);
         cx.notify();
@@ -390,9 +408,9 @@ impl ProjectState {
         &self.index
     }
 
-    /// Index progress.
-    pub fn index_status(&self) -> IndexStatus {
-        self.index_status
+    /// The files found so far, for the title bar, while the folder's first walk takes long.
+    pub fn indexing(&self) -> Option<usize> {
+        self.indexing
     }
 
     /// Git state.
@@ -434,10 +452,14 @@ impl ProjectState {
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
-        let status = self.index.status();
-        if status != self.index_status {
-            self.index_status = status;
-            cx.emit(ProjectUpdate::Index(status));
+        let time = cx
+            .background_executor()
+            .now()
+            .saturating_duration_since(self.index_began);
+        let indexing = indexing(self.index.status(), time);
+        if indexing != self.indexing {
+            self.indexing = indexing;
+            cx.emit(ProjectUpdate::Index);
             cx.notify();
         }
         let mut batches: Vec<ProjectEvent> = Vec::new();
@@ -574,6 +596,17 @@ mod tests {
         assert_eq!(tree(false, false), ([true, false], [true, true]));
         let default = project_options(&Settings::default());
         assert!(default.tree_show_ignored && default.tree_show_excluded);
+    }
+
+    /// The title bar speaks of the first walk alone, and only of a long one.
+    #[test]
+    fn only_a_long_first_walk_is_shown() {
+        let walking = IndexStatus::Indexing { files: 7 };
+        let just_before = INDEXING_SHOWN_AFTER - Duration::from_millis(1);
+        assert_eq!(indexing(walking, just_before), None);
+        assert_eq!(indexing(walking, INDEXING_SHOWN_AFTER), Some(7));
+        let ready = IndexStatus::Ready { files: 7 };
+        assert_eq!(indexing(ready, INDEXING_SHOWN_AFTER), None);
     }
 
     /// The watcher tells a change to what git ignores apart from the others, and git is not read
