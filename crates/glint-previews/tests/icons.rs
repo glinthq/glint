@@ -31,10 +31,12 @@ fn a_pack_drawn_for_dark_and_for_light_counts_its_icons_once() {
     let theme = json!({
         "iconDefinitions": {
             "ts": { "iconPath": "./ts.svg" }, "go": { "iconPath": "./go.svg" },
+            "rs": { "iconPath": "./rs.svg" },
             "ts-light": { "iconPath": "./ts-light.svg" }, "go-light": { "iconPath": "./go-light.svg" },
         },
-        "fileExtensions": { "ts": "ts", "go": "go" },
-        "light": { "fileExtensions": { "ts": "ts-light", "go": "go-light" } },
+        "fileExtensions": { "ts": "ts", "go": "go", "rs": "rs" },
+        // One fewer than on a dark theme, whose number is the pack's.
+        "light": { "fileExtensions": { "ts": "ts-light", "go": "go-light", "rs": "go-light" } },
     });
     let [dark, light] = [square("#ffffff"), square("#000000")];
     let files = icon_pack(
@@ -43,13 +45,14 @@ fn a_pack_drawn_for_dark_and_for_light_counts_its_icons_once() {
         &[
             ("ts.svg", &dark),
             ("go.svg", &dark),
+            ("rs.svg", &dark),
             ("ts-light.svg", &light),
             ("go-light.svg", &light),
         ],
     );
     let dir = Dir::new("twice");
     let pack = glint_previews::pack::folder(&dir.unpacked("twice", &files)).expect("the pack");
-    assert_eq!(pack.entry.icons[0].count, 2);
+    assert_eq!(pack.entry.icons[0].count, 3);
 }
 
 #[test]

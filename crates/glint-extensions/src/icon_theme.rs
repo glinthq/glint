@@ -186,8 +186,9 @@ impl IconTheme {
         self.definitions.is_empty()
     }
 
-    /// How many different pictures files and folders can get on a dark or a `light` theme. A pack
-    /// that is drawn twice, once for each, has as many again in [`IconTheme::len`].
+    /// How many different icon files [`IconTheme::file`] and [`IconTheme::folder`] can give on a dark
+    /// or a `light` theme. A pack that is drawn twice, once for each, has as many again in
+    /// [`IconTheme::len`].
     pub fn shown(&self, light: bool) -> usize {
         let defaults: [fn(&Associations) -> Option<&String>; 5] = [
             |a| a.file.as_ref(),
