@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use glint_extension_host::{Align, Event};
 use gpui_kit::base::input::{
-    Escape, InputBase, InputEditorStyle, InputEditsEvent, InputEvent, TextareaState,
+    Escape, Indent, IndentInline, InputBase, InputEditorStyle, InputEditsEvent, InputEvent,
+    TabSize, TextareaState,
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, Global,
@@ -20,6 +21,12 @@ use super::{Canvas, ExtensionView, Fonts, rect, screen};
 
 /// The text area keeps this much free at the right of its lines.
 const MARGIN: Pixels = px(10.);
+
+/// A label has no tab stops, so Tab writes spaces.
+const INDENT: TabSize = TabSize {
+    tab_size: 4,
+    hard_tabs: false,
+};
 
 /// The text system lives for the whole application. Install each view's
 /// files once, only when a field actually needs them. Settings keeps the
@@ -59,7 +66,7 @@ impl Field {
             TextareaState::new(window, cx)
                 .rows(1)
                 .soft_wrap(wraps)
-                .indent_with_tab(false)
+                .tab_size(INDENT)
                 .default_value(text.clone())
         });
         let edits = cx.subscribe(&input, |view, input, event: &InputEditsEvent, cx| {
@@ -159,7 +166,7 @@ impl Canvas {
         };
         let text = typing.input.update(cx, |state, _| {
             state.set_editor_style(style);
-            state.value()
+            SharedString::from(state.value().replace("\r\n", "\n"))
         });
         let r = &field.bounds;
         let bounds = rect(self.camera, r.x, r.y, r.width, r.height);
@@ -202,6 +209,11 @@ impl Canvas {
                 .cursor_text()
                 .occlude()
                 .on_action(cx.listener(|view, _: &Escape, _, cx| view.end_typing(cx)))
+                // Tab moves whole lines, wherever in them the caret is.
+                .capture_action(|_: &IndentInline, window, cx| {
+                    cx.stop_propagation();
+                    window.dispatch_action(Box::new(Indent), cx);
+                })
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .child(typing.input.clone())
                 .into_any_element(),
@@ -228,7 +240,15 @@ impl ExtensionView {
         Some(self.current_field()?.input.clone())
     }
 
+    /// The text the extension has of the open label.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn field_text(&self) -> Option<String> {
+        Some(self.current_field()?.sent.clone())
+    }
+
     fn typed(&mut self, input: &Entity<TextareaState>, text: String, cx: &mut Context<Self>) {
+        // A text from the clipboard of Windows ends its lines with two characters.
+        let text = text.replace("\r\n", "\n");
         if let Some(field) = self
             .editing
             .as_mut()

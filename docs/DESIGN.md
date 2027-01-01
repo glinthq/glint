@@ -97,7 +97,8 @@ Product-owner decisions that override the spec:
 4. **Zoom = the whole window**, as in VS Code and Cursor: ⌘+ / ⌘= / ⌘− / ⌘0 scale
    everything by 20% per level (`window.zoomLevel` is the starting level), through GPUI's
    window zoom (`vendor/README.md`). The info bar shows the level (e.g. `120%`) while it
-   is not 100%; a click resets it.
+   is not 100%; a click resets it. In a drawing that an extension edits these keys zoom the
+   drawing, as in the drawing programs people come from; the View menu still zooms the window.
 5. **Destructive confirmations are modal** (shadcn AlertDialog): the window dims under
    `surface.scrim`, a centered 440px card asks, Cancel (outline) and the action
    (destructive) sit bottom right; ↵ / esc answer through the owning tool. Moving to the

@@ -23,6 +23,8 @@ fn install(project: &Project, probe: bool, cx: &mut VisualTestContext) {
         ]
         .map(|id| serde_json::json!({"id": format!("probe.{id}"), "title": id}))
         .into();
+        // One choice of a style, so that the toolbar has the menu of styles.
+        actions.push(serde_json::json!({"id":"probe.style","title":"Style","group":"Style"}));
         actions.push(serde_json::json!({"id":"probe.append","title":"Add","key":"r","alternateKeys":["0","1","2","escape","ctrl+g"],"icon":"square","toolbar":true}));
         (serde_json::json!({
             "id": "probe", "name": "Probe", "version": "1.0.0", "publisher": "glint",
@@ -174,6 +176,94 @@ fn a_label_keeps_its_lines_and_enter_starts_a_new_one(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-z");
     settled(&view, cx);
     assert_eq!(text(&view, cx), board);
+}
+
+/// Lines from a program on Windows, Tab, and the zoom keys act in an open label as they do in
+/// Excalidraw. A press beside it finishes it.
+#[gpui_kit::test]
+fn a_label_takes_lines_tabs_and_the_zoom_keys(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    cx.simulate_keystrokes("enter");
+    until(cx, "rename input", |cx| {
+        view.read_with(cx, |v, _| v.field_input().is_some())
+    });
+    common::frame(cx);
+    cx.update(|_, cx| {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("one\r\ntwo".into()))
+    });
+    cx.simulate_keystrokes("cmd-a cmd-v");
+    let written = |text: &str, cx: &mut VisualTestContext| {
+        settled(&view, cx);
+        common::frame(cx);
+        let layer = view.read_with(cx, |v, _| v.field_text());
+        assert_eq!(layer.as_deref(), Some(text));
+    };
+    written("one\ntwo", cx);
+    cx.simulate_keystrokes("tab");
+    written("one\n    two", cx);
+    cx.simulate_keystrokes("shift-up tab");
+    written("    one\n        two", cx);
+    cx.simulate_keystrokes("shift-tab");
+    written("one\n    two", cx);
+
+    let scale = |cx: &mut VisualTestContext| {
+        common::frame(cx);
+        view.read_with(cx, |view, _| view.camera()).unwrap().2
+    };
+    let before = scale(cx);
+    cx.simulate_keystrokes("cmd-=");
+    assert!(scale(cx) > before);
+    written("one\n    two", cx);
+
+    let beside = view
+        .read_with(cx, |view, _| view.canvas_place())
+        .bottom_right()
+        - gpui_kit::point(gpui_kit::px(20.), gpui_kit::px(20.));
+    cx.simulate_mouse_down(beside, gpui_kit::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(beside, gpui_kit::MouseButton::Left, Default::default());
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.field_input().is_none()));
+    let now = text(&view, cx);
+    assert!(now.contains(r#""text":"one\n    two""#), "{now}");
+}
+
+/// Shift+2 shows what is selected, and Shift+3 brings it as close as the canvas allows.
+#[gpui_kit::test]
+fn the_camera_finds_what_is_selected(cx: &mut TestAppContext) {
+    let project = Project::new(&[("one.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    // Where the middle of the box is, from the middle of the canvas, and the scale.
+    let look = |cx: &mut VisualTestContext| {
+        common::frame(cx);
+        let (x, y, scale) = view.read_with(cx, |view, _| view.camera()).unwrap();
+        let size = view.read_with(cx, |view, _| view.canvas_place()).size / 2.;
+        (
+            x + 60. * scale - f64::from(size.width),
+            y + 50. * scale - f64::from(size.height),
+            scale,
+        )
+    };
+    cx.simulate_keystrokes("pagedown");
+    assert!(look(cx).1 < -100.);
+    cx.simulate_keystrokes("shift-2");
+    let (x, y, scale) = look(cx);
+    assert!(x.abs() < 1. && y.abs() < 1., "{x} {y}");
+    assert_eq!(scale, 1.);
+    cx.simulate_keystrokes("pageup shift-3");
+    let (x, y, scale) = look(cx);
+    assert!(x.abs() < 1. && y.abs() < 1., "{x} {y}");
+    assert!(scale > 2., "{scale}");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
 }
 
 use glint_extension_host::{Button, Event, Phase, Pointer};
@@ -718,6 +808,19 @@ fn the_canvas_has_keys_of_its_own(cx: &mut TestAppContext) {
     assert_eq!(camera(cx).2, fitted);
     settled(&view, cx);
     assert_eq!(text(&view, cx), "hand");
+
+    // S and G open the menu of styles, and the same key closes it.
+    let styles = |cx: &mut VisualTestContext| {
+        common::frame(cx);
+        cx.debug_bounds("view-style-choices").is_some()
+    };
+    for key in ["s", "g"] {
+        assert!(!styles(cx));
+        cx.simulate_keystrokes(key);
+        assert!(styles(cx), "{key}");
+        cx.simulate_keystrokes(key);
+    }
+    assert!(!styles(cx));
 
     // Go to Line has this key, except in a view with an action on it.
     cx.simulate_keystrokes("ctrl-g");

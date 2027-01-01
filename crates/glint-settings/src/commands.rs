@@ -2632,6 +2632,8 @@ const SCM_WHEN: &str = "scmFocus && !inputFocus";
 const LIST_WHEN: &str = "listFocus && !inputFocus";
 /// The keys that zoom the window zoom the drawing in an editable view.
 const ZOOM_WHEN: &str = "Workspace && !EditableView";
+/// An editable view with an action on Ctrl+G has the key for itself.
+pub(crate) const GO_TO_LINE_WHEN: &str = "Workspace && !ViewTakesCtrlG";
 const FIND_WHEN: &str = "editorFocus && findWidgetVisible";
 const FOLD_WHEN: &str = "editorTextFocus && foldingEnabled";
 const TERMINAL_WHEN: &str = "terminalFocus";
@@ -2733,12 +2735,7 @@ pub const DEFAULT_KEYBINDINGS: &[DefaultBinding] = &[
     b("shift+cmd+f", "workbench.action.findInFiles"),
     b("shift+cmd+h", "workbench.action.replaceInFiles"),
     // Go
-    bw(
-        "ctrl+g",
-        "workbench.action.gotoLine",
-        "Workspace && !ViewTakesCtrlG",
-    )
-    .same(),
+    bw("ctrl+g", "workbench.action.gotoLine", GO_TO_LINE_WHEN).same(),
     b("shift+cmd+o", "workbench.action.gotoSymbol"),
     b("cmd+t", "workbench.action.showAllSymbols"),
     bw("f12", "editor.action.revealDefinition", "editorTextFocus"),

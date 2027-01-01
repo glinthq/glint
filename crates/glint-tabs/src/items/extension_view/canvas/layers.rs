@@ -218,18 +218,29 @@ impl Layers {
             .collect()
     }
 
-    /// The sizes of the layers that have pixels, apart from those `replaced` names.
-    pub(super) fn sizes(&self, replaced: impl Fn(&str, &Tile) -> bool) -> Vec<(f32, f32)> {
+    /// The sizes of the layers that have pixels and that `keeps` names.
+    fn sizes(&self, keeps: impl Fn(&str, &Tile) -> bool) -> Vec<(f32, f32)> {
         self.by_id
             .iter()
-            .filter(|(id, tile)| !replaced(id, tile))
+            .filter(|(id, tile)| keeps(id, tile))
             .filter_map(|(_, tile)| Some(tile.shown.as_ref()?.drawing.size()))
             .collect()
     }
 
     /// The sizes of the layers that [`Self::jobs`] leaves as they are.
     pub(super) fn others(&self, scale: f32) -> Vec<(f32, f32)> {
-        self.sizes(|_, tile| tile.wants(scale))
+        self.sizes(|_, tile| !tile.wants(scale))
+    }
+
+    /// The sizes of the layers that stay as they are after `reply`, of whose layers `painted` get
+    /// new pixels. A reply to a new text names every layer, and those it leaves out are gone.
+    pub(super) fn kept(&self, reply: &Answer, reset: bool, painted: &[usize]) -> Vec<(f32, f32)> {
+        let painted: HashSet<_> = painted.iter().map(|&i| &*reply.changed[i].id).collect();
+        let named: HashSet<_> = reply.changed.iter().map(|layer| &*layer.id).collect();
+        let removed: HashSet<_> = reply.removed.iter().map(|id| &**id).collect();
+        self.sizes(|id, _| {
+            !painted.contains(id) && !removed.contains(id) && (!reset || named.contains(id))
+        })
     }
 
     /// A slow parser may reject the SVG of a layer that has already
@@ -419,6 +430,45 @@ mod tests {
                 }
             },
         );
+    }
+
+    /// Undo brings every layer again. Those that look as before still need their pixels, and those
+    /// that are gone do not.
+    #[gpui_kit::test]
+    fn layers_that_stay_count_in_the_budget_of_new_pixels(cx: &mut gpui_kit::TestAppContext) {
+        let fonts = Fonts::load(&[]);
+        let layer = |id: &str, width: u32| Layer {
+            id: id.into(),
+            x: 0.,
+            y: 0.,
+            svg: Some(format!(
+                r#"<svg width="{width}" height="2" xmlns="http://www.w3.org/2000/svg"><rect width="{width}" height="2"/></svg>"#
+            )),
+        };
+        let all = |sizes: &[(&str, u32)]| Answer {
+            changed: sizes.iter().map(|(id, width)| layer(id, *width)).collect(),
+            order: Some(sizes.iter().map(|(id, _)| (*id).into()).collect()),
+            ..answer()
+        };
+        let mut layers = Layers::default();
+        layers.apply(&all(&[("a", 10), ("b", 20), ("c", 30)]), true);
+        let painted = rasters(layers.jobs(1.), vec![], &fonts, 1.).unwrap();
+        cx.update(|cx| {
+            for raster in painted {
+                layers.install(raster, 1., cx);
+            }
+        });
+        let kept = |reply: &Answer, reset| {
+            let mut sizes = layers.kept(reply, reset, &layers.changed_pixels(reply));
+            sizes.sort_by(|a, b| a.0.total_cmp(&b.0));
+            sizes
+        };
+        let undone = all(&[("a", 10), ("b", 25)]);
+        assert_eq!(kept(&undone, true), [(10., 2.)]);
+        let mut edited = all(&[("b", 25)]);
+        assert_eq!(kept(&edited, false), [(10., 2.), (30., 2.)]);
+        edited.removed = vec!["c".into()];
+        assert_eq!(kept(&edited, false), [(10., 2.)]);
     }
 
     #[gpui_kit::test]

@@ -8,7 +8,6 @@ mod gestures;
 mod layers;
 
 use std::cell::Cell;
-use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -163,14 +162,7 @@ impl ExtensionView {
         } else {
             Vec::new()
         };
-        let gone: HashSet<_> = answer
-            .changed
-            .iter()
-            .filter(|layer| layer.svg.is_some())
-            .map(|layer| layer.id.as_str())
-            .chain(answer.removed.iter().map(String::as_str))
-            .collect();
-        let others = canvas.layers.sizes(|id, _| gone.contains(id));
+        let others = canvas.layers.kept(answer, reset, &changes);
         cx.background_spawn(async move {
             let fonts = fonts.unwrap_or_else(|| Arc::new(Fonts::load(&files)));
             let svgs = changes.iter().filter_map(|&i| {

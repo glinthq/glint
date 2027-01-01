@@ -283,7 +283,7 @@ mod tests {
         let sharp = |most| scale_for(shape, 4., most);
         assert_eq!(sharp(layer_budget(many(), 4.)), 4.);
         // Layers that need more than the budget share it, and no more than it.
-        let large = vec![(4000., 2000.); 8];
+        let large = [(4000., 2000.); 8];
         let most = layer_budget(large.iter().copied(), 4.);
         assert!((most - MOST_PIXELS / 8.).abs() < 1.);
         glint_platform::seeds::run("glint-tabs", "small_layers_leave_their_share", 50, |rng| {

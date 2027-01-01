@@ -616,10 +616,11 @@ several tabs. Keep a selection or a drag by session and forget it on `Closed`.
 - Each answer describes the cursor, marks, action states and any text field as they are now.
   A field has an upright rectangle, a font family, size, line height, alignment and a color in
   `#RRGGBB`. It may have several lines: Enter and Shift+Enter start a new one, and Escape,
-  Cmd+Enter (Ctrl+Enter) or a click elsewhere ends the typing. Give `wrap` a width to break long
-  lines at it, for example in a shape. The lines stand together as `align` says, and each starts
-  at the left while the person types. `Typed` gives the whole field, and comes only when the text
-  has changed. Finish the edit on `TypingEnded`.
+  Cmd+Enter (Ctrl+Enter) or a click elsewhere ends the typing. Tab and Shift+Tab move the selected
+  lines by four spaces. Give `wrap` a width to break long lines at it, for example in a shape. The
+  lines stand together as `align` says, and each starts at the left while the person types.
+  `Typed` gives the whole field, and comes only when the text has changed. Finish the edit on
+  `TypingEnded`.
 - To handle Glint's own clipboard commands, enable the special action states
   `edit.copy`, `edit.cut` and `edit.paste` in the answer. They need no manifest entries.
   Only a user paste sends text to the view, with the visible center in drawing units.

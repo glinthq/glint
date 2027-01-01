@@ -156,8 +156,12 @@ impl ExtensionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The zoom works while a label is open too.
-        if self.focus_handle.contains_focused(window, cx) && self.zoom_key(&event.keystroke, cx) {
+        // The zoom works while a label is open too, and the open menu of
+        // styles has the keyboard when the same key closes it.
+        let key = &event.keystroke;
+        if self.focus_handle.contains_focused(window, cx)
+            && (self.zoom_key(key, cx) || self.style_key(key, window, cx))
+        {
             cx.notify();
             cx.stop_propagation();
             return;
@@ -165,7 +169,6 @@ impl ExtensionView {
         if self.trouble.is_some() || !self.focus_handle.is_focused(window) {
             return;
         }
-        let key = &event.keystroke;
         if self.camera_key(key, cx) {
             cx.notify();
             cx.stop_propagation();
@@ -214,26 +217,52 @@ impl ExtensionView {
         true
     }
 
-    /// Keys that move the camera or open the style menu. An action of the
-    /// view with the same key goes first.
-    fn camera_key(&mut self, key: &Keystroke, cx: &App) -> bool {
+    /// Whether an action of the view has this key. It goes before the
+    /// canvas's own.
+    fn claimed(&self, key: &Keystroke, cx: &App) -> bool {
         let mac = glint_theme::platform(cx).is_mac();
-        let is = |wanted| keys::is(key, wanted, mac);
-        let actions = || self.view.actions.iter().flatten();
-        if actions().any(|a| {
+        self.view.actions.iter().flatten().any(|a| {
             keys::defaults(a).any(|wanted| keys::is(key, wanted, mac)) && !keys::rebound(a, cx)
-        }) {
+        })
+    }
+
+    /// S and G open the menu of styles and close it.
+    fn style_key(&mut self, key: &Keystroke, window: &Window, cx: &App) -> bool {
+        let mac = glint_theme::platform(cx).is_mac();
+        let styles = || self.view.actions.iter().flatten();
+        if !(keys::is(key, "s", mac) || keys::is(key, "g", mac))
+            || self.claimed(key, cx)
+            || !styles().any(|a| a.group.is_some())
+            || self.trouble.is_some()
+        {
             return false;
         }
-        let styles = actions().any(|a| a.group.is_some());
+        let on_canvas = self.focus_handle.is_focused(window);
+        let Some(edit) = &mut self.editing else {
+            return false;
+        };
+        let canvas = &mut edit.canvas;
+        // A label takes the letter itself.
+        if canvas.field.is_some() || !(on_canvas || canvas.style_open) {
+            return false;
+        }
+        canvas.style_open = !canvas.style_open;
+        true
+    }
+
+    /// Keys that move the camera.
+    fn camera_key(&mut self, key: &Keystroke, cx: &App) -> bool {
+        if self.claimed(key, cx) {
+            return false;
+        }
+        let mac = glint_theme::platform(cx).is_mac();
+        let is = |wanted| keys::is(key, wanted, mac);
         let Some(edit) = &mut self.editing else {
             return false;
         };
         let canvas = &mut edit.canvas;
         let view = canvas.viewport.get().size;
-        if styles && (is("s") || is("g")) {
-            canvas.style_open = !canvas.style_open;
-        } else if is("pageup") {
+        if is("pageup") {
             canvas.camera.pan(0., view.height.into());
         } else if is("pagedown") {
             canvas.camera.pan(0., (-view.height).into());

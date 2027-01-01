@@ -53,7 +53,7 @@ use glint_settings::{KeyBinding as GlintBinding, Keymap, Keystroke, Platform, Wh
 use gpui_kit::{App, Global, KeyBinding, KeyBindingContextPredicate};
 
 use glint_base::actions::KEY_CONTEXT as WORKSPACE;
-use glint_base::command_hub::CommandHub;
+use glint_base::command_hub::{CommandHub, KEYS_FOR_VIEWS};
 
 /// The result of translating a `when` clause.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,11 +279,18 @@ pub fn is_shell_key(key: &Keystroke, platform: Platform) -> bool {
     }
 }
 
+fn words(predicate: &str) -> impl Iterator<Item = &str> {
+    predicate.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+}
+
 /// Whether a translated predicate already says something about the terminal.
 fn mentions_terminal(predicate: &str) -> bool {
-    predicate
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .any(|word| word == glint_terminal::KEY_CONTEXT)
+    words(predicate).any(|word| word == glint_terminal::KEY_CONTEXT)
+}
+
+/// Whether a translated predicate leaves the key to a view that has an action on it.
+fn gives_way_to_views(predicate: &str) -> bool {
+    words(predicate).any(|word| KEYS_FOR_VIEWS.iter().any(|(_, taken)| word == *taken))
 }
 
 /// Why a binding is not made.
@@ -323,10 +330,11 @@ pub fn binding_predicate(
         Predicate::Always => owner.to_string(),
         // Off macOS a workspace binding with a condition is a Ctrl key as well
         // (Ctrl+F: find in the editor "when an editor is open"), and the terminal
-        // is inside the workspace.
+        // is inside the workspace. A key that only gives way to a view is the
+        // shell's on macOS too, as it is with no condition.
         Predicate::Expr(expr)
             if owner == WORKSPACE
-                && !platform.is_mac()
+                && (!platform.is_mac() || gives_way_to_views(&expr))
                 && for_the_shell
                 && !mentions_terminal(&expr) =>
         {
@@ -714,8 +722,8 @@ pub fn install(cx: &mut App) -> InstallReport {
 mod tests {
     use super::*;
     use glint_base::actions::ChordNotBound;
-    use glint_settings::KeySequence;
     use glint_settings::keymap::BindingSource;
+    use glint_settings::{KeySequence, KeymapPreset};
     use gpui_kit::{Action, KeyContext, TestAppContext};
 
     /// The columns of a table's rows; `-` is an empty one.
@@ -794,6 +802,7 @@ macOS    ctrl+g        workbench.action.gotoLine                 -              
 macOS    alt+g         workbench.action.gotoLine                 -               Workspace  Workspace && !Terminal
 macOS    ctrl+shift+g  workbench.action.gotoLine                 -               Workspace  Workspace && !Terminal
 macOS    ctrl+g        workbench.action.gotoLine                 isLinux         Workspace  never enabled
+macOS    ctrl+g        workbench.action.gotoLine                 !ViewTakesCtrlG  Workspace  !ViewTakesCtrlG && !Terminal
 macOS    ctrl+`        workbench.action.terminal.toggleTerminal  -               Workspace  Workspace
 macOS    ctrl+s        workbench.action.files.save               editorIsOpen    Workspace  editorIsOpen
 Linux    ctrl+g        workbench.action.gotoLine                 -               Workspace  Workspace && !Terminal
@@ -986,6 +995,42 @@ Linux    Workspace > Panel Terminal terminalTextSelected                  ctrl-c
             let commit = commit.expect("Commit's own key acts in the message field");
             let command = cx.global::<CommandHub>().command_for_action(&*commit);
             assert_eq!(command, Some("git.commit"));
+        });
+    }
+
+    /// An editable view may take these keys, whatever keymap the person chose, and the shell keeps
+    /// its Ctrl keys all the same.
+    #[gpui_kit::test]
+    fn every_keymap_leaves_a_view_the_keys_it_may_take(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            install(cx);
+            let mut found = 0;
+            for (preset, platform) in KeymapPreset::ALL
+                .iter()
+                .flat_map(|preset| Platform::ALL.iter().map(move |on| (*preset, *on)))
+            {
+                let (planned, _) = plan(&Keymap::new(preset, platform), cx.global::<CommandHub>());
+                for (key, taken) in KEYS_FOR_VIEWS {
+                    let keys = KeySequence::parse(key).expect(key);
+                    let of_the_shell = is_shell_key(keys.first(), platform);
+                    let keys = keys.to_gpui();
+                    for binding in &planned {
+                        if binding.owner == WORKSPACE && binding.keys == keys {
+                            let said: Vec<&str> = words(&binding.predicate).collect();
+                            assert!(said.contains(&taken), "{platform}: {binding:?}");
+                            assert!(
+                                !of_the_shell || mentions_terminal(&binding.predicate),
+                                "{platform}: {binding:?}"
+                            );
+                            found += 1;
+                        }
+                    }
+                }
+            }
+            assert!(
+                found > KEYS_FOR_VIEWS.len() * Platform::ALL.len(),
+                "{found}"
+            );
         });
     }
 

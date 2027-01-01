@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use glint_platform::Platform;
 
 use super::{BindingSource, KeyBinding, KeySequence, WhenExpr};
-use crate::commands::{DEFAULT_KEYBINDINGS, DefaultBinding, PcKey};
+use crate::commands::{DEFAULT_KEYBINDINGS, DefaultBinding, GO_TO_LINE_WHEN, PcKey};
 
 /// Built-in keymap presets (`glint.keymap.preset`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -165,7 +165,7 @@ const JETBRAINS: &[DefaultBinding] = &[
     o("ctrl+left", "workbench.action.previousEditor").mac_only(),
     o("cmd+1", "workbench.action.toggleSidebarVisibility").pc("alt+1"),
     o("alt+f12", "workbench.action.terminal.toggleTerminal"),
-    o("cmd+l", "workbench.action.gotoLine").pc("ctrl+g"),
+    ow("cmd+l", "workbench.action.gotoLine", GO_TO_LINE_WHEN).pc("ctrl+g"),
     o("cmd+f12", "workbench.action.gotoSymbol"),
     o("alt+cmd+o", "workbench.action.showAllSymbols").pc("ctrl+shift+alt+n"),
     ow("cmd+b", "editor.action.revealDefinition", "editorTextFocus"),
@@ -228,7 +228,7 @@ const SUBLIME: &[DefaultBinding] = &[
     o("shift+cmd+p", "workbench.action.showCommands"),
     o("cmd+r", "workbench.action.gotoSymbol"),
     o("shift+cmd+r", "workbench.action.showAllSymbols"),
-    o("ctrl+g", "workbench.action.gotoLine").same(),
+    ow("ctrl+g", "workbench.action.gotoLine", GO_TO_LINE_WHEN).same(),
     o("cmd+k cmd+b", "workbench.action.toggleSidebarVisibility"),
     o("cmd+1", "workbench.action.toggleSidebarVisibility").mac_only(),
     o("alt+cmd+right", "workbench.action.nextEditor").pc("ctrl+pagedown"),
