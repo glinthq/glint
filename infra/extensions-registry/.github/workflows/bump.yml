@@ -27,7 +27,7 @@ permissions:
 
 env:
   # The store's tool (README.md, "The first switch"), as in check.yml and publish.yml.
-  GLINT_STORE_SHA256: fc2c9927fc432232e9f1c1b7e727364650fb40567210ca002b455da7afc89f33
+  GLINT_STORE_SHA256: 193f352945d591c97801b3e9a322eff8b1a5cf449e1bb040f10f4b348920f0a2
 
 jobs:
   bump:
