@@ -601,7 +601,7 @@ fn jetbrains_imports_only_the_active_keymap_chain() {
             " → -editor.action.copyLinesDownAction // the JetBrains keymap replaces this command's shortcuts",
             " → -workbench.action.gotoLine // the JetBrains keymap replaces this command's shortcuts",
             "cmd+d → editor.action.copyLinesDownAction (when editorTextFocus && !editorReadonly)",
-            "ctrl+g → workbench.action.gotoLine",
+            "ctrl+g → workbench.action.gotoLine (when Workspace && !ViewTakesCtrlG)",
         ]
     );
     assert_eq!(

@@ -1471,6 +1471,20 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(finished) = self.finish_view_input(item_id, cx) {
+            cx.spawn_in(window, async move |this, cx| {
+                if finished.await.is_ok() {
+                    this.update(cx, |this, cx| {
+                        if let Some(pane) = this.island_pane(island) {
+                            pane.update(cx, |pane, cx| pane.close_item(item_id, cx));
+                        }
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+            return;
+        }
         // Another split still shows the same document: nothing is lost by closing
         // this one (VS Code asks only when the last editor of a dirty file closes).
         if self.another_view_shows_document(item_id, cx) {

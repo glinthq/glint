@@ -186,6 +186,13 @@ pub enum StoreAction {
     Install(String),
     /// Update it (its new permission sentences accepted).
     Update(String),
+    /// An update from the permission review, bound to the archive shown.
+    ReviewedUpdate {
+        /// The extension.
+        id: String,
+        /// The archive checksum from the reviewed index.
+        archive: String,
+    },
     /// Stop installing it.
     Stop(String),
     /// Ask the store again.
@@ -235,6 +242,28 @@ impl StoreView {
         let arch = glint_extensions::tools::Arch::native()
             .unwrap_or(glint_extensions::tools::Arch::X86_64);
         glint_extensions::glint::System::new(platform, arch)
+    }
+
+    /// Only a row that presents the new permission can grant it. Bind
+    /// the choice to this row's archive before the store refreshes.
+    pub(crate) fn update_action(&self, id: &str) -> StoreAction {
+        use glint_extensions::glint::permissions::Said;
+        if let Some(waiting) = self.waiting.get(id)
+            && waiting
+                .new
+                .iter()
+                .any(|s| matches!(s.said, Said::EditsFiles(_)))
+            && let Some(index) = &self.index
+            && let glint_extensions::store::Choice::Install { version, .. } =
+                index.choose(id, &glint_base::extensions::host(), self.system())
+            && version.version == waiting.to
+        {
+            return StoreAction::ReviewedUpdate {
+                id: id.to_owned(),
+                archive: version.archive.sha256.clone(),
+            };
+        }
+        StoreAction::Update(id.to_owned())
     }
 
     /// The Glint extension that stands in for the Open VSX extension `id`:
@@ -2047,7 +2076,9 @@ impl ExtensionsPicker {
                 }
                 ExtensionsOutcome::NodeGuide => Some(ActionKind::InstallGuide),
                 ExtensionsOutcome::Store(StoreAction::Install(_)) => Some(ActionKind::Install),
-                ExtensionsOutcome::Store(StoreAction::Update(_)) => Some(ActionKind::Update),
+                ExtensionsOutcome::Store(
+                    StoreAction::Update(_) | StoreAction::ReviewedUpdate { .. },
+                ) => Some(ActionKind::Update),
                 ExtensionsOutcome::Store(StoreAction::Stop(_)) => Some(ActionKind::Stop),
                 ExtensionsOutcome::Store(StoreAction::TryAgain | StoreAction::CheckNode)
                 | ExtensionsOutcome::Uninstall { .. }
@@ -2649,9 +2680,7 @@ impl ExtensionsPicker {
                     Some(RowState::NeedsNode { .. }) => Some(ExtensionsOutcome::NodeGuide),
                     Some(RowState::Installed {
                         update: Some(_), ..
-                    }) => Some(ExtensionsOutcome::Store(StoreAction::Update(
-                        row.id.clone(),
-                    ))),
+                    }) => Some(ExtensionsOutcome::Store(self.store.update_action(&row.id))),
                     _ if !row.uses_themes() => None,
                     _ if row.themes > 0 => Some(ExtensionsOutcome::ChooseTheme(row.name.clone())),
                     _ => Some(ExtensionsOutcome::ChooseIconTheme(row.name.clone())),
@@ -3083,7 +3112,12 @@ impl ExtensionsPicker {
         let enter = match (&outcome, self.rows.get(self.selected)) {
             (None | Some(ExtensionsOutcome::Unused { .. }), _) => None,
             (Some(ExtensionsOutcome::Store(StoreAction::Install(_))), _) => Some("install"),
-            (Some(ExtensionsOutcome::Store(StoreAction::Update(_))), _) => Some("update"),
+            (
+                Some(ExtensionsOutcome::Store(
+                    StoreAction::Update(_) | StoreAction::ReviewedUpdate { .. },
+                )),
+                _,
+            ) => Some("update"),
             (Some(ExtensionsOutcome::Store(StoreAction::Stop(_))), _) => Some("stop"),
             (Some(ExtensionsOutcome::NodeGuide), _) => Some("install guide"),
             (_, Some(Row::Listing { .. })) => Some("install"),

@@ -14,6 +14,12 @@
 //! When its extension goes, or the file cannot be read as text, the tab asks for the text editor in
 //! its place ([`Request::OpenAsText`]).
 
+mod canvas;
+mod editing;
+mod keys;
+mod toolbar;
+
+use editing::Editing;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +73,7 @@ pub struct ExtensionView {
     /// The agent worktree the file is in: its folder and branch.
     worktree: Option<(PathBuf, SharedString)>,
     view: FileView,
+    editing: Option<Editing>,
     viewer: Viewer,
     focus_handle: FocusHandle,
     /// The view's fonts, once a drawing needed them.
@@ -114,11 +121,18 @@ impl ExtensionView {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions = vec![
+            cx.observe(&document, |this, _, cx| {
+                if this.editable(cx) != this.editing.is_some() {
+                    this.stale = true;
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&document, Self::document_changed),
             cx.observe_global::<GlintExtensions>(Self::follow_extension),
             cx.observe_global::<AppConfig>(Self::follow_extension),
             // Pixels live in the window's texture atlas until dropped from it.
             cx.on_release(|this, cx| {
+                this.release_canvas(cx);
                 if let Some(shown) = this.shown.take() {
                     cx.drop_image(shown.image, None);
                 }
@@ -138,6 +152,7 @@ impl ExtensionView {
             root,
             worktree: None,
             view,
+            editing: None,
             viewer: Viewer::new(),
             focus_handle: cx.focus_handle(),
             fonts: None,
@@ -177,11 +192,17 @@ impl ExtensionView {
 
     /// The size of the picture on the screen, in its own units.
     pub fn picture_size(&self) -> Option<(f32, f32)> {
+        if self.editing.is_some() {
+            return self.canvas_size();
+        }
         self.shown.as_ref().map(|shown| shown.drawing.size())
     }
 
     /// Whether the picture is the text's as it is now: nothing waits to be drawn or is under way.
     pub fn is_settled(&self) -> bool {
+        if self.editing.is_some() {
+            return !self.stale && self.drawing.is_none() && self.canvas_settled();
+        }
         let newest = match (&self.drawn, &self.shown) {
             (Some(drawn), Some(shown)) => Arc::ptr_eq(drawn, &shown.drawing),
             (None, None) => true,
@@ -192,7 +213,10 @@ impl ExtensionView {
 
     /// Why the last text has no picture: a sentence.
     pub fn trouble(&self) -> Option<&str> {
-        self.trouble.as_ref().map(NoPicture::sentence)
+        self.trouble
+            .as_ref()
+            .or_else(|| self.editing.as_ref()?.warning.as_ref())
+            .map(NoPicture::sentence)
     }
 
     /// The current zoom.
@@ -233,6 +257,9 @@ impl ExtensionView {
                 cx.emit(ItemEvent::Changed);
             }
             DocumentEvent::PathChanged => {
+                if self.editing.is_some() {
+                    self.stop_session(cx);
+                }
                 self.stale = true;
                 self.follow_extension(cx);
                 cx.notify();
@@ -263,6 +290,9 @@ impl ExtensionView {
         });
         match now {
             Some(view) if view != self.view => {
+                if self.editing.is_some() {
+                    self.stop_session(cx);
+                }
                 self.view = view;
                 self.fonts = None;
                 self.trouble = None;
@@ -292,12 +322,23 @@ impl ExtensionView {
         }
         self.trouble = None;
         self.stale = true;
+        if self.editing.is_some() {
+            self.stop_session(cx);
+        }
         cx.notify();
     }
 
     /// Draws the text as it is now, when it is not drawn yet and no drawing runs.
     fn ensure_drawn(&mut self, cx: &mut Context<Self>) {
         let dark = glint_theme::theme(cx).appearance == glint_theme::Appearance::Dark;
+        if self.editable(cx) {
+            self.ensure_session(dark, cx);
+            return;
+        }
+        if self.editing.is_some() {
+            self.stop_session(cx);
+            self.trouble = None;
+        }
         self.stale |= dark != self.dark;
         // Code that was stopped is not run again by each letter typed: it would be off after
         // three. Try Again runs it.
@@ -444,6 +485,10 @@ impl ExtensionView {
     /// Puts the picture on the clipboard, as a PNG. The drawing lies on the window, so the copy has the
     /// window's color under it: the light lines of a dark window would be lost on a white page.
     pub fn copy_image(&mut self, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.copy_canvas(cx);
+            return;
+        }
         let Some(shown) = &self.shown else {
             return;
         };
@@ -463,6 +508,20 @@ impl ExtensionView {
 
     /// Asks where, then saves a copy of the file there, as its text is now.
     pub fn save_as(&mut self, cx: &mut Context<Self>) {
+        if self.has_pending_input() {
+            let finished = self.finish_input(cx);
+            cx.spawn(async move |this, cx| {
+                if finished.await.is_ok() {
+                    this.update(cx, Self::save_copy).ok();
+                }
+            })
+            .detach();
+        } else {
+            self.save_copy(cx);
+        }
+    }
+
+    fn save_copy(&mut self, cx: &mut Context<Self>) {
         let document = self.document.read(cx);
         let Some(path) = document.path().map(Path::to_path_buf) else {
             return;
@@ -511,9 +570,9 @@ impl ExtensionView {
     fn render_toolbar(&self, size: Option<(f32, f32)>, cx: &mut Context<Self>) -> AnyElement {
         // The reason a picture is out of date takes the place of its facts, which are not the
         // text's any more.
-        let trouble = size.and(self.trouble.as_ref());
+        let trouble = size.and(self.trouble());
         let info = match (trouble, size) {
-            (Some(trouble), _) => trouble.sentence().to_string(),
+            (Some(trouble), _) => trouble.to_string(),
             (None, Some((w, h))) => {
                 let side = |side: f32| saturate::<u32>(side.round());
                 let bytes = saturate::<u64>(self.document.read(cx).text().len());
@@ -619,6 +678,7 @@ impl Render for ExtensionView {
         let size = self.picture_size();
         self.viewer.picture = size;
         let body = match (&self.shown, &self.trouble) {
+            _ if self.canvas_size().is_some() => self.render_canvas(window, cx),
             (Some(shown), trouble) => viewer::picture(
                 &self.viewer,
                 ImageSource::Render(shown.image.clone()),
@@ -632,9 +692,24 @@ impl Render for ExtensionView {
         div()
             .id("extension-view")
             .track_focus(&self.focus_handle)
+            .when(self.editing.is_some(), |view| {
+                view.key_context(self.action_context(cx))
+                    .on_key_down(cx.listener(Self::view_key))
+                    .on_key_down(cx.listener(Self::canvas_key_down))
+                    .on_key_up(cx.listener(Self::canvas_key_up))
+                    .on_action(cx.listener(Self::cut_in_view))
+                    .on_action(cx.listener(Self::paste_in_view))
+                    .on_action(cx.listener(Self::select_all_in_view))
+                    .on_action(cx.listener(|this, _: &gpui_kit::base::input::Undo, _, cx| {
+                        this.history(false, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &gpui_kit::base::input::Redo, _, cx| {
+                        this.history(true, cx)
+                    }))
+            })
             // ⌘C and Edit's Copy, as in the image viewer.
             .on_action(cx.listener(|this, _: &gpui_kit::base::input::Copy, _, cx| {
-                this.copy_image(cx);
+                this.copy_in_view(cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if this.shown.is_some() && this.viewer.zoom_key(event) {
@@ -665,7 +740,7 @@ impl Render for ExtensionView {
             .child(div().flex_1().min_h_0().child(body))
             .context_menu({
                 let this = cx.entity().downgrade();
-                let picture = self.shown.is_some();
+                let picture = size.is_some();
                 let locale = glint_ui::locale(cx);
                 let reveal =
                     glint_l10n::platform_word(locale, glint_theme::platform(cx).reveal_label());
@@ -677,7 +752,7 @@ impl Render for ExtensionView {
                         })
                     };
                     menu.when(picture, |menu| {
-                        menu.item(item(tr!(locale, "Copy"), Self::copy_image))
+                        menu.item(item(tr!(locale, "Copy"), Self::copy_in_view))
                     })
                     .item(item(tr!(locale, "Save As…"), Self::save_as))
                     .separator()
@@ -723,8 +798,22 @@ impl TabItem for ExtensionView {
         true
     }
 
+    fn close_confirmation(&self, cx: &App) -> Option<SharedString> {
+        (self.is_dirty(cx) || self.has_pending_input())
+            .then(|| format!("Save changes to {}?", self.tab_title(cx)).into())
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<anyhow::Result<()>> {
         let options = super::editor::options_for(&self.document, cx).save_options();
+        if self.has_pending_input() {
+            let finished = self.finish_input(cx);
+            let document = self.document.clone();
+            return window.spawn(cx, async move |cx| {
+                finished.await?;
+                cx.update(|window, cx| super::editor::save_file(document, options, window, cx))?
+                    .await
+            });
+        }
         super::editor::save_file(self.document.clone(), options, window, cx)
     }
 

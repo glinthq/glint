@@ -25,6 +25,7 @@ mod common;
 mod crash_notice;
 mod dialogs;
 mod edge_cases;
+mod editable_views;
 mod escape;
 mod extension_panels;
 mod extension_views;

@@ -27,6 +27,8 @@ pub struct ExtensionInfo {
     pub commands: Vec<String>,
     /// The ids of its views (`contributes.views`), each its id and a dot first.
     pub views: Vec<String>,
+    /// The ids among `views` whose manifest grants them edits of their own file.
+    pub editable_views: Vec<String>,
     /// The declared panels. Only these ids may call the extra panel export.
     pub panels: Vec<String>,
 }

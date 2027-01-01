@@ -38,7 +38,7 @@ REMAP=(
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${REMAP[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
 
-for name in probe sockets newer-api views panel; do
+for name in probe sockets newer-api views panel editing; do
   # One at a time: built together they would share the guest crate with the features of all of
   # them, and the probe would be a component for API 0.2 too.
   cargo build --release --locked -p "$name" \
@@ -53,8 +53,9 @@ for example in "$ROOT"/infra/extensions-registry/examples/*/; do
   # The documented command, in the example's own folder.
   (cd "$example" && cargo build --release --locked --target wasm32-wasip2 --target-dir "$TARGET/examples")
   # The app tests install the exact example an extension author builds.
-  if [[ "$(basename "$example")" == panel ]]; then
-    cp "$TARGET/examples/wasm32-wasip2/release/panel.wasm" "$FIXTURES/example-panel.wasm"
+  if [[ "$(basename "$example")" == panel || "$(basename "$example")" == board ]]; then
+    name="$(basename "$example")"
+    cp "$TARGET/examples/wasm32-wasip2/release/$name.wasm" "$FIXTURES/example-$name.wasm"
   fi
   echo "built  example $(basename "$example")"
 done
@@ -77,3 +78,9 @@ sed "s/>=0\.13\.0/>=${version##*#}/" \
   infra/extensions-registry/examples/panel/glint-extension.json > "$TARGET/panel/glint-extension.json"
 cp "$FIXTURES/example-panel.wasm" "$TARGET/panel/extension.wasm"
 echo "built  target/extension-fixtures/panel for this checkout"
+
+mkdir -p "$TARGET/board"
+sed "s/>=0\.13\.0/>=${version##*#}/" \
+  infra/extensions-registry/examples/board/glint-extension.json > "$TARGET/board/glint-extension.json"
+cp "$FIXTURES/example-board.wasm" "$TARGET/board/extension.wasm"
+echo "built  target/extension-fixtures/board for this checkout"

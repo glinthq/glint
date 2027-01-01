@@ -11,18 +11,14 @@ use wasmtime::Store;
 
 use crate::clock::ticks;
 use crate::instance::{Instance, InstancePre};
-use crate::limits::Stopping;
+use crate::limits::{LARGEST_PICTURE, Stopping};
 use crate::paths::{guest_text, local};
 use crate::state::{Context, Kind, State};
 use crate::v0_1::types;
 use crate::{
-    CallError, Hook, Level, LoadError, Origin, Picture, ServerCommand, ServerHooks, Stop, ViewFile,
-    environment, load,
+    Answer, Api, CallError, Event, Hook, Level, LoadError, Origin, Phase, Picture, ServerCommand,
+    ServerHooks, Stop, ViewFile, environment, load,
 };
-
-/// The largest SVG a drawing may give: 32 MB. Reading a larger one would hold more memory than the
-/// picture is worth.
-pub(crate) const LARGEST_PICTURE: usize = 32 * 1024 * 1024;
 
 /// What an extension's handle and its thread share.
 pub(crate) struct Shared {
@@ -133,8 +129,10 @@ impl Runner {
         let host = self.shared.context.host.clone();
         let budget = ticks(match kind {
             Kind::Command => host.limits.command,
-            Kind::Draw => host.limits.draw,
-            Kind::Hook | Kind::Start | Kind::Panel => host.limits.hook,
+            // An edit, an outside change too, may have to draw the whole
+            // file again. Only a move must keep up with the hand.
+            Kind::Draw | Kind::Edit => host.limits.draw,
+            Kind::Hook | Kind::Start | Kind::Panel | Kind::Move => host.limits.hook,
         });
         let _running = host.clock.running();
         // A panel never inherits the heap of a command or another project, nor
@@ -150,7 +148,7 @@ impl Runner {
                 // What the component does as it starts is part of the call that started it: a
                 // drawing gets no more by asking early.
                 let starting = match kind {
-                    Kind::Draw | Kind::Panel => kind,
+                    Kind::Draw | Kind::Edit | Kind::Move | Kind::Panel => kind,
                     Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
                 };
                 store.data_mut().begin(starting, budget);
@@ -362,6 +360,87 @@ impl Runner {
             )));
         }
         Ok(picture)
+    }
+
+    pub(crate) fn edit(
+        &mut self,
+        view: &str,
+        session: u64,
+        event: Event,
+        allowed: impl Fn() -> bool,
+    ) -> Result<Answer, CallError> {
+        let revoked = || CallError::Refused("This view is no longer open.".into());
+        if !allowed() {
+            return Err(revoked());
+        }
+        let info = &self.context().info;
+        if Api::parse(&info.api)? != Api::V0_3
+            || !info.views.iter().any(|known| known == view)
+            || !info.editable_views.iter().any(|known| known == view)
+        {
+            return Err(CallError::Refused(format!(
+                "The {} extension has no editable view {view}.",
+                info.name
+            )));
+        }
+        let kind = if matches!(event, Event::Opened(_)) {
+            Kind::Draw
+        } else {
+            // A stop in another tab (or even in a command) can have replaced
+            // this instance between two calls. Never send half a gesture.
+            let active = self
+                .instance
+                .as_ref()
+                .and_then(|(store, _)| store.data().sessions.get(&session));
+            if active.map(String::as_str) != Some(view) {
+                return Err(CallError::SessionLost);
+            }
+            match &event {
+                Event::Pointer(pointer) if matches!(pointer.phase, Phase::Move) => Kind::Move,
+                _ => Kind::Edit,
+            }
+        };
+        let answer = self
+            .call(kind, |store, instance| {
+                // The first call may have compiled a large component since
+                // the check above. Do not deliver a revoked snapshot.
+                if !allowed() {
+                    return Ok(None);
+                }
+                let sessions = &mut store.data_mut().sessions;
+                match event {
+                    Event::Opened(_) => {
+                        sessions.insert(session, view.to_owned());
+                    }
+                    Event::Closed => {
+                        sessions.remove(&session);
+                    }
+                    _ => {}
+                }
+                instance.edit(store, view, session, &event).map(Some)
+            })?
+            .ok_or_else(revoked)?
+            .map_err(CallError::Failed)?;
+        // There is no general clipboard import. An unsolicited payload
+        // must never overwrite what the person has on the clipboard.
+        if answer.clipboard.as_ref().is_some_and(|data| {
+            !matches!(event, Event::Copy | Event::Cut)
+                || data.len() > crate::limits::LARGEST_PICTURE
+        }) || (matches!(event, Event::Copy) && !answer.edits.is_empty())
+            || (matches!(event, Event::Cut)
+                && !answer.edits.is_empty()
+                && answer.clipboard.is_none())
+        {
+            return Err(CallError::unusable(format!(
+                "Invalid clipboard reply from {view}."
+            )));
+        }
+        if !answer.is_drawable() {
+            return Err(CallError::unusable(format!(
+                "The view {view} returned invalid drawing data."
+            )));
+        }
+        Ok(answer)
     }
 
     /// The program a `command` hook asked for, if the extension may run it: a name in

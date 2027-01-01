@@ -541,6 +541,99 @@ and another view is named by its id.
 "workbench.editorAssociations": { "*.flow": "default", "*.chart": "flow.diagram" }
 ```
 
+#### Let the view edit its file (API 0.3)
+
+The [board example](../infra/extensions-registry/examples/board) shows the whole extension.
+Run `scripts/build-extension-fixtures.sh`, install the folder `target/extension-fixtures/board`
+with **Extensions: Install Extension from Location…**, and open the example's `example.board`. Click a box to
+select it. Drag the box or its bottom right handle. Double-click or press Enter to rename it,
+and click beside it when the name is done. Backspace deletes it. Undo, Redo and Save act on the open document.
+
+Use the guest crate's `v0_3` feature and set `code.api` to `"0.3"`. Keep `draw` for a read-only
+file. Add these fields to the view that can edit the file.
+
+```json
+"edits": true,
+"actions": [
+  { "id": "board.rename", "title": "Rename Box", "key": "enter", "icon": "pencil",
+    "l10n": { "ru": { "title": "Переименовать блок" } } }
+]
+```
+
+Glint asks about editing at install time and again when an update adds it. Each action is
+a command with an id starting with the extension's id and a dot. It appears in the command
+palette while the view is in front. A binding in `keymap.json` can replace the default.
+Default keys apply only with the keyboard on the canvas. Glint's keys take precedence,
+apart from `ctrl+g` and `ctrl+shift+g`, which Go to Line and the Git tab leave to a view
+with an action on them. A symbol or digit with Shift is written by its key: `shift+1`,
+`cmd+shift+.`.
+
+An action with `"toolbar": true` needs an `icon`. Glint collects those buttons above
+the canvas in manifest order. Give a choice a `group` instead to put it in the style
+menu. Use `l10n.ru.group` for a Russian heading. To make a row of colors, give each
+choice a `swatch` of `#RRGGBB` or `transparent`. Return `enabled` and `on` with each
+action state. The view decides what a click changes and which choices are active.
+
+```json
+"actions": [
+  { "id": "board.box", "title": "Box", "icon": "square", "toolbar": true,
+    "key": "r", "alternateKeys": ["2"], "l10n": { "ru": { "title": "Блок" } } },
+  { "id": "board.blue", "title": "Blue", "group": "Background", "swatch": "#a5d8ff",
+    "l10n": { "ru": { "title": "Голубой", "group": "Фон" } } }
+]
+```
+
+`alternateKeys` lists other defaults for the same action. Rebinding the command
+replaces all its defaults. Glint maps `cmd` to Ctrl on Windows and Linux. A tool can
+use bare 0 and 1 in place of the viewer's zoom keys. An enabled `escape` action may
+finish a series of clicks between presses. Losing a drag still sends `Cancelled`.
+
+The canvas has keys of its own, which an action of the view may take over:
+
+| Key | What it does |
+|---|---|
+| `cmd+=`, `cmd+-`, `cmd+0` | Zoom in, zoom out, 100% (always the canvas's) |
+| `shift+1` | Show the whole drawing |
+| `shift+2`, `shift+3` | Show what the marks are around. `shift+3` also brings a small shape closer |
+| `pageup`, `pagedown`, with Shift | Move by a page up and down, with Shift left and right |
+| `s`, `g` | Open the style menu, when an action has a `group` |
+
+Implement `Extension::edit(view: String, session: u64, event: Event) -> Result<Answer, String>`.
+See [the types](../crates/glint-extension-host/wit/v0.3/extension.wit). One instance serves
+several tabs. Keep a selection or a drag by session and forget it on `Closed`.
+
+- `Opened` gives the name, text and theme. It starts a session, including after a restart.
+  Return the whole picture, its bounds and the order of its layers from back to front.
+- `TextChanged` gives the new text after an outside change, including Undo and Redo. Abandon
+  unfinished gestures. Glint does not echo the view's own edits. `Dark` changes the theme.
+- Pointer positions and bounds are in drawing units. Multiply a distance in screen pixels by
+  `units_per_pixel` to hit a handle. A newer move can take the place of an earlier move.
+  Glint handles scrolling, Space-drag and the middle button. While the answer's cursor is
+  `Grab` a left drag moves the camera too, which makes a hand tool. `Cancelled` ends a gesture.
+- Give a layer a stable id and a standalone SVG with a size. Send only changed layers.
+  Leave out its SVG when only its position changed. List the ids that went away in `removed`
+  and send the full `order` only when it changes. Glint draws the marks above the layers.
+- Each answer describes the cursor, marks, action states and any text field as they are now.
+  A field has an upright rectangle, a font family, size, line height, alignment and a color in
+  `#RRGGBB`. It may have several lines: Enter and Shift+Enter start a new one, and Escape,
+  Cmd+Enter (Ctrl+Enter) or a click elsewhere ends the typing. Tab and Shift+Tab move the selected
+  lines by four spaces. Give `wrap` a width to break long lines at it, for example in a shape. The
+  lines stand together as `align` says, and each starts at the left while the person types.
+  `Typed` gives the whole field, and comes only when the text has changed. Finish the edit on
+  `TypingEnded`.
+- To handle Glint's own clipboard commands, enable the special action states
+  `edit.copy`, `edit.cut` and `edit.paste` in the answer. They need no manifest entries.
+  Only a user paste sends text to the view, with the visible center in drawing units.
+  Only `Copy` and `Cut` can return `clipboard` text (up to 32 MiB). Copy cannot edit the
+  file. Returning no text on Copy asks Glint to copy the picture. A Cut that changes
+  the document must supply the text in the same answer. Glint validates both together.
+  A native text field handles its own clipboard commands.
+- Preview a gesture with layers alone. At release send `edits` for the text you were given,
+  including your own earlier edits. They are ordered, disjoint ranges of UTF-8 bytes.
+  Glint checks the whole list against the same document version before applying it in one
+  undo step. There is no path in an edit. The only host calls while editing are `platform`,
+  `log` and `setting`.
+
 ### Panels
 
 A panel is a tool tab. The extension chooses the sections, rows, labels and actions.
@@ -791,7 +884,8 @@ value as JSON text. An extension reads its own keys only.
 ### Limits, and when it fails
 
 Glint loads the code at its first call. A hook or panel update has 2 seconds of its own
-running, a command 30 and a drawing 10. Waiting for the person or a download does not count.
+running, a command 30 and a drawing 10. An editing view has 2 seconds for a pointer's move and 10
+for every other event. Waiting for the person or a download does not count.
 The memory limit is 256 MiB. A panel can return up to 1 MiB of JSON or 4 KiB of error text.
 
 A call that fails, crashes or runs past a limit is said once, for example "The Lua Tools

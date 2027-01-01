@@ -12,20 +12,23 @@ pub enum Api {
     V0_1,
     /// `glint:extension@0.2.0`: 0.1, and files shown as pictures.
     V0_2,
+    /// `glint:extension@0.3.0`: 0.2, and a view may edit its own file.
+    V0_3,
 }
 
 impl Api {
     /// Every version this host gives, oldest first.
-    pub const ALL: [Api; 2] = [Api::V0_1, Api::V0_2];
+    pub const ALL: [Api; 3] = [Api::V0_1, Api::V0_2, Api::V0_3];
 
     /// The newest version this host gives.
-    pub const NEWEST: Api = Api::V0_2;
+    pub const NEWEST: Api = Api::V0_3;
 
     /// The version as a manifest's `code.api` writes it: `0.1`.
     pub fn name(self) -> &'static str {
         match self {
             Api::V0_1 => "0.1",
             Api::V0_2 => "0.2",
+            Api::V0_3 => "0.3",
         }
     }
 
@@ -34,15 +37,19 @@ impl Api {
     /// A version this host does not give is an error: [`LoadError::NeedsNewerGlint`]
     /// when it is newer than every version here, [`LoadError::UnknownApi`] otherwise.
     pub fn parse(text: &str) -> Result<Api, LoadError> {
+        Self::parse_up_to(text, Self::NEWEST)
+    }
+
+    fn parse_up_to(text: &str, newest: Api) -> Result<Api, LoadError> {
         let wanted = numbers(text);
         if let Some(wanted) = wanted {
-            if let Some(api) = Api::ALL.into_iter().find(|api| api.numbers() == wanted) {
-                return Ok(api);
-            }
-            if wanted > Api::NEWEST.numbers() {
+            if wanted > newest.numbers() {
                 return Err(LoadError::NeedsNewerGlint {
                     api: text.to_string(),
                 });
+            }
+            if let Some(api) = Api::ALL.into_iter().find(|api| api.numbers() == wanted) {
+                return Ok(api);
             }
         }
         Err(LoadError::UnknownApi {
@@ -54,6 +61,7 @@ impl Api {
         match self {
             Api::V0_1 => (0, 1, 0),
             Api::V0_2 => (0, 2, 0),
+            Api::V0_3 => (0, 3, 0),
         }
     }
 }
@@ -78,13 +86,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn editable_views_need_a_newer_glint_than_the_last_release() {
+        assert!(matches!(
+            Api::parse_up_to("0.3", Api::V0_2),
+            Err(LoadError::NeedsNewerGlint { .. })
+        ));
+        assert_eq!(Api::parse("0.3"), Ok(Api::V0_3));
+        assert_eq!(Api::parse("0.3.0"), Ok(Api::V0_3));
+    }
+
+    #[test]
     fn versions_read_as_manifests_and_wit_write_them() {
         assert_eq!(Api::parse("0.1"), Ok(Api::V0_1));
         assert_eq!(Api::parse("0.1.0"), Ok(Api::V0_1));
         assert_eq!(Api::parse("0.2"), Ok(Api::V0_2));
         assert_eq!(Api::parse("0.2.0"), Ok(Api::V0_2));
         assert!(matches!(
-            Api::parse("0.3"),
+            Api::parse("0.4"),
             Err(LoadError::NeedsNewerGlint { .. })
         ));
         assert!(matches!(

@@ -143,6 +143,8 @@ pub const FIELDS: &[(&str, &str)] = &[
     // Code for API 0.2.
     ("contributes.views", "0.12.0"),
     ("contributes.panels", "0.12.0"),
+    // An older Glint cannot run this component even when it only draws.
+    ("code.api 0.3", "0.13.0"),
 ];
 
 /// Ids whose settings keys and commands would stand among Glint's own
@@ -561,6 +563,15 @@ fn first_reader(value: &Value) -> (semver::Version, String) {
         for key in object.keys() {
             consider(key.clone());
         }
+        if value
+            .pointer("/code/api")
+            .and_then(Value::as_str)
+            .is_some_and(|api| {
+                glint_extension_host::Api::parse(api) == Ok(glint_extension_host::Api::V0_3)
+            })
+        {
+            consider("code.api 0.3".into());
+        }
         if let Some(contributes) = object.get("contributes").and_then(Value::as_object) {
             for key in contributes.keys() {
                 consider(format!("contributes.{key}"));
@@ -743,6 +754,7 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
     if let Some(code) = &manifest.code {
         if NAMESPACES.contains(&manifest.id.as_str())
             && !(manifest.commands.is_empty()
+                && manifest.editable_views.values().all(Vec::is_empty)
                 && manifest.panels.is_empty()
                 && manifest.configuration.is_empty())
         {
@@ -1672,6 +1684,17 @@ mod tests {
                 "expected \"{words}\" in {problems:?}"
             ),
         }
+    }
+
+    #[test]
+    fn editable_views_need_the_first_glint_with_api_0_3() {
+        let mut value = serde_json::json!({
+            "code": {"api": "0.3"},
+            "contributes": {"views": [{"edits": true}]}
+        });
+        assert_eq!(first_reader(&value).0, semver::Version::new(0, 13, 0));
+        value["contributes"] = serde_json::json!({});
+        assert_eq!(first_reader(&value).0, semver::Version::new(0, 13, 0));
     }
 
     /// `check` refuses a manifest Glint would not read or would read wrongly, an id that is taken

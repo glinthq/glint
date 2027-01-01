@@ -310,9 +310,9 @@ mod tests {
             })
         );
         assert_eq!(
-            check_import("glint:extension/host@0.3.0", api),
+            check_import("glint:extension/host@0.4.0", api),
             Err(LoadError::NeedsNewerGlint {
-                api: "0.3.0".into()
+                api: "0.4.0".into()
             })
         );
     }

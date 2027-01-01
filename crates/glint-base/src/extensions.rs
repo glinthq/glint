@@ -366,6 +366,13 @@ fn follow(then: fn(&Followers) -> followers::Then, cx: &mut App) {
                     .commands
                     .iter()
                     .map(|c| c.id.clone())
+                    .chain(
+                        manifest
+                            .editable_views
+                            .values()
+                            .flatten()
+                            .map(|a| a.id.clone()),
+                    )
                     .chain(manifest.panels.iter().map(|p| p.id.clone()))
             })
             .collect::<BTreeSet<String>>(),
@@ -375,11 +382,20 @@ fn follow(then: fn(&Followers) -> followers::Then, cx: &mut App) {
     );
 }
 
+// Two groups can legitimately have the same choice, such as a color.
+fn view_label(name: &str, group: Option<&str>, title: &str) -> String {
+    match group {
+        Some(group) => format!("{name}: {group} — {title}"),
+        None => format!("{name}: {title}"),
+    }
+}
+
 fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCommand> + '_ {
     let manifest = &extension.manifest;
     let commands = manifest.commands.iter().map(|command| {
         let category = command.category.as_deref().unwrap_or(&manifest.name);
         ExtensionCommand {
+            view: None,
             id: command.id.clone(),
             extension: manifest.id.clone(),
             label: format!("{category}: {}", command.title),
@@ -389,8 +405,26 @@ fn extension_commands(extension: &Installed) -> impl Iterator<Item = ExtensionCo
             }),
         }
     });
+    let commands = commands.chain(manifest.editable_views.iter().flat_map(
+        move |(view, actions)| {
+            actions.iter().map(move |action| ExtensionCommand {
+                view: Some(view.clone()),
+                id: action.id.clone(),
+                extension: manifest.id.clone(),
+                label: view_label(&manifest.name, action.group.as_deref(), &action.title),
+                label_ru: action.ru.as_ref().map(|title| {
+                    view_label(
+                        &manifest.name,
+                        action.group_ru.as_deref().or(action.group.as_deref()),
+                        title,
+                    )
+                }),
+            })
+        },
+    ));
     commands.chain(manifest.panels.iter().map(|panel| {
         ExtensionCommand {
+            view: None,
             id: panel.id.clone(),
             extension: manifest.id.clone(),
             label: format!("{}: {}", manifest.name, panel.title),

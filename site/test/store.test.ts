@@ -200,3 +200,13 @@ test("what the site has no words for is said", () => {
   ];
   for (const [contributes, rest] of unknown) assert.deepEqual(says(one(contributes, rest)), [more], JSON.stringify([contributes, rest]));
 });
+
+test("editing is disclosed once for each pattern even when another view only shows it", () => {
+  const board = one({ views: [
+    { id: "board.preview", files: ["*.board", "*.plain"] },
+    { id: "board.edit", files: ["*.board"], edits: true },
+  ] }, { code: { wasm: "extension.wasm", api: "0.3" } });
+  assert.deepEqual(says(board).slice(1),
+    ["Shows and changes .board files in a view of its own", "Shows .plain files in a view of its own"]);
+  assert.equal(says(board, "ru")[1], "Показывает и изменяет файлы .board в своём виде");
+});

@@ -62,7 +62,7 @@ esac
 echo "$*" >>"$STUB_FOLDER/tool"
 case "$1" in
   platform) echo linux-x86_64 ;;
-  pack) tar -czf "$3" -C "$2" . ;;
+  pack) COPYFILE_DISABLE=1 tar -czf "$3" -C "$2" . ;;
   public-key) cat "$2" ;;
   publish) touch "$(printf '%s\n' "$@" | sed -n '/--manifest/{n;p;}')" ;;
 esac

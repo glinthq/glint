@@ -314,6 +314,42 @@ impl Workspace {
         let view = self
             .active_editor(cx)
             .and_then(|editor| editor.read(cx).file_view(cx));
+        let active = self.active_file_view(cx);
+        let hub = cx.global::<glint_base::command_hub::CommandHub>();
+        commands.retain_mut(|entry| {
+            let Some(id) = hub
+                .extension_commands()
+                .iter()
+                .find(|command| command.id == entry.id.as_ref())
+                .and_then(|command| command.view.as_deref())
+            else {
+                return true;
+            };
+            let Some(tab) = active.as_ref().map(|tab| tab.read(cx)) else {
+                return false;
+            };
+            if tab.view().id != id || !tab.action_enabled(&entry.id, cx) {
+                return false;
+            }
+            if entry.key.is_none() {
+                entry.key = tab
+                    .view()
+                    .actions
+                    .iter()
+                    .flatten()
+                    .find(|action| action.id == entry.id.as_ref())
+                    .and_then(|action| action.key.as_deref())
+                    .and_then(|key| glint_settings::KeySequence::parse(key).ok())
+                    .map(|key| {
+                        if !glint_theme::platform(cx).is_mac() {
+                            key.cmd_as_ctrl().to_gpui().into()
+                        } else {
+                            key.to_gpui().into()
+                        }
+                    });
+            }
+            true
+        });
         commands.retain_mut(|entry| match entry.id.as_ref() {
             TEXT_COMMAND => {
                 if binary {
@@ -332,6 +368,21 @@ impl Workspace {
             }
             _ => true,
         });
+    }
+
+    /// Pending input must reach the document before the last tab goes.
+    pub(super) fn finish_view_input(
+        &self,
+        item: EntityId,
+        cx: &mut App,
+    ) -> Option<gpui_kit::Task<anyhow::Result<()>>> {
+        let tab = self
+            .items_of::<ExtensionView>(cx)
+            .into_iter()
+            .find(|v| v.entity_id() == item)?;
+        tab.read(cx)
+            .has_pending_input()
+            .then(|| tab.update(cx, |tab, cx| tab.finish_input(cx)))
     }
 
     /// Whether `item` shows `document`, as text or as a view of it (its diff is another tab).

@@ -327,6 +327,11 @@ pub(crate) trait ExtensionsWindow: Sized + 'static {
     /// accepted). `asked`: the person asked (a notification says how it
     /// ended); an auto-update is silent.
     fn install_from_store(&mut self, id: &str, asked: bool, cx: &mut Context<Self>) {
+        let why = if asked { Why::Asked } else { Why::AutoUpdate };
+        self.install_for(id, why, cx);
+    }
+
+    fn install_for(&mut self, id: &str, why: Why, cx: &mut Context<Self>) {
         let Some(root) = extensions::glint_extensions_dir(cx) else {
             self.ext_notify(
                 Notification::info("Extensions need a data folder")
@@ -345,7 +350,6 @@ pub(crate) trait ExtensionsWindow: Sized + 'static {
             );
             return;
         };
-        let why = if asked { Why::Asked } else { Why::AutoUpdate };
         install_from_store(id, why, root, system, Some(asker(cx)), cx);
     }
 
@@ -791,6 +795,9 @@ pub(crate) trait ExtensionsWindow: Sized + 'static {
                             && !glint_extensions_ui::connectors::is_installed(&id, cx) =>
                     {
                         self.ext_install_connector(&id, window, cx)
+                    }
+                    StoreAction::ReviewedUpdate { id, archive } => {
+                        self.install_for(&id, Why::Reviewed { archive }, cx)
                     }
                     StoreAction::Install(id) | StoreAction::Update(id) => {
                         self.install_from_store(&id, true, cx)

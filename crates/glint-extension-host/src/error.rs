@@ -122,6 +122,8 @@ pub enum CallError {
     /// It stopped three times within ten minutes earlier, and stays off until Glint
     /// restarts.
     Off,
+    /// No session in this instance. Reopen it with the current text of the document.
+    SessionLost,
     /// It answered with an error of its own: its words.
     Failed(String),
     /// It answered with something Glint cannot use: a hook's options that are not JSON,
@@ -168,6 +170,7 @@ impl CallError {
                     format!("The {name} extension stopped: {why}.")
                 }
             }
+            CallError::SessionLost => format!("The {name} extension needs to reopen the view."),
             CallError::Off => format!(
                 "The {name} extension is off until Glint restarts: it stopped three times in \
                  ten minutes."
@@ -188,6 +191,7 @@ impl fmt::Display for CallError {
                 Stop::Memory { limit } => write!(f, "stopped: it used more than {limit} bytes"),
                 Stop::Trap { message } => write!(f, "stopped: {message}"),
             },
+            CallError::SessionLost => f.write_str("the view needs to be opened again"),
             CallError::Off => f.write_str("off until Glint restarts"),
             CallError::Failed(message) | CallError::Refused(message) => f.write_str(message),
             CallError::Unusable(reason) => f.write_str(reason),

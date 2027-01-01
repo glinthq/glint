@@ -183,8 +183,16 @@ export function sentences(extension: Extension, system: Target, lang: CatalogLan
     }
   }
   // The ending when a pattern is one ("*.excalidraw"), else the pattern: glint/permissions.rs, files_of.
-  const files = all("views").flatMap((view) => strings(view.files)).map((it) => (/^\*\.[^*?]*$/.test(it) ? it.slice(1) : it));
-  for (const pattern of new Set(files)) out.push(say("Shows {files} files in a view of its own", { files: pattern }));
+  const files = new Map<string, boolean>();
+  for (const view of all("views")) {
+    for (const name of strings(view.files)) {
+      const pattern = /^\*\.[^*?]*$/.test(name) ? name.slice(1) : name;
+      files.set(pattern, view.edits === true || files.get(pattern) === true);
+    }
+  }
+  for (const [pattern, edits] of files) {
+    out.push(say(edits ? "Shows and changes {files} files in a view of its own" : "Shows {files} files in a view of its own", { files: pattern }));
+  }
   const labels = (name: string) => all(name).map((it) => text(it.label) || text(it.id)).join(", ");
   if (all("themes").length) out.push(say("Color themes: {names}", { names: labels("themes") }));
   if (all("iconThemes").length) out.push(say("File icon themes: {names}", { names: labels("iconThemes") }));

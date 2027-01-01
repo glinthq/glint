@@ -12,6 +12,7 @@ mod chat_tools;
 mod child_chats;
 mod codex_commands;
 mod copies;
+mod editable_views;
 mod editor;
 mod extension_panels;
 mod extensions;
@@ -45,6 +46,7 @@ const LIGHT: &[&[&str]] = &[
     window::LIGHT,
     popups::LIGHT,
     files::LIGHT,
+    editable_views::LIGHT,
     file_views::LIGHT,
     chat::LIGHT,
     agents::LIGHT,
@@ -81,6 +83,7 @@ pub(crate) fn all(demo: &Demo) -> Vec<Scene> {
     scenes.extend(window::scenes(demo));
     scenes.extend(popups::scenes(demo));
     scenes.extend(files::scenes(demo));
+    scenes.extend(editable_views::scenes());
     scenes.extend(file_views::scenes(demo));
     scenes.extend(chat::scenes(demo));
     scenes.extend(agents::scenes(demo));
@@ -152,6 +155,28 @@ mod tests {
             open_files: Arc::new(|_, _, _| {}),
         };
         all(&demo).into_iter().map(|scene| scene.name).collect()
+    }
+
+    #[test]
+    fn editable_views_show_each_state_in_both_themes() {
+        let all = names();
+        for state in ["selected", "resizing", "writing", "stopped"] {
+            for prefix in ["", "win-", "linux-", "ru-"] {
+                let name = format!("{prefix}editable-view-{state}");
+                assert!(all.contains(&name.as_str()) && in_light(&name), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn editable_tools_show_the_style_menu_and_a_narrow_tab_in_both_themes() {
+        let all = names();
+        for state in ["tools", "styles", "tools-400"] {
+            for prefix in ["", "win-", "linux-", "ru-"] {
+                let name = format!("{prefix}editable-view-{state}");
+                assert!(all.contains(&name.as_str()) && in_light(&name), "{name}");
+            }
+        }
     }
 
     /// Two scenes of one name would write one picture over the other.

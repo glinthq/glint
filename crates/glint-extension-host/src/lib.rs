@@ -1,7 +1,7 @@
 //! # glint-extension-host
 //!
 //! Runs the code in Glint's extensions: WebAssembly components built for Glint's extension API,
-//! `glint:extension@0.1.0` and `@0.2.0` (`wit/`).
+//! `glint:extension@0.1.0`, `@0.2.0` and `@0.3.0` (`wit/`).
 //!
 //! - **No native code.** Cranelift compiles a component to Pulley's bytecode and
 //!   wasmtime's interpreter runs it, so the notarized macOS app needs no JIT
@@ -13,7 +13,7 @@
 //! - **One thread per extension.** Each extension's instance lives on its own std thread,
 //!   started on its first call; a call returns a [`Reply`] at once, and the caller never
 //!   waits on the extension unless it asks to. No async runtime.
-//! - **Limits.** A hook may run 2 s, a picture 10 s and a command 30 s of its own time (waiting for the
+//! - **Limits.** A hook may run 2 s, a picture or an edit 10 s and a command 30 s of its own time (waiting for the
 //!   person or a download is not counted), and an extension may use 256 MB ([`Limits`]).
 //!   A stop drops the instance and the next call starts a new one; the third stop in ten
 //!   minutes leaves the extension off until Glint restarts.
@@ -93,6 +93,7 @@ mod services;
 mod state;
 mod v0_1;
 mod v0_2;
+mod v0_3;
 mod wasi;
 
 use std::path::{Path, PathBuf};
@@ -114,6 +115,10 @@ pub use info::{
 pub use limits::Limits;
 pub use load::WASMTIME_VERSION;
 pub use services::{ServiceError, Services};
+pub use v0_3::{
+    ActionState, Align, Answer, Button, Cursor, EditFile, EditText, Event, Layer, Line, Mark,
+    Paste, Phase, Point, Pointer, Rect, TextField,
+};
 
 use clock::Clock;
 use instance::InstancePre;
@@ -220,6 +225,7 @@ impl Host {
         wasi::add_to_linker(&mut linker).map_err(host_error)?;
         v0_1::add_to_linker(&mut linker).map_err(host_error)?;
         v0_2::add_to_linker(&mut linker).map_err(host_error)?;
+        v0_3::add_to_linker(&mut linker).map_err(host_error)?;
         let clock = if options.manual_clock {
             Clock::manual(&engine)
         } else {
@@ -400,6 +406,27 @@ impl Extension {
     pub fn draw(&self, view: &str, file: ViewFile) -> Reply<Picture> {
         let view = view.to_string();
         self.submit(move |runner| runner.draw(&view, file))
+    }
+
+    /// Sends one event to an editable view, on the extension's lasting thread.
+    /// Each tab starts its own `session` with [`Event::Opened`]. Send that again
+    /// after [`CallError::SessionLost`] and [`Event::Closed`] when the tab goes.
+    /// The caller checks and applies the answer's edits to that document only.
+    pub fn edit(&self, view: &str, session: u64, event: Event) -> Reply<Answer> {
+        self.edit_while(view, session, event, || true)
+    }
+
+    /// Checks that the tab and its registration still allow this call
+    /// after any command waiting ahead of it on the extension's thread.
+    pub fn edit_while(
+        &self,
+        view: &str,
+        session: u64,
+        event: Event,
+        allowed: impl Fn() -> bool + Send + 'static,
+    ) -> Reply<Answer> {
+        let view = view.to_owned();
+        self.submit(move |runner| runner.edit(&view, session, event, allowed))
     }
 
     /// Runs the pure panel export with a host-provided snapshot. The caller

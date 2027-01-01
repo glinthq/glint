@@ -1,0 +1,5 @@
+[
+  {"x": 24, "y": 32, "width": 184, "height": 80, "text": "Design"},
+  {"x": 264, "y": 32, "width": 184, "height": 80, "text": "Build"},
+  {"x": 144, "y": 168, "width": 184, "height": 80, "text": "Review"}
+]

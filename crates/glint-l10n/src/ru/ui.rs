@@ -8,6 +8,7 @@
 /// `(context, English, Russian)`.
 pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     // ----- Menus: the menu bar (macOS) and ☰ (Windows, Linux) -----
+    ("", "Drawing style", "Стиль рисования"),
     ("", "About Glint", "О программе Glint"),
     ("", "Check for Updates…", "Проверить наличие обновлений…"),
     ("", "Settings…", "Параметры…"),
@@ -1218,6 +1219,46 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
         "",
         "Show {files} files in a view of its own",
         "показывать файлы {files} в своём виде",
+    ),
+    (
+        "",
+        "Shows and changes {files} files in a view of its own",
+        "Показывает и изменяет файлы {files} в своём виде",
+    ),
+    (
+        "",
+        "Show and change {files} files in a view of its own",
+        "показывать и изменять файлы {files} в своём виде",
+    ),
+    (
+        "",
+        "The file changed before the view could apply its edits.",
+        "Файл изменился, пока расширение готовило правки.",
+    ),
+    (
+        "",
+        "The view returned invalid edits. The file is unchanged.",
+        "Расширение вернуло некорректные правки. Файл остался без изменений.",
+    ),
+    (
+        "",
+        "The view restarted before it could save this text: {text}",
+        "Расширение перезапустилось и не успело сохранить текст «{text}».",
+    ),
+    (
+        "",
+        "The {name} extension stopped: it crashed.",
+        "Расширение {name} остановлено из-за сбоя.",
+    ),
+    (
+        "",
+        "The {name} extension stopped: it ran past its time.",
+        "Расширение {name} остановлено: превышено время выполнения.",
+    ),
+    (
+        "",
+        "The {name} extension stopped: it used more than {size} MB of memory.",
+        "Расширение {name} остановлено: оно использовало больше {size} МБ памяти.",
     ),
     // What a connector does.
     (

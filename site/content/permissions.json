@@ -23,6 +23,7 @@
   "Lets you answer chat questions from the panel": "Позволяет отвечать на вопросы чатов из панели",
   "Keeps panel data on this device": "Сохраняет данные панели на этом устройстве",
   "Shows panel notifications": "Показывает уведомления панели",
+  "Shows and changes {files} files in a view of its own": "Показывает и изменяет файлы {files} в своём виде",
   "Shows {files} files in a view of its own": "Показывает файлы {files} в своём виде",
   "it": "его",
   "it with Node.js": "его через Node.js",

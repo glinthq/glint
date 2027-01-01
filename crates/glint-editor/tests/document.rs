@@ -363,3 +363,41 @@ fn save_refuses_to_overwrite_an_external_change(cx: &mut TestAppContext) {
     finish(save, cx).expect("re-create");
     assert_eq!(fs::read_to_string(&path).expect("read"), "again\n");
 }
+
+#[gpui::test]
+fn history_without_a_focused_text_editor(cx: &mut TestAppContext) {
+    let doc = cx.update(|cx| cx.new(|cx| Document::new("ab", None, cx)));
+    doc.update(cx, |doc, cx| {
+        let edits = ChangeSet::from_edits([(0..1, "one"), (1..2, "two")]).unwrap();
+        assert!(doc.edit(edits, cx));
+        assert!(doc.undo(cx));
+        assert_eq!(doc.text().to_string(), "ab");
+        assert!(doc.redo(cx));
+        assert_eq!(doc.text().to_string(), "onetwo");
+        doc.set_read_only(true, cx);
+        assert!(!doc.undo(cx));
+        assert_eq!(doc.text().to_string(), "onetwo");
+    });
+}
+
+#[gpui::test]
+fn watching_permissions_preserves_unsaved_text(cx: &mut TestAppContext) {
+    let dir = TempDir::new();
+    let path = dir.file("plan.board", b"original");
+    let (doc, _) = open(cx, &path);
+    doc.update(cx, |doc, cx| doc.set_text("draft", cx));
+    let original = fs::metadata(&path).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    for permissions in [readonly, original] {
+        let expected = permissions.readonly();
+        fs::set_permissions(&path, permissions).unwrap();
+        doc.update(cx, |doc, cx| doc.check_disk(cx));
+        cx.run_until_parked();
+        doc.read_with(cx, |doc, _| {
+            assert_eq!(doc.disk_state().readonly, expected);
+            assert!(!doc.has_conflict());
+            assert_eq!(doc.text().to_string(), "draft");
+        });
+    }
+}

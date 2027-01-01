@@ -6,7 +6,7 @@ use wasmtime::{Result, Store};
 
 use crate::state::State;
 use crate::v0_1::{Answer, types};
-use crate::{Api, Picture, ViewFile, v0_1, v0_2};
+use crate::{Api, Event, Picture, ViewFile, v0_1, v0_2, v0_3};
 
 // The optional export is a second world. Ordinary components need neither its
 // bindings nor a new version of either existing extension interface.
@@ -22,6 +22,7 @@ mod panels {
 pub(crate) enum InstancePre {
     V0_1(v0_1::BindingsPre<State>),
     V0_2(v0_2::BindingsPre<State>),
+    V0_3(v0_3::BindingsPre<State>),
 }
 
 impl InstancePre {
@@ -35,14 +36,17 @@ impl InstancePre {
     ) -> Result<Self> {
         let pre = linker.instantiate_pre(component)?;
         if panels {
-            if api != Api::V0_2 {
-                return Err(wasmtime::Error::msg("panels need extension API 0.2"));
+            if api == Api::V0_1 {
+                return Err(wasmtime::Error::msg(
+                    "panels need extension API 0.2 or newer",
+                ));
             }
             panels::PanelPre::new(pre.clone())?;
         }
         Ok(match api {
             Api::V0_1 => InstancePre::V0_1(v0_1::BindingsPre::new(pre)?),
             Api::V0_2 => InstancePre::V0_2(v0_2::BindingsPre::new(pre)?),
+            Api::V0_3 => InstancePre::V0_3(v0_3::BindingsPre::new(pre)?),
         })
     }
 
@@ -55,6 +59,12 @@ impl InstancePre {
                 Instance::V0_2(bindings, Some(panels::Panel::new(store, &instance)?))
             }
             InstancePre::V0_2(pre) => Instance::V0_2(pre.instantiate(store)?, None),
+            InstancePre::V0_3(pre) if panel => {
+                let instance = pre.instance_pre().instantiate(&mut *store)?;
+                let bindings = v0_3::Bindings::new(&mut *store, &instance)?;
+                Instance::V0_3(bindings, Some(panels::Panel::new(store, &instance)?))
+            }
+            InstancePre::V0_3(pre) => Instance::V0_3(pre.instantiate(store)?, None),
         })
     }
 }
@@ -63,6 +73,7 @@ impl InstancePre {
 pub(crate) enum Instance {
     V0_1(v0_1::Bindings),
     V0_2(v0_2::Bindings, Option<panels::Panel>),
+    V0_3(v0_3::Bindings, Option<panels::Panel>),
 }
 
 impl Instance {
@@ -73,7 +84,9 @@ impl Instance {
         input: &str,
     ) -> Result<Answer<String>> {
         match self {
-            Self::V0_2(_, Some(panel)) => panel.call_update_panel(store, id, input),
+            Self::V0_2(_, Some(panel)) | Self::V0_3(_, Some(panel)) => {
+                panel.call_update_panel(store, id, input)
+            }
             _ => Err(wasmtime::Error::msg("no panel export")),
         }
     }
@@ -87,6 +100,7 @@ impl Instance {
         match self {
             Instance::V0_1(it) => it.call_language_server_command(store, server, project),
             Instance::V0_2(it, _) => it.call_language_server_command(store, server, project),
+            Instance::V0_3(it, _) => it.call_language_server_command(store, server, project),
         }
     }
 
@@ -101,6 +115,9 @@ impl Instance {
                 it.call_language_server_initialization_options(store, server, project)
             }
             Instance::V0_2(it, _) => {
+                it.call_language_server_initialization_options(store, server, project)
+            }
+            Instance::V0_3(it, _) => {
                 it.call_language_server_initialization_options(store, server, project)
             }
         }
@@ -119,6 +136,9 @@ impl Instance {
             Instance::V0_2(it, _) => {
                 it.call_language_server_workspace_configuration(store, server, project)
             }
+            Instance::V0_3(it, _) => {
+                it.call_language_server_workspace_configuration(store, server, project)
+            }
         }
     }
 
@@ -131,6 +151,7 @@ impl Instance {
         match self {
             Instance::V0_1(it) => it.call_run_command(store, id, args),
             Instance::V0_2(it, _) => it.call_run_command(store, id, args),
+            Instance::V0_3(it, _) => it.call_run_command(store, id, args),
         }
     }
 
@@ -148,6 +169,24 @@ impl Instance {
                 let answer = it.call_draw(store, view, &v0_2::ViewFile { name, text, dark })?;
                 Ok(Some(answer.map(|picture| Picture { svg: picture.svg })))
             }
+            Instance::V0_3(it, _) => {
+                let ViewFile { name, text, dark } = file;
+                let answer = it.call_draw(store, view, &v0_3::EditFile { name, text, dark })?;
+                Ok(Some(answer.map(|picture| Picture { svg: picture.svg })))
+            }
+        }
+    }
+
+    pub(crate) fn edit(
+        &self,
+        store: &mut Store<State>,
+        view: &str,
+        session: u64,
+        event: &Event,
+    ) -> Result<Answer<v0_3::Answer>> {
+        match self {
+            Instance::V0_3(it, _) => it.call_edit(store, view, session, event),
+            _ => Err(wasmtime::Error::msg("no edit export")),
         }
     }
 }

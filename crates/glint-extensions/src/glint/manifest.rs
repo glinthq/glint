@@ -27,7 +27,7 @@ use serde_json::Value;
 
 pub use code::{
     Code, CommandContribution, CommandNames, ConfigurationKey, PanelAccess, PanelContribution,
-    ViewContribution, is_panel_id, name_fits,
+    ViewAction, ViewContribution, is_panel_id, name_fits,
 };
 pub use glint_extension_host::{Hook, Permissions};
 
@@ -189,6 +189,8 @@ pub struct Manifest {
     pub commands: Vec<CommandContribution>,
     /// The files its code shows as pictures.
     pub views: Vec<ViewContribution>,
+    /// Editable views by id. An entry with no actions still accepts gestures.
+    pub editable_views: BTreeMap<String, Vec<ViewAction>>,
     /// Native side panels this extension contributes.
     pub panels: Vec<PanelContribution>,
     /// The settings keys its code reads.
@@ -953,6 +955,7 @@ impl<'a> Reader<'a> {
             permissions,
             commands: Vec::new(),
             views: Vec::new(),
+            editable_views: BTreeMap::new(),
             panels: Vec::new(),
             configuration: Vec::new(),
         };
@@ -1107,11 +1110,16 @@ impl<'a> Reader<'a> {
         if let Some(prop) = fields.get("views") {
             self.needs_drawing(manifest.code.as_ref(), prop)?;
             for item in self.list(prop)? {
-                let view = self.view(item, &manifest.id)?;
-                if manifest.views.iter().any(|known| known.id == view.id) {
+                let (view, actions) = self.view(item, manifest)?;
+                if manifest.views.iter().any(|known| known.id == view.id)
+                    || manifest.has_view_action(&view.id)
+                {
                     return Err(
                         self.error(range_of(item), format!("`{}` is written twice", view.id))
                     );
+                }
+                if let Some(actions) = actions {
+                    manifest.editable_views.insert(view.id.clone(), actions);
                 }
                 manifest.views.push(view);
             }
@@ -1119,7 +1127,7 @@ impl<'a> Reader<'a> {
         if let Some(prop) = fields.get("panels") {
             self.needs_code(manifest.code.as_ref(), prop)?;
             if manifest.code.as_ref().is_some_and(|c| {
-                glint_extension_host::Api::parse(&c.api) != Ok(glint_extension_host::Api::V0_2)
+                glint_extension_host::Api::parse(&c.api) == Ok(glint_extension_host::Api::V0_1)
             }) {
                 return Err(self.error(name_range(prop), "`panels` require extension API 0.2"));
             }
@@ -1136,6 +1144,7 @@ impl<'a> Reader<'a> {
                     .commands
                     .iter()
                     .any(|command| command.id == panel.id)
+                    || manifest.has_view_action(&panel.id)
                     || manifest.views.iter().any(|view| view.id == panel.id)
                     || manifest.panels.iter().any(|known| known.id == panel.id)
                 {
@@ -2589,6 +2598,281 @@ mod tests {
         ))
     }
 
+    #[test]
+    fn editable_views_have_localized_actions() {
+        let dir = Path::new("/ext/xx");
+        let manifest = Manifest::parse(
+            dir,
+            &viewer(
+                "0.3",
+                r#""views": [
+                    { "id": "xx.board", "title": "Board", "files": ["*.board"], "edits": true,
+                      "actions": [{ "id": "xx.rename", "title": "Rename", "key": "enter",
+                                  "icon": "pencil", "l10n": { "ru": { "title": "Переименовать" } } },
+                                  { "id": "xx.move", "title": "Move left", "key": "shift+left" }] },
+                    { "id": "xx.simple", "title": "Simple", "files": ["*.simple"], "edits": true },
+                    { "id": "xx.photo", "title": "Photo", "files": ["*.photo"] }]"#,
+            ),
+            &test_host(),
+        ).expect("a view for API 0.3");
+        assert_eq!(manifest.views.len(), 3);
+        let info = manifest.code_info(dir).expect("code");
+        assert!(info.commands.is_empty());
+        assert_eq!(info.editable_views, ["xx.board", "xx.simple"]);
+        assert!(manifest.editable_views["xx.simple"].is_empty());
+        assert_eq!(
+            manifest.editable_views["xx.board"][0],
+            ViewAction {
+                id: "xx.rename".into(),
+                title: "Rename".into(),
+                ru: Some("Переименовать".into()),
+                icon: Some("pencil".into()),
+                key: Some("enter".into()),
+                alternate_keys: Vec::new(),
+                toolbar: false,
+                group: None,
+                group_ru: None,
+                swatch: None,
+            }
+        );
+    }
+
+    fn toolbar(actions: &str) -> String {
+        viewer(
+            "0.3",
+            &format!(
+                r#""views": [{{
+                    "id": "xx.view", "title": "Board", "files": ["*.board"], "edits": true,
+                    "actions": [{actions}]
+                }}]"#
+            ),
+        )
+    }
+
+    #[test]
+    fn view_toolbar_reads_tools_and_localized_choices() {
+        let text = toolbar(
+            r##"{ "id": "xx.select", "title": "Select", "toolbar": true, "icon": "mouse-pointer-2",
+                  "key": "v", "alternateKeys": ["1", "shift+ctrl+a"] },
+                { "id": "xx.red", "title": "Red", "group": "Stroke", "swatch": "#cc0011",
+                  "l10n": { "ru": { "title": "Красный", "group": "Обводка" } } },
+                { "id": "xx.none", "title": "None", "group": "Fill", "swatch": "transparent" },
+                { "id": "xx.fill", "title": "Solid", "group": "Fill" },
+                { "id": "xx.front", "title": "Bring to front", "key": "cmd+]", "alternateKeys": ["ctrl+]"] },
+                { "id": "xx.back", "title": "Send to back", "key": "cmd+[", "alternateKeys": ["ctrl+["] },
+                { "id": "xx.smaller", "title": "Smaller", "key": "cmd+shift+,", "alternateKeys": ["cmd+shift+."] }"##,
+        );
+        let manifest = Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("tools");
+        let actions = &manifest.editable_views["xx.view"];
+        assert_eq!(actions.len(), 7);
+        assert_eq!(actions[0].key.as_deref(), Some("v"));
+        assert_eq!(actions[0].alternate_keys, ["1", "ctrl+shift+a"]);
+        assert!(actions[0].toolbar);
+        assert_eq!(actions[1].ru.as_deref(), Some("Красный"));
+        assert_eq!(actions[1].group.as_deref(), Some("Stroke"));
+        assert_eq!(actions[1].group_ru.as_deref(), Some("Обводка"));
+        assert_eq!(actions[1].swatch.as_deref(), Some("#cc0011"));
+        assert_eq!(actions[2].swatch.as_deref(), Some("transparent"));
+        assert!(actions[3].swatch.is_none());
+        assert_eq!(actions[4].key.as_deref(), Some("cmd+]"));
+        assert_eq!(actions[4].alternate_keys, ["ctrl+]"]);
+        assert_eq!(actions[5].key.as_deref(), Some("cmd+["));
+        assert_eq!(actions[5].alternate_keys, ["ctrl+["]);
+        assert_eq!(actions[6].key.as_deref(), Some("shift+cmd+,"));
+        assert_eq!(actions[6].alternate_keys, ["shift+cmd+."]);
+    }
+
+    #[test]
+    fn view_toolbar_names_only_bundled_icons() {
+        for icon in [
+            "mouse-pointer-2",
+            "square",
+            "diamond",
+            "circle",
+            "move-up-right",
+            "minus",
+            "pencil",
+            "type",
+            "eraser",
+            "palette",
+            "hand",
+            "lock",
+            "frame",
+            "sticky-note",
+            "paint-bucket",
+        ] {
+            let text = toolbar(&format!(
+                r#"{{ "id": "xx.draw", "title": "Draw", "icon": "{icon}", "toolbar": true }}"#
+            ));
+            Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("a bundled icon");
+        }
+    }
+
+    #[test]
+    fn view_toolbar_reports_each_mistake_at_its_source() {
+        for (extra, why) in [
+            (r#""toolbar": ˇ1"#, "`toolbar` must be true or false"),
+            (r#"ˇ"toolbar": true"#, "`toolbar` requires an icon"),
+            (
+                r#""toolbar": true, "icon": "square", ˇ"group": "Style""#,
+                "a toolbar action cannot also be in a group",
+            ),
+            (r#""group": ˇ" ""#, "`group` is empty"),
+            (r#""group": ˇ"two\nlines""#, "`group` is one line"),
+            (
+                r#""l10n": { "ru": { "title": "Вид", ˇ"group": "Цвет" } }"#,
+                "`l10n.ru.group` requires a group",
+            ),
+            (
+                r#""icon": ˇ"../../tool.svg""#,
+                "unknown view action icon `../../tool.svg`",
+            ),
+            (r#"ˇ"swatch": "transparent""#, "`swatch` requires a group"),
+            (
+                r#""group": "Stroke", "swatch": ˇ"red""#,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (
+                r##""group": "Stroke", "swatch": ˇ"#12FGae""##,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (
+                r##""group": "Stroke", "swatch": ˇ"#ff0011ff""##,
+                "`swatch` must be #rrggbb or transparent",
+            ),
+            (r#""alternateKeys": ˇ"1""#, "`alternateKeys` must be a list"),
+            (
+                r#""alternateKeys": [ˇ1]"#,
+                "each of `alternateKeys` must be a string",
+            ),
+            (
+                r#""alternateKeys": [ˇ"bad-key"]"#,
+                "`bad-key` is not a view shortcut",
+            ),
+            (
+                r#""key": "r", "alternateKeys": ["2", ˇ"r"]"#,
+                "`r` is written twice",
+            ),
+            (
+                r#""alternateKeys": ["shift+alt+t", ˇ"alt+shift+t"]"#,
+                "`alt+shift+t` is written twice",
+            ),
+            (
+                r#""alternateKeys": ["1"] }, { "id": "xx.other", "title": "Other", "key": ˇ"1""#,
+                "`1` is written twice",
+            ),
+            (
+                r#""key": "a" }, { "id": "xx.other", "title": "Other", "alternateKeys": [ˇ"a"]"#,
+                "`a` is written twice",
+            ),
+        ] {
+            refused_at(
+                &toolbar(&format!(
+                    r#"{{ "id": "xx.tool", "title": "Tool", {extra} }}"#
+                )),
+                why,
+            );
+        }
+    }
+
+    #[test]
+    fn editable_views_can_coexist_with_panels_but_cannot_shadow_their_commands() {
+        let text = viewer(
+            "0.3",
+            r#""views": [{
+            "id": "xx.view", "title": "Board", "files": ["*.board"], "edits": true,
+            "actions": [{ "id": "xx.name", "title": "Rename" }]
+        }], "panels": [{ "id": "xx.panel", "title": "Board" }]"#,
+        );
+        let manifest = Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("both");
+        assert_eq!(manifest.panels.len(), 1);
+        let clash = text.replace(r#"{ "id": "xx.panel""#, r#"ˇ{ "id": "xx.name""#);
+        refused_at(&clash, "`xx.name` is written twice");
+    }
+
+    #[test]
+    fn editable_views_take_each_shortcut_once() {
+        let text = viewer(
+            "0.3",
+            r#""views": [{
+            "id": "xx.view", "title": "Board", "files": ["*.board"], "edits": true,
+            "actions": [
+                { "id": "xx.one", "title": "First", "key": "ctrl+shift+a" },
+                { "id": "xx.two", "title": "Second", "key": ˇ"shift+ctrl+a" }
+            ]
+        }]"#,
+        );
+        refused_at(&text, "`shift+ctrl+a` is written twice");
+    }
+
+    #[test]
+    fn editable_views_refuse_bad_actions_at_their_source() {
+        let board = |api: &str, extra: &str| {
+            viewer(
+                api,
+                &format!(
+                    r#""views": [{{ "id": "xx.board", "title": "Board", "files": ["*.board"],
+                {extra} }}]"#
+                ),
+            )
+        };
+        refused_at(
+            &board("0.2", r#"ˇ"edits": true"#),
+            "`edits` requires extension API 0.3",
+        );
+        refused_at(
+            &board("0.3", r#""edits": ˇ1"#),
+            "`edits` must be true or false",
+        );
+        refused_at(
+            &board("0.3", r#"ˇ"actions": []"#),
+            "`actions` requires `edits` set to true",
+        );
+        for (fields, message) in [
+            (
+                r#""id": ˇ"other.go""#,
+                "a view action id must start with `xx.` and fit in 128 bytes",
+            ),
+            (r#""id": ˇ"xx.board""#, "`xx.board` is written twice"),
+            (
+                r#""id": "xx.go", "icon": ˇ"missing""#,
+                "unknown view action icon `missing`",
+            ),
+            (
+                r#""id": "xx.go", "key": ˇ"shift++left""#,
+                "`shift++left` is not a view shortcut",
+            ),
+            (
+                r#""id": "xx.go", "key": ˇ"ctrl+invalid""#,
+                "`ctrl+invalid` is not a view shortcut",
+            ),
+            (
+                r#""id": "xx.go"}, { "title": "Again", "id": ˇ"xx.go""#,
+                "`xx.go` is written twice",
+            ),
+        ] {
+            refused_at(
+                &board(
+                    "0.3",
+                    &format!(
+                        r#""edits": true, "actions": [
+                  {{ "title": "Go", {fields} }}]"#
+                    ),
+                ),
+                message,
+            );
+        }
+        refused_at(
+            &viewer(
+                "0.3",
+                r#""commands": [{"id": "xx.go", "title": "Go"}],
+            "views": [{"id": "xx.board", "title": "Board", "files": ["*.board"], "edits": true,
+                       "actions": [{"id": ˇ"xx.go", "title": "Go"}]}]"#,
+            ),
+            "`xx.go` is written twice",
+        );
+    }
+
     /// A view read into its type and into what the host is told.
     #[test]
     fn views_are_read() {
@@ -2740,7 +3024,7 @@ mod tests {
         // Code built for a later extension API. (This version's fields read: `reads_code`.)
         assert_eq!(
             refused(&with(
-                r#""code": { "wasm": "extension.wasm", "api": "0.3" }"#
+                r#""code": { "wasm": "extension.wasm", "api": "0.4" }"#
             )),
             "Needs a newer Glint"
         );
