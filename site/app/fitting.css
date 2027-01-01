@@ -235,11 +235,17 @@
     scroll-margin-top: 156px;
   }
 }
-/* The longest words go in one line here too. */
+/* The longest words go in one line here too, with Windows' keys, which are the wider. */
 @container (max-width: 960px) {
+  .x-split {
+    grid-template-columns: minmax(0, 9fr) minmax(0, 21fr);
+  }
   .page .x-below p,
   .page .x-below p :is(kbd, code) {
     font-size: 12px;
+  }
+  .x-below .keys > span {
+    gap: 0;
   }
 }
 /* On a phone the window is at the top, and the list goes under it. */

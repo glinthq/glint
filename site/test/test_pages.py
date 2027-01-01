@@ -1009,8 +1009,8 @@ class Pages(SiteTest):
             self.assertEqual(badges, {**dict.fromkeys(connectors, t["badge_oauth"]), "github": t["badge_token"],
                                       **dict.fromkeys(("context7", "playwright", "chrome-devtools"), t["badge_none"])})
             self.assertIn(t["owners"], page.text())
-            self.assertIn("⇧⌘X", page.find("kbd").text())
-        self.assertIn("Ctrl+Shift+X", self.page(CATALOG, system="windows").find("kbd").text())
+            self.assertEqual("⇧⌘X", page.find(".keys").text())
+        self.assertEqual("Ctrl+Shift+X", self.page(CATALOG, system="windows").find(".keys").text())
         ids = json.loads((SITE / "content" / "language-ids.json").read_text(encoding="utf-8"))
         self.assertEqual(ids, syntax.language_ids(), "run build_assets.py assets")
         self.assertEqual(list(CATALOG_TEXTS["en"]), list(CATALOG_TEXTS["ru"]))

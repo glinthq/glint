@@ -49,7 +49,7 @@ parts it has no use for are outside `parts.css`: `.title` and `.facts` in `pages
 | A card, with room inside or without; the points under a section | `cardVariants`, `Cards` | `.box`, `.pad` |
 | A chip, a chip to pick, a badge | `Badge` | `.chip`, `.chips`, `.badge` |
 | A logo or a letter in its place | `Tile` | `.mk` |
-| A command with its Copy button, a key | `CommandLine`, `Kbd` | `.cmd`, `kbd` |
+| A command with its Copy button; a chord, each key in a cap of its own | `CommandLine`, `keycaps` | `.cmd`, `.keys`, `kbd` |
 | Glint's window | `TitleBar` and the scenes | `.win` |
 
 ## Work on it

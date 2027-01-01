@@ -183,7 +183,17 @@
   color: var(--primary-foreground);
 }
 
-/* A key or a chord, in text and in a switch. */
+/* A chord, in text and in a switch: each of its keys has a cap. */
+.keys,
+.keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.keys {
+  gap: 8px;
+  font: 12px var(--font-mono), ui-monospace, monospace;
+}
 .page kbd {
   display: inline-block;
   min-width: 1.65em;

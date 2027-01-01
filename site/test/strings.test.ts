@@ -45,8 +45,12 @@ test("rendered as elements", () => {
   // Keys and code read left to right on an Arabic page too.
   assert.equal(html("Open <code>{{dmg_name}}</code> &amp; go"), 'Open <code dir="ltr">Glint-0.4.1.dmg</code> &amp; go');
   assert.equal(html('<b>Done</b> and <a href="/ru/">back</a>'), '<b>Done</b> and <a href="/ru/">back</a>');
-  assert.equal(html("<kbd>⇧⌘P</kbd>"), '<kbd dir="ltr">Ctrl+Shift+P</kbd>', "keys in the visitor's system");
-  assert.equal(html("<kbd>⇧⌘P</kbd>", { ...ctx, system: "mac" }), '<kbd dir="ltr">⇧⌘P</kbd>');
+  const keys = (...steps: string[]) => `<span class="keys" dir="ltr">${steps.map((step) => `<span>${step}</span>`).join(" ")}</span>`;
+  const mac: Context = { ...ctx, system: "mac" };
+  assert.equal(html("<kbd>⇧⌘P</kbd>"), keys("<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>"), "keys in the visitor's system");
+  assert.equal(html("<kbd>⇧⌘P</kbd>", mac), keys("<kbd>⇧</kbd><kbd>⌘</kbd><kbd>P</kbd>"), "a cap for each key");
+  assert.equal(html("<kbd>⌘K ⌘T</kbd>", mac), keys("<kbd>⌘</kbd><kbd>K</kbd>", "<kbd>⌘</kbd><kbd>T</kbd>"));
+  assert.equal(html("<kbd>Ctrl</kbd>"), '<kbd dir="ltr">Ctrl</kbd>');
   // Entities are decoded to text, and React escapes them again: never markup.
   assert.equal(html("&lt;b&gt;x&lt;/b&gt;"), "&lt;b&gt;x&lt;/b&gt;");
   // Without a release, a file name is neutral words, not code.

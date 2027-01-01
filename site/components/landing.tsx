@@ -10,6 +10,7 @@ import openaiLight from "@/brand/openai-blossom-black.svg";
 import { ORIGIN } from "@/lib/addresses";
 import { INSTALL_ON_LINUX, macChecksum, UNQUARANTINE } from "@/lib/commands";
 import { ACP_SOON, CARDS, LANGUAGE_FEATURES, NUMBERS, STATUS, strings, type Key } from "@/lib/content";
+import { keycaps } from "@/lib/keycaps";
 import { LANG_INFO, pagePath, type Lang } from "@/lib/langs";
 import { ACCENTS, type Look } from "@/lib/look";
 import { frameComparison, keystrokeTime, openTime, run } from "@/lib/numbers";
@@ -25,7 +26,6 @@ import { Cards, Dashes, Fig, Lead, Steps, Switch, Tile } from "./parts";
 import { Badge } from "./ui/badge";
 import { buttonVariants } from "./ui/button";
 import { cardVariants } from "./ui/card";
-import { KbdGroup } from "./ui/kbd";
 import { HeroTasks, HeroWindow, LookWindow } from "./window";
 
 export type LandingProps = {
@@ -230,7 +230,7 @@ export function Landing({ lang, system, look, release, nonce }: LandingProps) {
                   ["actions", "pop_actions", "⇧⌘P"],
                   ["search", "pop_search", "⇧⌘F"],
                 ] as const
-              ).map(([id, key, chord]) => [`pop-${id}`, <>{s[key]} <KbdGroup chord={chord} system={system} /></>])} />
+              ).map(([id, key, chord]) => [`pop-${id}`, <>{s[key]} {keycaps(chord, system)}</>])} />
               <figure className="frame showcase">
                 <PaletteDemo ru={ru} system={system} s={s} />
               </figure>

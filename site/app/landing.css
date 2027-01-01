@@ -837,16 +837,6 @@
 .blk:has(#lsp-quick-fix:checked) .alt-quick-fix {
   display: block;
 }
-[data-slot="kbd-group"],
-[data-slot="kbd-group"] > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-[data-slot="kbd-group"] {
-  gap: 8px;
-  font: 12px var(--font-mono), ui-monospace, monospace;
-}
 .seg input,
 .vt input,
 .lk input {
@@ -1230,7 +1220,7 @@
   .cap-wide,
   .vt label::before,
   .vt span,
-  .seg [data-slot="kbd-group"],
+  .seg .keys,
   .git .story > .isl:first-child {
     display: none;
   }
@@ -1432,11 +1422,11 @@
     padding-inline: 8px;
     white-space: normal;
   }
-  .palette [data-slot="kbd-group"] {
+  .palette .keys {
     font-size: 10px;
     gap: 4px;
   }
-  .palette [data-slot="kbd"] {
+  .palette kbd {
     padding: 0 2px;
   }
 }

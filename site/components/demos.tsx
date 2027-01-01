@@ -4,7 +4,7 @@ import { cache } from "react";
 import { demoTasks, tasks, type DemoTask } from "@/lib/demo-tasks";
 import { turns } from "@/lib/demo-work";
 import type { Strings } from "@/lib/content";
-import { KbdGroup } from "./ui/kbd";
+import { keycaps } from "@/lib/keycaps";
 import { ACCENTS } from "@/lib/look";
 import { keysFor, shownSystem, type System } from "@/lib/os";
 import { agentMark, conversation, fileRow, inOrder, tabs, Code, codeLine, Line, TitleBar } from "./window";
@@ -380,7 +380,7 @@ export function PaletteDemo({ system, s, ru }: Props) {
             {items.map(([label, hint], i) => (
               <div className={i === 0 ? "row sel" : "row"} key={label}>
                 {id === "actions" ? <span>✳</span> : null}
-                {label}<span className="gs">{id === "actions" ? <KbdGroup chord={hint} system={system} /> : hint}</span>
+                {label}<span className="gs">{id === "actions" ? keycaps(hint, system) : hint}</span>
               </div>
             ))}
             {id === "all" ? <Code text={caret.split("\n").slice(2, 7).join("\n")} start={3} /> : null}
