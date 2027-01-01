@@ -63,7 +63,7 @@ use glint_kit::tooltip::TooltipTrigger as _;
 use glint_platform::num::step_round;
 use glint_theme::Platform;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -92,6 +92,7 @@ pub mod checks;
 pub mod children;
 mod clock;
 mod codex_commands;
+mod colors;
 pub mod compare;
 mod find;
 mod findings_card;
@@ -173,7 +174,7 @@ use glint_kit::shimmer::ShimmerText;
 use glint_kit::tokens;
 use glint_kit::trace::Trace;
 use glint_media::dictation::{self, Dictation, Language, Phase, Snapshot};
-use glint_syntax::{HighlightKind, Rope, SyntaxTree};
+use glint_syntax::{HighlightKind, LanguageId, ParseControl, ParseError, Rope, SyntaxTree};
 use glint_tools::agents::{self, agent_mark, brand};
 use glint_ui::Says as _;
 use glint_ui::markdown::{self, Growing, Opens};
@@ -934,18 +935,15 @@ fn highlight_code(
     language: Option<&str>,
     code: &str,
     t: &glint_theme::Theme,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    let Some(language) = language
-        .and_then(glint_syntax::LanguageId::from_name)
-        .filter(|language| language.has_grammar())
-    else {
-        return Vec::new();
+    control: &ParseControl,
+) -> Result<Vec<(Range<usize>, HighlightStyle)>, ParseError> {
+    let Some(language) = colors::fenced(language) else {
+        return Ok(Vec::new());
     };
     let rope = Rope::from_str(code);
-    let Ok(tree) = SyntaxTree::parse(language, &rope) else {
-        return Vec::new();
-    };
-    tree.highlights(&rope, 0..code.len())
+    let tree = SyntaxTree::parse_with(language, &rope, control)?;
+    let colors = tree
+        .highlights(&rope, 0..code.len())
         .into_iter()
         .filter(|span| span.kind != HighlightKind::Text)
         .map(|span| {
@@ -957,14 +955,14 @@ fn highlight_code(
                 },
             )
         })
-        .collect()
+        .collect();
+    Ok(colors)
 }
 
 /// Whether a code fence's language is a shell's: its block can run in the
 /// terminal.
 fn is_shell(language: Option<&str>) -> bool {
-    language.and_then(glint_syntax::LanguageId::from_name)
-        == Some(glint_syntax::LanguageId::ShellScript)
+    language.and_then(LanguageId::from_name) == Some(LanguageId::ShellScript)
 }
 
 /// What stands before Copy in a reply's block of code: ▶ for a shell's, which runs it in the
@@ -1247,6 +1245,11 @@ struct Surface {
     /// The agent's replies as drawn in this window: each window paints its own find bar's matches
     /// on them.
     replies: HashMap<EntryId, Reply>,
+    /// The other texts in Markdown that entries show in this window, each with what its view was
+    /// last given ([`AgentView::kept_text`]).
+    texts: HashMap<TextId, (String, Reply)>,
+    /// Those of `replies` and `texts` whose views are still blank.
+    unread: HashSet<TextId>,
     /// The chat's find bar in this window, with its own query and current match.
     find: find::FindBar,
     /// The panel of the questions asked beside the chat.
@@ -1256,6 +1259,9 @@ struct Surface {
     _relay: Entity<Relay>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// A text that an entry shows in the list: the entry, and which of its texts, by a number.
+type TextId = (EntryId, usize);
 
 /// A reply's text view in one window, and how long the text it was last given is: a reply
 /// streams, and grows in every window it is drawn in.
@@ -1267,35 +1273,65 @@ struct Reply {
     _watch: Subscription,
 }
 
+impl Reply {
+    /// A view of `text`, which `id` shows in `window`. It is one of the `unread` as long as it has
+    /// nothing to show: a text view reads more than 4 KB of source in the background, and is a
+    /// blank line until then. `changed` hears of all that happens to it.
+    fn new(
+        unread: &mut HashSet<TextId>,
+        window: gpui_kit::AnyWindowHandle,
+        id: TextId,
+        text: &str,
+        cx: &mut Context<AgentView>,
+        changed: impl Fn(&mut AgentView, &Entity<TextViewState>, &mut Context<AgentView>) + 'static,
+    ) -> Self {
+        let mut shown = Growing::default();
+        let view = cx.new(|cx| TextViewState::markdown(&shown.for_view(text, REPLY_OPENS), cx));
+        if !text.is_empty() && !is_read(&view, cx) {
+            unread.insert(id);
+        }
+        let watch = cx.observe(&view, move |this, view, cx| {
+            this.text_read(window, id, &view, cx);
+            changed(this, &view, cx);
+        });
+        Self {
+            view,
+            len: text.len(),
+            shown,
+            _watch: watch,
+        }
+    }
+
+    /// Gives its view `text`, what there is of it by now.
+    fn set_text(&mut self, text: &str, cx: &mut Context<AgentView>) {
+        let shown = self.shown.for_view(text, REPLY_OPENS);
+        self.view.update(cx, |view, cx| view.set_text(&shown, cx));
+        self.len = text.len();
+    }
+}
+
+/// Whether `view` has read the text it was given, or the start of it.
+fn is_read(view: &Entity<TextViewState>, cx: &App) -> bool {
+    !view.read(cx).rendered_text().source().is_empty()
+}
+
 /// The text view `window` draws the reply `id` with, made the first time it is needed there. Each
 /// window has its own, as it has its own messages': the find bar of each paints its own matches.
 /// What happens to it (its text read in the background, grown as the reply streams) goes to that
 /// window's find bar.
 fn reply_view(
-    replies: &mut HashMap<EntryId, Reply>,
+    (replies, unread): (&mut HashMap<EntryId, Reply>, &mut HashSet<TextId>),
     window: gpui_kit::AnyWindowHandle,
     id: EntryId,
     text: &str,
     cx: &mut Context<AgentView>,
 ) -> Entity<TextViewState> {
-    if let Some(reply) = replies.get(&id) {
-        return reply.view.clone();
-    }
-    let mut shown = Growing::default();
-    let view = cx.new(|cx| TextViewState::markdown(&shown.for_view(text, REPLY_OPENS), cx));
-    let watch = cx.observe(&view, move |this, view, cx| {
-        this.reply_view_changed(window, id, &view, cx);
+    let reply = replies.entry(id).or_insert_with(|| {
+        Reply::new(unread, window, (id, 0), text, cx, move |this, view, cx| {
+            this.reply_view_changed(window, id, view, cx);
+        })
     });
-    replies.insert(
-        id,
-        Reply {
-            view: view.clone(),
-            len: text.len(),
-            shown,
-            _watch: watch,
-        },
-    );
-    view
+    reply.view.clone()
 }
 
 /// A picture in a reply opens as the reply's other links do, a file in Glint.
@@ -1386,7 +1422,7 @@ pub struct AgentView {
     toggled: HashMap<EntryId, bool>,
     /// Permission requests whose detail the person folded away (by request
     /// id): the question and its buttons stay.
-    asked_folded: std::collections::HashSet<String>,
+    asked_folded: HashSet<String>,
     /// The agent's questions that wait for the person, by request.
     asked: HashMap<String, question::Asked>,
     /// Steps that were closed a moment ago (`true`: a run of them), which still fold away.
@@ -1396,6 +1432,8 @@ pub struct AgentView {
     /// Syntax colors of the diffs and commands shown so far, by what they say
     /// (the file and the lines): each is parsed once, not on every frame.
     diff_syntax: HashMap<u64, Rc<DiffSyntax>>,
+    /// The languages whose code has no colors yet.
+    new_languages: colors::NewLanguages,
     /// The pictures the agent made, ready to draw.
     pictures: pictures::Pictures,
     /// What the reader opened inside the Workflow blocks.
@@ -1712,11 +1750,12 @@ impl AgentView {
             acting: None,
             draft: String::new(),
             toggled: HashMap::new(),
-            asked_folded: std::collections::HashSet::new(),
+            asked_folded: HashSet::new(),
             asked: HashMap::new(),
             closing: HashMap::new(),
             attachments: Vec::new(),
             diff_syntax: HashMap::new(),
+            new_languages: colors::NewLanguages::default(),
             pictures: pictures::Pictures::default(),
             workflows: workflow::Opened::default(),
             clock: glint_ui::Clock::default(),
@@ -1848,8 +1887,16 @@ impl AgentView {
         // Rows not laid out yet count at a typical row's height, so the scrollbar is sized for the
         // whole chat at once: a long past chat opens at its end with a thumb that stays put while
         // the rows above are measured.
-        let scroller = cx
-            .new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(ROW_ESTIMATE)));
+        let chat = cx.weak_entity();
+        let handle = window.window_handle();
+        let scroller = cx.new(|cx| {
+            MessageScrollerState::new(0, cx)
+                .with_uniform_item_height(px(ROW_ESTIMATE))
+                .with_ready_rows(move |row, cx| {
+                    chat.upgrade()
+                        .is_none_or(|chat| chat.read(cx).row_is_read(handle, row))
+                })
+        });
         let chat = cx.weak_entity();
         let relay = cx.new(|cx| Relay::new(chat, &input, window, cx));
         // When the chat last had the keyboard: the palette's chat commands act on the
@@ -1881,6 +1928,8 @@ impl AgentView {
             row_widths: Rc::default(),
             messages: Rc::default(),
             replies: HashMap::new(),
+            texts: HashMap::new(),
+            unread: HashSet::new(),
             find: find::FindBar::default(),
             side: side::Panel::default(),
             goal: goal::Panel::default(),
@@ -3239,9 +3288,7 @@ impl AgentView {
             }
             for (id, text) in &grown {
                 if let Some(reply) = surface.replies.get_mut(id) {
-                    let shown = reply.shown.for_view(text, REPLY_OPENS);
-                    reply.view.update(cx, |view, cx| view.set_text(&shown, cx));
-                    reply.len = text.len();
+                    reply.set_text(text, cx);
                 }
             }
         }
@@ -3743,10 +3790,7 @@ impl AgentView {
             .as_ref()
             .is_none_or(|(keyword, _)| *keyword != t.syntax.keyword);
         if stale {
-            let theme = t.clone();
-            let highlighter: CodeHighlighter = Arc::new(move |block: &CodeBlock| {
-                highlight_code(block.lang().as_deref(), &block.code(), &theme)
-            });
+            let highlighter = colors::block_highlighter(&self.new_languages, t.clone());
             self.code_highlighter = Some((t.syntax.keyword, highlighter));
         }
         let highlighter = self
@@ -3754,13 +3798,18 @@ impl AgentView {
             .as_ref()
             .map(|(_, highlighter)| highlighter.clone());
         let chat = cx.entity().downgrade();
+        let buttons = code_block_buttons(chat.clone(), !self.runs_elsewhere());
+        let want = colors::want_block(&self.new_languages, chat.clone());
         markdown::with_code_blocks(
             view.when_some(highlighter, |view, highlighter| {
                 view.shared_code_block_highlighter(highlighter)
             }),
             markdown::text_style(foreground, cx),
             "agent-copy-code",
-            code_block_buttons(chat.clone(), !self.runs_elsewhere()),
+            move |language, code, cx| {
+                want(language, code, cx);
+                buttons(language, code, cx)
+            },
             cx,
         )
         // A link to a file opens it in the editor; the rest go to the browser.
@@ -4788,6 +4837,8 @@ impl AgentView {
         for surface in &mut self.surfaces {
             surface.messages.borrow_mut().forget_messages();
             surface.replies.clear();
+            surface.texts.clear();
+            surface.unread.clear();
         }
         self.side_replaced();
         self.goal_replaced();
@@ -5250,7 +5301,75 @@ impl AgentView {
     ) -> Entity<TextViewState> {
         let at = self.drawing.min(self.surfaces.len().saturating_sub(1));
         let surface = &mut self.surfaces[at];
-        reply_view(&mut surface.replies, surface.window, id, text, cx)
+        let kept = (&mut surface.replies, &mut surface.unread);
+        reply_view(kept, surface.window, id, text, cx)
+    }
+
+    /// The view of `text`, Markdown that an entry shows and that is no reply of the chat's agent (a
+    /// plan, an error, what another chat answered), in the window being drawn. It is kept as a
+    /// reply's is: made again when its row comes back into sight, it would be blank again.
+    fn kept_text(&mut self, id: TextId, text: &str, cx: &mut Context<Self>) -> TextView {
+        let at = self.drawing.min(self.surfaces.len().saturating_sub(1));
+        let surface = &mut self.surfaces[at];
+        let window = surface.window;
+        // Another text, not the same one grown, gets a view of its own: the old one would show what
+        // it has until it has read the new one. The plans that are asked about follow each other
+        // under one id, and the question would stand over the plan before.
+        let grown = |(given, _): &(String, Reply)| text.starts_with(given.as_str());
+        if surface.texts.get(&id).is_some_and(|kept| !grown(kept)) {
+            surface.texts.remove(&id);
+            surface.unread.remove(&id);
+        }
+        let (given, kept) = surface.texts.entry(id).or_insert_with(|| {
+            let kept = Reply::new(&mut surface.unread, window, id, text, cx, |_, _, _| {});
+            (text.to_owned(), kept)
+        });
+        if given != text {
+            text.clone_into(given);
+            kept.set_text(text, cx);
+        }
+        markdown::view_of(&kept.view)
+    }
+
+    /// Whether the row `index`, as drawn in `window`, is as high as its texts make it: a long one is
+    /// a blank line until its view has read it.
+    fn row_is_read(&self, window: gpui_kit::AnyWindowHandle, index: usize) -> bool {
+        fn shows(entries: &[Entry], id: EntryId) -> bool {
+            entries.iter().any(|entry| match &entry.kind {
+                _ if entry.id == id => true,
+                EntryKind::Tool(tool) => shows(&tool.children, id),
+                _ => false,
+            })
+        }
+        let Some(surface) = self.surfaces.iter().find(|s| s.window == window) else {
+            return true;
+        };
+        if surface.unread.is_empty() {
+            return true;
+        }
+        let entries = match self.rows.get(index) {
+            Some(Row::Entry(at)) => *at..at + 1,
+            Some(Row::Steps(steps)) => steps.clone(),
+            None => return true,
+        };
+        let entries = self.session.thread().entries().get(entries);
+        let entries = entries.unwrap_or_default();
+        !surface.unread.iter().any(|(id, _)| shows(entries, *id))
+    }
+
+    /// The view of the text `id` in `window` changed. Once it has read its text the list is laid
+    /// out again: it does not keep the height of a row before that.
+    fn text_read(
+        &mut self,
+        window: gpui_kit::AnyWindowHandle,
+        id: TextId,
+        view: &Entity<TextViewState>,
+        cx: &mut Context<Self>,
+    ) {
+        let surface = self.surfaces.iter_mut().find(|s| s.window == window);
+        if surface.is_some_and(|surface| is_read(view, cx) && surface.unread.remove(&id)) {
+            cx.notify();
+        }
     }
 
     fn render_row(&mut self, index: usize, cx: &mut Context<Self>) -> AnyElement {
@@ -5538,29 +5657,24 @@ impl AgentView {
                 // shadcn: not the kit's `Alert`, which takes a plain text or its own `TextView`:
                 // what an agent says of an error selects with the replies around it, and its
                 // links open as theirs do.
-                Level::Error => Card::new(("agent-notice-card", entry.id.0))
-                    .tinted(t.status.error)
-                    .flex_row()
-                    .child(div().pt(px(2.)).child(icon(
-                        IconName::CircleAlert,
-                        px(14.),
-                        t.status.error,
-                    )))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .text_color(t.text.primary)
-                            .child(self.markdown(
-                                markdown::view(
-                                    SharedString::from(format!("agent-notice-{}", entry.id.0)),
-                                    text.clone(),
-                                    Opens::WebAndFiles,
-                                ),
-                                t.text.primary,
-                                cx,
-                            )),
-                    )
-                    .into_any_element(),
+                Level::Error => {
+                    let notice = self.kept_text((entry.id, 0), text, cx);
+                    Card::new(("agent-notice-card", entry.id.0))
+                        .tinted(t.status.error)
+                        .flex_row()
+                        .child(div().pt(px(2.)).child(icon(
+                            IconName::CircleAlert,
+                            px(14.),
+                            t.status.error,
+                        )))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_color(t.text.primary)
+                                .child(self.markdown(notice, t.text.primary, cx)),
+                        )
+                        .into_any_element()
+                }
             },
             EntryKind::TurnEnd(end) => {
                 let mut parts = Vec::new();
@@ -5736,24 +5850,19 @@ impl AgentView {
             ToolBody::Diff(lines) => self.render_change(id, view, lines, cx),
             ToolBody::Text(text) => code_block(text, id.0, cx),
             ToolBody::Todos(todos) => todo_list(todos, &t),
-            ToolBody::Markdown(text) => div()
-                .w_full()
-                .px(px(10.))
-                .py(px(8.))
-                .rounded(t.radius.md)
-                .border_1()
-                .border_color(t.border.subtle)
-                .text_color(t.text.secondary)
-                .child(self.markdown(
-                    markdown::view(
-                        SharedString::from(format!("agent-body-{}", id.0)),
-                        text.clone(),
-                        Opens::WebAndFiles,
-                    ),
-                    t.text.secondary,
-                    cx,
-                ))
-                .into_any_element(),
+            ToolBody::Markdown(text) => {
+                let text = self.kept_text((id, 0), text, cx);
+                div()
+                    .w_full()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(t.radius.md)
+                    .border_1()
+                    .border_color(t.border.subtle)
+                    .text_color(t.text.secondary)
+                    .child(self.markdown(text, t.text.secondary, cx))
+                    .into_any_element()
+            }
         }
     }
 
@@ -5772,7 +5881,7 @@ impl AgentView {
         let syntax = view
             .path
             .as_deref()
-            .map(|path| self.diff_syntax(path, shown));
+            .map(|path| self.diff_syntax(path, shown, cx));
         let mut block = div()
             .w_full()
             .rounded(t.radius.md)
@@ -5871,17 +5980,14 @@ impl AgentView {
         let key = hasher.finish();
         // The block's own key: what it shows and where.
         let place_key = code_key("command", key ^ place);
-        let syntax = match self.diff_syntax.get(&key) {
-            Some(syntax) => syntax.clone(),
-            None => {
-                if self.diff_syntax.len() >= 256 {
-                    self.diff_syntax.clear();
-                }
-                let syntax = Rc::new(highlight_shell(&shown.join("\n")));
-                self.diff_syntax.insert(key, syntax.clone());
-                syntax
-            }
-        };
+        let syntax = self.kept_syntax(
+            key,
+            || colors::Code::Lines {
+                code: shown.join("\n"),
+                language: "shellscript",
+            },
+            cx,
+        );
         let mut block = div().w_full().min_w_0();
         for (index, line) in shown.iter().enumerate() {
             block = block.child(
@@ -5941,7 +6047,12 @@ impl AgentView {
     }
 
     /// The syntax colors of a diff's lines, parsed the first time it is shown.
-    fn diff_syntax(&mut self, path: &str, lines: &[DiffLine]) -> Rc<DiffSyntax> {
+    fn diff_syntax(
+        &mut self,
+        path: &str,
+        lines: &[DiffLine],
+        cx: &mut Context<Self>,
+    ) -> Rc<DiffSyntax> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         path.hash(&mut hasher);
         for line in lines {
@@ -5954,17 +6065,11 @@ impl AgentView {
             kind.hash(&mut hasher);
             line.text.hash(&mut hasher);
         }
-        let key = hasher.finish();
-        if let Some(syntax) = self.diff_syntax.get(&key) {
-            return syntax.clone();
-        }
-        // Diffs that changed since (an edit still arriving) are not kept forever.
-        if self.diff_syntax.len() >= 256 {
-            self.diff_syntax.clear();
-        }
-        let syntax = Rc::new(highlight_diff(Path::new(path), lines));
-        self.diff_syntax.insert(key, syntax.clone());
-        syntax
+        let diff = || colors::Code::Diff {
+            path: PathBuf::from(path),
+            lines: lines.to_vec(),
+        };
+        self.kept_syntax(hasher.finish(), diff, cx)
     }
 
     /// Folds a permission request's detail away, or brings it back: the
@@ -8110,11 +8215,15 @@ fn opens_by_default(tool: &ToolCall, view: &ToolView) -> bool {
 /// new side are parsed apart, as the fragments they are (the grammars recover
 /// from the missing surroundings); a context line takes the new side's colors.
 /// No colors for a language without a grammar.
-fn highlight_diff(path: &Path, lines: &[DiffLine]) -> DiffSyntax {
+fn highlight_diff(
+    path: &Path,
+    lines: &[DiffLine],
+    control: &ParseControl,
+) -> Result<DiffSyntax, ParseError> {
     let mut out: DiffSyntax = vec![Vec::new(); lines.len()];
     let Some(language) = glint_syntax::detect(path).filter(|language| language.has_grammar())
     else {
-        return out;
+        return Ok(out);
     };
     for new_side in [false, true] {
         let mut text = String::new();
@@ -8137,9 +8246,7 @@ fn highlight_diff(path: &Path, lines: &[DiffLine]) -> DiffSyntax {
             }
         }
         let rope = Rope::from_str(&text);
-        let Ok(tree) = SyntaxTree::parse(language, &rope) else {
-            continue;
-        };
+        let tree = SyntaxTree::parse_with(language, &rope, control)?;
         // Sorted and apart, so one pass over them serves all the lines.
         let spans = tree.highlights(&rope, 0..text.len());
         let mut first = 0;
@@ -8164,25 +8271,18 @@ fn highlight_diff(path: &Path, lines: &[DiffLine]) -> DiffSyntax {
             }
         }
     }
-    out
-}
-
-/// Syntax colors for a shell command, per line and relative to it.
-fn highlight_shell(command: &str) -> DiffSyntax {
-    highlight_lines(command, "shellscript")
+    Ok(out)
 }
 
 /// Syntax colors for `code` in the language `id`, per line and relative to it. No colors for
 /// a language without a grammar.
-fn highlight_lines(code: &str, id: &str) -> DiffSyntax {
+fn highlight_lines(code: &str, id: &str, control: &ParseControl) -> Result<DiffSyntax, ParseError> {
     let mut out: DiffSyntax = vec![Vec::new(); code.split('\n').count()];
-    let Some(language) = glint_syntax::LanguageId::from_id(id) else {
-        return out;
+    let Some(language) = LanguageId::from_id(id).filter(|language| language.has_grammar()) else {
+        return Ok(out);
     };
     let rope = Rope::from_str(code);
-    let Ok(tree) = SyntaxTree::parse(language, &rope) else {
-        return out;
-    };
+    let tree = SyntaxTree::parse_with(language, &rope, control)?;
     // Sorted and apart, so one pass over them serves all the lines.
     let spans = tree.highlights(&rope, 0..code.len());
     let (mut first, mut start) = (0, 0);
@@ -8203,7 +8303,7 @@ fn highlight_lines(code: &str, id: &str) -> DiffSyntax {
         }
         start = end + 1;
     }
-    out
+    Ok(out)
 }
 
 /// A line of code in its syntax colors (`spans` are relative to `line`). Tabs
@@ -9280,6 +9380,23 @@ mod tests {
         });
     }
 
+    /// The colors as they come in the end, the languages ready or not.
+    fn highlight_code(
+        language: Option<&str>,
+        code: &str,
+        theme: &glint_theme::Theme,
+    ) -> Vec<(Range<usize>, HighlightStyle)> {
+        super::highlight_code(language, code, theme, &ParseControl::new()).expect("a grammar")
+    }
+
+    fn highlight_shell(command: &str) -> DiffSyntax {
+        highlight_lines(command, "shellscript", &ParseControl::new()).expect("a grammar")
+    }
+
+    fn highlight_diff(path: &Path, lines: &[DiffLine]) -> DiffSyntax {
+        super::highlight_diff(path, lines, &ParseControl::new()).expect("a grammar")
+    }
+
     #[test]
     fn code_blocks_take_their_languages_colors() {
         let theme = glint_theme::Theme::dark();
@@ -9603,5 +9720,36 @@ mod two_windows {
         type_in(cx, second, " going");
         assert_eq!(field(cx, second), "Keep me going");
         assert_eq!(cx.update(|cx| chat.read(cx).draft(cx)), "Keep me going");
+    }
+
+    /// The plans that are asked about follow each other under one id. The question never stands
+    /// over the plan before, whose view would keep it until it has read the next one; a plan that
+    /// grows as it is written stays in its view.
+    #[gpui_kit::test]
+    fn another_text_is_never_shown_as_the_one_before(cx: &mut TestAppContext) {
+        views::setup(cx);
+        cx.update(crate::init);
+        let (window, chat) = views::open(cx, |window, cx| {
+            AgentView::new(None, "/nonexistent/claude", window, cx)
+        });
+        let shown = |cx: &mut TestAppContext, plan: &str| {
+            views::with_window(cx, window, &chat, |chat, _, cx| {
+                let id = (EntryId(u64::MAX), 0);
+                chat.kept_text(id, plan, cx);
+                let view = chat.surfaces[0].texts[&id].1.view.clone();
+                let text = view.read(cx).rendered_text().source().to_owned();
+                (view.entity_id(), text)
+            })
+        };
+        let [first, second] = ["Delete it.\n\n", "Keep it.\n\n"].map(|step| step.repeat(800));
+        shown(cx, &first);
+        cx.run_until_parked();
+        let (view, text) = shown(cx, &first);
+        assert_eq!(text, first);
+        let grown = format!("{first}The end.\n");
+        assert_eq!(shown(cx, &grown), (view, first));
+        assert_eq!(shown(cx, &second).1, "");
+        cx.run_until_parked();
+        assert_eq!(shown(cx, &second).1, second);
     }
 }

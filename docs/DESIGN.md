@@ -3572,6 +3572,14 @@ already drawn (GPUI's `TimedTransformation`). The light over the words of a runn
 60 steps of its 2 s, all such lights at the same moments. A view that says a time has a timer for
 it (`glint_ui::Clock`): a chat goes by the second, the lists and a task's panel by the minute.
 
+Reading up through a chat of any length, the text moves as far as the wheel or the fingers did. A
+text of more than 4 KB (a reply, a plan) is read in the background, and its row has no height of its
+own until then (`MessageScrollerState::with_ready_rows`): kept too early, that height made the chat
+jump over the whole text. Only a move past what the list lays out ahead of a frame (400 px), such as
+a pull of the scrollbar, goes by an estimate of the heights of rows never seen. No language is
+compiled while a chat is drawn either: code in one that was not used yet, or with such a one inside
+it, stands there plain for a moment, until it was parsed in the background.
+
 ## Configurability (VS Code-level)
 
 Everything is a command id + settings key; JSON files with schema-driven completion and

@@ -6,7 +6,7 @@ use glint_agent::children::family::{Child, Family, State};
 use glint_agent::children::letters::{self, Came, Told};
 use glint_kit::link::Link;
 use glint_l10n::{Locale, tr};
-use glint_ui::{Card, IconButton, IconButtonSize, IconName, icon, markdown};
+use glint_ui::{Card, IconButton, IconButtonSize, IconName, icon};
 use gpui_kit::{
     AnyElement, App, Context, ElementId, Hsla, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, div, px,
@@ -16,7 +16,7 @@ use super::{
     AgentView, ChildKey, about, answer_waits_later, family, family_mut, open_child, open_parent,
     save,
 };
-use crate::agent::{REPLY_OPENS, main_chat};
+use crate::agent::main_chat;
 use glint_agent::EntryId;
 use glint_tools::agents;
 
@@ -425,8 +425,7 @@ impl AgentView {
                 )
         });
         let reply = (open && has_reply).then(|| {
-            let text = told.reply.trim().to_owned();
-            let reply = markdown::view(SharedString::from(name("reply")), text, REPLY_OPENS);
+            let reply = self.kept_text((entry, index), told.reply.trim(), cx);
             let view = self.markdown(reply.selectable(true), t.text.secondary, cx);
             let cut = told.whole.map(|whole| {
                 div()

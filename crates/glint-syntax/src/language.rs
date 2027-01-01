@@ -2063,4 +2063,22 @@ mod tests {
         assert!(L::Zig.is_ready());
         assert!(!L::Log.is_ready(), "it has no grammar");
     }
+
+    /// A parse for the thread that draws compiles nothing, also not for a language inside the
+    /// text. After a parse in the background all it needs is there.
+    #[test]
+    fn a_parse_can_stop_at_a_language_that_is_not_ready() {
+        use crate::{ParseControl, ParseError, SyntaxTree};
+        let page = ropey::Rope::from_str("# Title\n\n```nix\n{ a = 1; }\n```\n");
+        let parse = |control| SyntaxTree::parse_with(L::Markdown, &page, &control);
+        let ready_only = || ParseControl::new().ready_only();
+        let stopped = |grammar| Some(ParseError::NotReady(grammar));
+        assert_eq!(parse(ready_only()).err(), stopped("markdown"));
+        let title = ropey::Rope::from_str("# Title\n");
+        SyntaxTree::parse(L::Markdown, &title).expect("parse");
+        assert_eq!(parse(ready_only()).err(), stopped("nix"));
+        assert!(!L::Nix.is_ready(), "the parse compiled it");
+        parse(ParseControl::new()).expect("parse");
+        assert_eq!(parse(ready_only()).expect("parse").layer_count(), 3);
+    }
 }

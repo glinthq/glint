@@ -9,7 +9,6 @@
 //! How a run stands is [`glint_agent::WorkflowRun`]'s.
 
 use std::collections::HashSet;
-use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use glint_agent::protocol::PermissionRequest;
@@ -26,9 +25,10 @@ use gpui_kit::{
     px,
 };
 
+use super::colors::Code;
 use super::{
     ASKED_COMMAND_LINES, ASKED_DETAIL_MIN, ASKED_PLACE, AgentView, BODY_LINES, Line, clamp_lines,
-    code_id, code_key, code_line, code_order, highlight_lines, tool_icon,
+    code_id, code_key, code_line, code_order, tool_icon,
 };
 
 /// What the reader opened inside the Workflow blocks: they start with the phases closed.
@@ -502,22 +502,19 @@ impl AgentView {
         script: &str,
         place: u64,
         t: &glint_theme::Theme,
-        cx: &gpui_kit::App,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let lines: Vec<&str> = script.lines().take(ASKED_COMMAND_LINES).collect();
         let shown = lines.join("\n");
         let key = code_key(&shown, place);
-        let syntax = match self.diff_syntax.get(&key) {
-            Some(syntax) => syntax.clone(),
-            None => {
-                if self.diff_syntax.len() >= 256 {
-                    self.diff_syntax.clear();
-                }
-                let syntax = Rc::new(highlight_lines(&shown, "javascript"));
-                self.diff_syntax.insert(key, syntax.clone());
-                syntax
-            }
-        };
+        let syntax = self.kept_syntax(
+            key,
+            || Code::Lines {
+                code: shown,
+                language: "javascript",
+            },
+            cx,
+        );
         let left_out = script.lines().count() - lines.len();
         let code = div()
             .w_full()
