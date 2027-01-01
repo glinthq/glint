@@ -53,7 +53,8 @@ pub struct IconSamples {
     pub id: String,
     /// Its name.
     pub label: String,
-    /// How many icons it has.
+    /// How many icons it has: what a dark or a light theme shows of them, whichever is more, and not
+    /// the drawings for both together.
     pub count: usize,
     /// The name of the picture for a dark window.
     pub dark: String,
@@ -149,7 +150,7 @@ fn draw(
             Ok(IconSamples {
                 id: theme.id.clone(),
                 label: theme.label.clone(),
-                count: icons.len(),
+                count: icons.shown(false).max(icons.shown(true)),
                 dark: picture(false)?,
                 light: picture(true)?,
             })
