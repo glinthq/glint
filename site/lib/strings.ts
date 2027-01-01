@@ -6,6 +6,7 @@ import { createElement, Fragment, type ReactNode } from "react";
 
 import { ORIGIN } from "./addresses.ts";
 import type { Lang } from "./langs.ts";
+import { keycaps } from "./keycaps.ts";
 import { keysFor, type System } from "./os.ts";
 
 export type Node =
@@ -118,7 +119,8 @@ function toReact(nodes: Node[], ctx: Context): ReactNode[] {
         if (node.tag === "code" && only?.kind === "placeholder" && !fill(only.name, ctx).known) {
           return fill(only.name, ctx).text;
         }
-        // Keys and code read left to right, inside Arabic too: ⌘L, ~/.local/bin.
+        if (node.tag === "kbd" && only?.kind === "text") return keycaps(only.text, ctx.system);
+        // Code reads left to right, inside Arabic too: ~/.local/bin.
         const props = node.tag === "b" ? null : { dir: "ltr" };
         return createElement(node.tag, props, ...toReact(node.children, ctx));
       }

@@ -61,7 +61,7 @@ test("every version", () => {
   );
   assert.equal(
     renderToStaticMarkup(renderBlocks(made[0].details[0].blocks.slice(0, 2), "mac")),
-    "<p>A paragraph of two lines.</p><ul><li>An item</li></ul>",
+    '<p>A paragraph of two lines.</p><ul class="dashed"><li>An item</li></ul>',
   );
 
   // Notes it cannot read stop the build: the page would be without a version.

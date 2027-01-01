@@ -190,7 +190,7 @@ export function renderBlocks(list: Block[], system: System): ReactNode {
     ...list.map((block, i) =>
       block.kind === "p"
         ? h("p", { key: i }, renderInline(block.inline, system))
-        : h("ul", { key: i }, ...block.items.map((item, j) => h("li", { key: j }, renderInline(item, system)))),
+        : h("ul", { key: i, className: "dashed" }, ...block.items.map((item, j) => h("li", { key: j }, renderInline(item, system)))),
     ),
   );
 }

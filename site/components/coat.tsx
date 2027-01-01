@@ -4,11 +4,12 @@ import { cache } from "react";
 
 import { catalogTexts, fill, plural, type CatalogLang } from "@/lib/catalog";
 import { pagePath } from "@/lib/langs";
-import type { System } from "@/lib/os";
+import { shownSystem, type System } from "@/lib/os";
 import { variantsOf, type Pack } from "@/lib/packs";
 import { joinNames } from "@/lib/search";
 import { DOTS, SAMPLES, type Pick, type Sample } from "@/lib/wear";
 import { Badge } from "./ui/badge";
+import { cardVariants } from "./ui/card";
 import { inOrder, TitleBar } from "./window";
 
 const KEYWORDS = "import|from|type|export|async|function|const|for|of|return|await";
@@ -54,7 +55,7 @@ function Dots({ count, label }: { count: number; label: string }) {
   return (
     <span className="dots" role="img" aria-label={label}>
       {Array.from({ length: Math.min(count, DOTS) }, (_, n) => <i key={n} />)}
-      <small>{count > DOTS ? `+${count - DOTS}` : ""}</small>
+      <small className="note">{count > DOTS ? `+${count - DOTS}` : ""}</small>
     </span>
   );
 }
@@ -78,14 +79,14 @@ export function PackCard({ pack, lang, worn }: { pack: Pack; lang: CatalogLang; 
   const bare = !variantsOf(pack).length;
   const on = worn?.id === id;
   return (
-    <li className={`x-pack${bare ? "" : ` ${wearing(id)}`}${on ? " coat" : ""}`} data-find={find} data-pack={id}
+    <li className={`x-pack ${cardVariants({ padding: "none" })}${bare ? "" : ` ${wearing(id)}`}${on ? " coat" : ""}`} data-find={find} data-pack={id}
       data-names={joinNames(labels)} data-lights={lights || undefined} data-word={vsx && word} data-bare={bare ? "" : undefined}>
       {bare ? <span className="x-bare" aria-hidden="true">{[...name][0].toUpperCase()}</span>
         : kind === "themes" ? snippet(lang) : cells()}
       <span className="x-cap">
         <a className="hit" href={packHref(pack, lang)} rel={vsx && "nofollow noopener"} aria-current={on ? "true" : undefined}>{name}</a>
         {vsx ? <Badge>{catalogTexts(lang).vsx}</Badge> : null}
-        {kind === "themes" && !bare && labels.length > 1 ? <Dots count={labels.length} label={sizeOf(pack, lang)} /> : <small>{sizeOf(pack, lang)}</small>}
+        {kind === "themes" && !bare && labels.length > 1 ? <Dots count={labels.length} label={sizeOf(pack, lang)} /> : <small className="note">{sizeOf(pack, lang)}</small>}
       </span>
     </li>
   );
@@ -102,11 +103,11 @@ export function VariantCard({ pack, n, lang, name, note, button }: {
   button?: { on: boolean };
 }) {
   return (
-    <li className={`x-pack ${wearing(pack.id, n)}`}>
+    <li className={`x-pack ${cardVariants({ padding: "none" })} ${wearing(pack.id, n)}`}>
       {pack.kind === "themes" ? snippet(lang) : cells()}
       <span className="x-cap">
         {button ? <b>{name}</b> : <a className="hit" href={packHref(pack, lang)}>{name}</a>}
-        {note ? <small>{note}</small> : null}
+        {note ? <small className="note">{note}</small> : null}
         {button ? (
           <button type="button" className="hit scripted" data-try={n} aria-pressed={button.on}
             aria-label={fill(catalogTexts(lang).try_on, { name })} />
@@ -167,7 +168,7 @@ const tab = (name: React.ReactNode, on = true) => <span className={on ? "tab on"
 export function GlintWindow({ lang, system, label }: { lang: CatalogLang; system: System; label: string }) {
   const t = catalogTexts(lang);
   return (
-    <div className="x-win coat cells" dir="ltr" role="img" aria-label={label} data-picture="" data-window="">
+    <div className={`win x-win coat cells sys-${shownSystem(system)}`} dir="ltr" role="img" aria-label={label} data-picture="" data-window="">
       <TitleBar system={system} name="shop" />
       <div className="isl x-tree"><div className="tabs">{tab(t.files)}</div><div className="rows">{tree()}</div></div>
       <div className="isl x-editor">

@@ -15,26 +15,29 @@ import { listed } from "@/lib/words";
 import { isLong, samePick, serializePicked, shortLabels } from "@/lib/wear";
 import { GlintWindow, PackCard, packHref, Samples, wearing } from "./coat";
 import { FittingRoom } from "./fitting-room";
+import { PageHead, Sub, Tile } from "./parts";
 import { Badge } from "./ui/badge";
+import { buttonVariants } from "./ui/button";
+import { cardVariants } from "./ui/card";
 
 /** Words in English on a Russian page are marked, so that a reader says them right. */
 export const words = ({ text: said, foreign }: Said) => (foreign ? <span lang="en">{said}</span> : said);
 
 /** The project's logo, or the first letter as Glint draws it. The name beside it says whose it is. */
 export function Mark({ logo, name }: { logo: Logo | undefined; name: string }) {
-  if (!logo) return <span className="x-letter" aria-hidden="true">{[...name][0].toUpperCase()}</span>;
+  if (!logo) return <Tile>{[...name][0].toUpperCase()}</Tile>;
   const picture = ({ src }: { src: string }, look?: string) =>
-    <img className={look} src={src} width={28} height={28} alt="" />;
-  return logo.dark ? <>{picture(logo.light, "l-only")}{picture(logo.dark, "d-only")}</> : picture(logo.light);
+    <img className={look} src={src} width={24} height={24} alt="" />;
+  return <Tile>{logo.dark ? <>{picture(logo.light, "l-only")}{picture(logo.dark, "d-only")}</> : picture(logo.light)}</Tile>;
 }
 
 export function Item({ card, lang }: { card: Card; lang: CatalogLang }) {
   return (
-    <a className="x-item" data-slot="item" data-find={card.find} href={pagePath(lang, `/extensions/${card.id}/`)}>
-      <span className="x-media"><Mark logo={card.logo} name={card.name} /></span>
+    <a className={`x-item ${cardVariants({ padding: "none" })}`} data-slot="item" data-find={card.find} href={pagePath(lang, `/extensions/${card.id}/`)}>
+      <Mark logo={card.logo} name={card.name} />
       <span className="x-text">
         <b>{card.name}</b>
-        <small>{words(card.text)}</small>
+        <small className="note">{words(card.text)}</small>
       </span>
       {card.badge ? <Badge>{card.badge}</Badge> : null}
     </a>
@@ -43,11 +46,11 @@ export function Item({ card, lang }: { card: Card; lang: CatalogLang }) {
 
 function LanguageCard({ card, lang }: { card: Card; lang: CatalogLang }) {
   return (
-    <a className="x-card" data-slot="card" data-find={card.find} href={pagePath(lang, `/extensions/${card.id}/`)}>
+    <a className={`x-card ${cardVariants({ padding: "none" })}`} data-slot="card" data-find={card.find} href={pagePath(lang, `/extensions/${card.id}/`)}>
       <span className="x-text">
-        <span className="x-media"><Mark logo={card.logo} name={card.name} /></span>
+        <Mark logo={card.logo} name={card.name} />
         <b>{card.name}</b>
-        <small>{words(card.text)}</small>
+        <small className="note">{words(card.text)}</small>
       </span>
       {card.files.length ? <span className="x-foot">{card.files.join(" ")}</span> : null}
     </a>
@@ -83,12 +86,14 @@ function Bar({ lang, index, fitting, kind }: Shown & { kind?: Kind }) {
           <input type="search" data-field="" aria-label={t.search} placeholder={t.search} autoComplete="off" spellCheck={false} enterKeyHint="search" />
         </label>
         <nav className="x-kinds scroll" data-kinds="" aria-label={t.kinds}>
-          <a href={pagePath(lang, "/extensions/")} aria-current={kind ? undefined : "page"} data-kind="other">{t.all}</a>
-          {kindsIn(index).map((name) => (
-            <a key={name} href={pagePath(lang, `/extensions/${name}/`)} aria-current={kind === name ? "page" : undefined} data-kind={name}>
-              {t[name]} <small>{count(name)}</small>
-            </a>
-          ))}
+          <div className="seg">
+            <a href={pagePath(lang, "/extensions/")} aria-current={kind ? undefined : "page"} data-kind="other">{t.all}</a>
+            {kindsIn(index).map((name) => (
+              <a key={name} href={pagePath(lang, `/extensions/${name}/`)} aria-current={kind === name ? "page" : undefined} data-kind={name}>
+                {t[name]} <small>{count(name)}</small>
+              </a>
+            ))}
+          </div>
         </nav>
       </div>
     </>
@@ -103,9 +108,9 @@ function Found({ lang }: { lang: CatalogLang }) {
       <p className="vh" aria-live="polite" data-said="" />
       <div className="x-empty" data-slot="empty" data-empty="" hidden>
         <b>{t.empty_title}</b>
-        <p>{t.empty_text}</p>
-        <p data-elsewhere={t.empty_elsewhere} hidden />
-        <button type="button" className="x-button" data-clear="" data-slot="button">{t.empty_clear}</button>
+        <p className="note">{t.empty_text}</p>
+        <p className="note" data-elsewhere={t.empty_elsewhere} hidden />
+        <button type="button" className={buttonVariants({ size: "sm" })} data-clear="" data-slot="button">{t.empty_clear}</button>
       </div>
     </>
   );
@@ -118,8 +123,8 @@ function Outfits({ lang, fitting: { outfits, packs, worn } }: { lang: CatalogLan
   const theme = (outfit: Outfit): Pack => packs.themes.find(({ id }) => id === outfit.theme.id)!;
   return (
     <div className="x-kits">
-      <h2 className="serif">{sets ? t.sets_title : t.tries_title}</h2>
-      <p>{sets ? t.sets_text : t.tries_text}</p>
+      <Sub a={sets ? t.sets_title : t.tries_title} />
+      <p className="note">{sets ? t.sets_text : t.tries_text}</p>
       <ul>
         {outfits.map((outfit) => {
           const { name, set } = outfit;
@@ -151,7 +156,7 @@ export function CatalogPage({ lang, system, index, fitting }: Shown) {
   const shelf = (kind: "themes" | "icons") => (
     <section key={kind} className="x-group" data-group={kind}>
       <header>
-        <h2 className="lead">{t[kind]}. <span>{t[`${kind}_lead`]}</span></h2>
+        <Sub a={`${t[kind]}.`} b={t[`${kind}_lead`]} />
         <a href={pagePath(lang, `/extensions/${kind}/`)} data-more="">
           {fill(t[`all_${kind}`], { count: kind === "icons" ? packs.icons.length : packs.themes.reduce((sum, { labels }) => sum + labels.length, 0) })}
         </a>
@@ -167,10 +172,7 @@ export function CatalogPage({ lang, system, index, fitting }: Shown) {
       <Sheets of={sheetsOf(fitting, "all")} />
       <div className="inner">
         <FittingRoom room={roomOf(fitting, lang, "all")} light={isLight(fitting)}>
-          <div className="x-head">
-            <h1 className="serif">{t.heading}</h1>
-            <p>{rich(t.lede, { lang, system, values: {} })}</p>
-          </div>
+          <PageHead title={t.heading} lede={rich(t.lede, { lang, system, values: {} })} />
           <div className="x-hero">
             <Outfits lang={lang} fitting={fitting} />
             <GlintWindow lang={lang} system={system} label={windowLabel(fitting, lang)} />
@@ -183,13 +185,13 @@ export function CatalogPage({ lang, system, index, fitting }: Shown) {
               const own = cards.filter((card) => card.category === category);
               return own.length ? (
                 <section key={category} id={category} className="x-group" data-group={category}>
-                  <h2 className="lead">{t[category]}. <span>{t[`${category}_lead`]}</span></h2>
+                  <Sub a={`${t[category]}.`} b={t[`${category}_lead`]} />
                   <Extensions category={category} cards={own} lang={lang} />
                 </section>
               ) : null;
             })}
           </div>
-          <p className="x-note">{t.owners}</p>
+          <p className="note x-note">{t.owners}</p>
         </FittingRoom>
       </div>
     </main>
@@ -208,15 +210,16 @@ function Stage({ lang, system, fitting, kind }: Omit<Shown, "index"> & { kind: "
   const goes = pair && pair.id !== (kind === "themes" ? worn.icons : worn.theme).id ? pair : undefined;
   const chips = pack ? shortLabels(pack.labels) : [];
   const name = pack?.name ?? names.icons;
+  const turn = buttonVariants({ variant: "outline", size: "icon" });
   return (
     <section className={`x-stage x-${kind}`} data-stage="">
       <div className="x-worn">
-        <h2 className="serif" data-name="" data-long={isLong(name) ? "" : undefined}>{name}</h2>
+        <h2 className="sub" data-name="" data-long={isLong(name) ? "" : undefined}>{name}</h2>
         {kind === "themes" ? <Badge data-lightness="">{isLight(fitting) ? t.light : t.dark}</Badge> : null}
         <span className="x-turn scripted">
-          <small data-place="">{pack ? fill(t.place, { at: at + 1, all: packs[kind].length }) : ""}</small>
-          <button type="button" data-step="-1" aria-label={t.previous}><ChevronLeft size={16} aria-hidden /></button>
-          <button type="button" data-step="1" aria-label={t.next}><ChevronRight size={16} aria-hidden /></button>
+          <small className="note" data-place="">{pack ? fill(t.place, { at: at + 1, all: packs[kind].length }) : ""}</small>
+          <button type="button" className={turn} data-step="-1" aria-label={t.previous}><ChevronLeft size={16} aria-hidden /></button>
+          <button type="button" className={turn} data-step="1" aria-label={t.next}><ChevronRight size={16} aria-hidden /></button>
         </span>
       </div>
       <div className={`${pack ? `${wearing(id)} ` : ""}scripted`}>
@@ -230,13 +233,13 @@ function Stage({ lang, system, fitting, kind }: Omit<Shown, "index"> & { kind: "
       </div>
       <GlintWindow lang={lang} system={system} label={windowLabel(fitting, lang)} />
       {kind === "icons" ? <Samples lang={lang} /> : null}
-      <div className="x-below">
+      <div className="note x-below">
         <p data-how="" hidden={!pack}>{rich(fill(t.how, { word: pack?.word ?? "" }), { lang, system, values: {} })}</p>
         <span data-with="" hidden={!!goes}>{fill(kind === "themes" ? t.worn_icons : t.worn_theme, { name: kind === "themes" ? names.icons : names.theme })}</span>
-        <button type="button" className="x-button line scripted" data-put={goes?.id ?? ""} data-slot="button" hidden={!goes}>
+        <button type="button" className={`${buttonVariants({ variant: "outline", size: "sm" })} scripted`} data-put={goes?.id ?? ""} data-slot="button" hidden={!goes}>
           {goes ? fill(t.put_on, { name: goes.name }) : ""}
         </button>
-        <a className="x-button" data-to="" data-slot="button" href={pack ? packHref(pack, lang) : pagePath(lang, "/extensions/")}
+        <a className={buttonVariants({ size: "sm" })} data-to="" data-slot="button" href={pack ? packHref(pack, lang) : pagePath(lang, "/extensions/")}
           rel={pack?.vsx && "nofollow noopener"} hidden={!pack}>{pack?.vsx ? t.to_vsx : t.to_page}</a>
       </div>
     </section>
@@ -257,18 +260,18 @@ export function KindPage({ lang, system, index, fitting, kind }: Shown & { kind:
       {packs ? <Sheets of={sheetsOf(fitting, "all")} /> : null}
       <div className="inner">
         <FittingRoom room={roomOf(fitting, lang, packs ?? "lists", packs)} light={light}>
-          <div className="x-head x-kind">
-            <h1 className="serif">{t[`heading_${kind}`]}</h1>
-          </div>
+          <PageHead title={t[`heading_${kind}`]} />
           <Bar {...shown} kind={kind} />
           {packs ? (
             <div className="x-split x-lists">
               <section aria-label={t[packs]}>
-                <div className="x-grounds scripted" role="group" aria-label={kind === "themes" ? t.filter : t.ground}>
-                  {grounds.map(([ground, name, on]) => (
-                    <button key={ground} type="button" className="chip" data-ground={ground} aria-pressed={on}>{name}</button>
-                  ))}
-                  <small data-listed="">{listed(lang, t, packs, fitting.packs[packs].map(({ lights }) => lights))}</small>
+                <div className="x-grounds scripted">
+                  <div className="seg" role="group" aria-label={kind === "themes" ? t.filter : t.ground}>
+                    {grounds.map(([ground, name, on]) => (
+                      <button key={ground} type="button" data-ground={ground} aria-pressed={on}>{name}</button>
+                    ))}
+                  </div>
+                  <small className="note" data-listed="">{listed(lang, t, packs, fitting.packs[packs].map(({ lights }) => lights))}</small>
                 </div>
                 <Found lang={lang} />
                 <ul className={packs === "icons" ? "x-packs coat" : "x-packs"} data-group={packs}>
@@ -287,7 +290,7 @@ export function KindPage({ lang, system, index, fitting, kind }: Shown & { kind:
               </section>
             </div>
           )}
-          <p className="x-note">{t.owners}</p>
+          <p className="note x-note">{t.owners}</p>
         </FittingRoom>
       </div>
     </main>
@@ -300,10 +303,7 @@ export function NoCatalogPage({ lang, system }: { lang: CatalogLang; system: Sys
   return (
     <main className="wrap">
       <div className="inner">
-        <div className="head">
-          <h1 className="serif">{t.heading}</h1>
-          <p>{rich(t.unavailable, { lang, system, values: {} })}</p>
-        </div>
+        <PageHead title={t.heading} lede={rich(t.unavailable, { lang, system, values: {} })} />
       </div>
     </main>
   );

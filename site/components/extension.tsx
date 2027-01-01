@@ -14,6 +14,7 @@ import { rich, type Context } from "@/lib/strings";
 import { Item, Mark, Sheets, words } from "./catalog";
 import { GlintWindow, PackCard, VariantCard } from "./coat";
 import { FittingRoom } from "./fitting-room";
+import { Facts, PageHead, Steps, Sub } from "./parts";
 
 const COMPUTERS = { mac: "macOS (Apple silicon)", windows: "Windows (x86-64)", linux: "Linux (x86-64)" };
 
@@ -40,21 +41,18 @@ function Path({ lang, category, name }: { lang: CatalogLang; category: Category;
   );
 }
 
-function Facts({ extension, lang, inside }: { extension: Extension; lang: CatalogLang; inside?: string }) {
+function FactsOf({ extension, lang, inside }: { extension: Extension; lang: CatalogLang; inside?: string }) {
   const t = catalogTexts(lang);
   const newer = /^>=\s*(\d+\.\d+\.\d+)$/.exec(extension.glint)?.[1];
-  const facts = [
-    [t.fact_publisher, extension.publisher],
-    [t.fact_version, fill(t.fact_version_value, { version: extension.version, date: formatDate(extension.published, lang) })],
-    [t.fact_glint, newer ? fill(t.fact_newer, { version: newer }) : extension.glint],
-    [t.fact_needs, needsOf(extension).join(", ")],
-    [t.fact_license, extension.license],
-    [t.fact_inside, inside],
-  ].filter(([, value]) => value);
   return (
-    <dl className="x-facts">
-      {facts.map(([title, value]) => <div key={title}><dt>{title}</dt><dd>{value}</dd></div>)}
-    </dl>
+    <Facts card of={[
+      [t.fact_publisher, extension.publisher],
+      [t.fact_version, fill(t.fact_version_value, { version: extension.version, date: formatDate(extension.published, lang) })],
+      [t.fact_glint, newer ? fill(t.fact_newer, { version: newer }) : extension.glint],
+      [t.fact_needs, needsOf(extension).join(", ")],
+      [t.fact_license, extension.license],
+      [t.fact_inside, inside],
+    ]} />
   );
 }
 
@@ -64,23 +62,23 @@ function May({ extension, system, lang }: { extension: Extension; system: System
   const computer = shownSystem(system);
   return (
     <section>
-      <h2 className="serif">{t.may}</h2>
+      <Sub a={t.may} />
       <ul className="x-may">
         {sentences(extension, systemFor(computer), lang).map((sentence) => (
           <li key={sentence}><Check size={18} aria-hidden /><span>{sentence}</span></li>
         ))}
       </ul>
-      {hasDownloads(extension) ? <p className="x-note">{fill(t.may_system, { system: COMPUTERS[computer] })}</p> : null}
+      {hasDownloads(extension) ? <p className="note x-note">{fill(t.may_system, { system: COMPUTERS[computer] })}</p> : null}
     </section>
   );
 }
 
 /** Glint's own panel with the extension found: what the steps lead to. The store's words are in English there too. */
-function Panel({ extension, lang }: { extension: Extension; lang: CatalogLang }) {
+function Panel({ extension, system, lang }: { extension: Extension; system: System; lang: CatalogLang }) {
   const t = catalogTexts(lang);
   return (
-    <div className="x-panel" role="img" aria-label={fill(t.panel_label, { name: extension.name })}>
-      <div>
+    <div className={`win x-panel sys-${shownSystem(system)}`} role="img" aria-label={fill(t.panel_label, { name: extension.name })} data-picture="">
+      <div className="isl">
         <b>{t.panel_title}</b>
         <span className="x-typed"><Search size={16} aria-hidden />{extension.id}</span>
         <small>{t.panel_store}</small>
@@ -90,7 +88,7 @@ function Panel({ extension, lang }: { extension: Extension; lang: CatalogLang })
             <b>{extension.name}</b>
             <small lang="en">{extension.description}</small>
           </span>
-          <span className="x-install">{t.panel_install}</span>
+          <span className="mini go">{t.panel_install}</span>
         </span>
       </div>
     </div>
@@ -118,26 +116,21 @@ export function ExtensionPage({ lang, system, index, extension }: {
         <Path lang={lang} category={category} name={name} />
         <div className="x-top">
           <div>
-            <div className="x-name">
-              <span className="x-media"><Mark logo={card.logo} name={name} /></span>
-              <h1 className="serif">{name}</h1>
-            </div>
-            <p className="x-about">{words(card.about)}</p>
-            <ol className="x-steps">
-              <li><span>{rich(t.step_open, ctx)}</span></li>
-              <li><span>{rich(fill(t.step_install, { id: extension.id }), ctx)}</span></li>
-              {settings.length ? <li><span>{fill(t.step_settings, { settings: settings.join(", ") })}</span></li> : null}
-              {ways.oauth ? <li><span>{fill(t.step_oauth, { name })}</span></li>
-                : ways.token !== null ? <li><span>{fill(t.step_token, { token: ways.token })}</span></li> : null}
-            </ol>
+            <PageHead title={name} lede={words(card.about)} mark={<Mark logo={card.logo} name={name} />} />
+            <Steps of={[
+              rich(t.step_open, ctx),
+              rich(fill(t.step_install, { id: extension.id }), ctx),
+              settings.length ? fill(t.step_settings, { settings: settings.join(", ") }) : null,
+              ways.oauth ? fill(t.step_oauth, { name }) : ways.token !== null ? fill(t.step_token, { token: ways.token }) : null,
+            ]} />
           </div>
-          <Panel extension={extension} lang={lang} />
+          <Panel extension={extension} system={system} lang={lang} />
         </div>
         <div className="x-more-about">
           <div>
             {card.tools.length ? (
               <section>
-                <h2 className="serif">{t.tools}</h2>
+                <Sub a={t.tools} />
                 <ul className="x-tools">
                   {card.tools.map((tool) => (
                     <li key={tool.name}>
@@ -150,15 +143,15 @@ export function ExtensionPage({ lang, system, index, extension }: {
             ) : null}
             <May extension={extension} system={system} lang={lang} />
           </div>
-          <Facts extension={extension} lang={lang} />
+          <FactsOf extension={extension} lang={lang} />
         </div>
         {others.length ? (
           <section className="x-group">
-            <h2 className="lead">{t[`${category as Exclude<Category, PackKind>}_others`]}</h2>
+            <Sub a={t[`${category as Exclude<Category, PackKind>}_others`]} />
             <div className="x-rows">{others.map((other) => <Item key={other.id} card={other} lang={lang} />)}</div>
           </section>
         ) : null}
-        {card.logo ? <p className="x-note">{t.owners}</p> : null}
+        {card.logo ? <p className="note x-note">{t.owners}</p> : null}
       </div>
     </main>
   );
@@ -197,16 +190,13 @@ export function PackPage({ lang, system, extension, pack, fitting }: {
       <div className="inner">
         <FittingRoom room={roomOf(fitting, lang, "pack", kind)} light={isLight(fitting)}>
           <Path lang={lang} category={kind} name={name} />
-          <div className="x-pack-head">
-            <h1 className="serif">{name}</h1>
-            <p className="x-about">{packLine(pack, lang)}</p>
-          </div>
+          <PageHead title={name} lede={packLine(pack, lang)} />
           {seen ? <GlintWindow lang={lang} system={system} label={windowLabel(fitting, lang)} /> : null}
           <div className="x-more-about x-of-pack">
             <div>
               {seen ? (
                 <section>
-                  <h2 className="serif">{t.pack_variants}</h2>
+                  <Sub a={t.pack_variants} />
                   <ul className={ground}>
                     {labels.map((label, n) => (
                       <VariantCard key={n} pack={pack} n={n} lang={lang} name={label} button={{ on: n === worn.n }}
@@ -219,19 +209,19 @@ export function PackPage({ lang, system, extension, pack, fitting }: {
             </div>
             <aside>
               <section>
-                <h2 className="serif">{t.pack_how}</h2>
-                <ol className="x-steps">
-                  <li><span>{rich(t.step_open, ctx)}</span></li>
-                  <li><span>{rich(fill(t.step_install, { id }), ctx)}</span></li>
-                  <li><span>{rich(kind === "themes" ? t.step_theme : t.step_icons, ctx)}</span></li>
-                </ol>
+                <Sub a={t.pack_how} />
+                <Steps of={[
+                  rich(t.step_open, ctx),
+                  rich(fill(t.step_install, { id }), ctx),
+                  rich(kind === "themes" ? t.step_theme : t.step_icons, ctx),
+                ]} />
               </section>
-              <Facts extension={extension} lang={lang} inside={plain ? kind === "themes" ? t.fact_colors : t.fact_pictures : undefined} />
-              <p className="x-note" lang={lang === "en" ? undefined : "en"}>{extension.description}</p>
+              <FactsOf extension={extension} lang={lang} inside={plain ? kind === "themes" ? t.fact_colors : t.fact_pictures : undefined} />
+              <p className="note x-note" lang={lang === "en" ? undefined : "en"}>{extension.description}</p>
             </aside>
             {like.length ? (
               <section>
-                <h2 className="serif">{t.pack_like}</h2>
+                <Sub a={t.pack_like} />
                 <ul className={ground}>
                   {like.map((it) => wearable(it.pack)
                     ? <VariantCard key={it.pack.id} pack={it.pack} n={it.n} lang={lang} name={it.pack.name} />
@@ -240,7 +230,7 @@ export function PackPage({ lang, system, extension, pack, fitting }: {
               </section>
             ) : null}
           </div>
-          <p className="x-note">{t.owners}</p>
+          <p className="note x-note">{t.owners}</p>
         </FittingRoom>
       </div>
     </main>

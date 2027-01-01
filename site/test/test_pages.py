@@ -458,7 +458,7 @@ class Pages(SiteTest):
                 texts[path], r"\bv\d+\.\d+\.\d+|Glint-\d|\b[0-9a-f]{64}\b|shasum|sha256sum|Get-FileHash", path)
             if not path.endswith(".md"):
                 self.assertEqual(button(page.find(".navpill")).attrs["href"], f"{DOWNLOAD}mac?from=menu", path)
-                self.assertEqual(page.find_all(".chip") + page.find_all(".facts-list"), [], path)
+                self.assertEqual(page.find_all(".chip") + page.find_all(".facts"), [], path)
         for path, said in (("/", "Open the disk image and drag Glint to Applications."), ("/", "Run the installer."),
                            ("/ru/", "Откройте образ диска"),
                            ("/index.md", "the disk image"), ("/ru/index.md", "образ диска")):
@@ -513,7 +513,7 @@ class Pages(SiteTest):
             self.assertEqual(len([h for entry in entries for h in entry.find_all("h3")]),
                              len(re.findall(r"^### ", CHANGELOG, re.M)), path)
             for entry in entries:
-                self.assertTrue(entry.find_all(".tag"), entry.attrs["id"])
+                self.assertTrue(entry.find_all(".chip"), entry.attrs["id"])
                 for part in entry.find_all(lambda n: {"sum", "intro", "detail"} & set(n.classes())):
                     self.assertEqual((part.attrs.get("lang"), part.attrs.get("dir")), ("en", "ltr"), entry.attrs["id"])
                 for a in entry.find_all("a"):
@@ -1009,8 +1009,8 @@ class Pages(SiteTest):
             self.assertEqual(badges, {**dict.fromkeys(connectors, t["badge_oauth"]), "github": t["badge_token"],
                                       **dict.fromkeys(("context7", "playwright", "chrome-devtools"), t["badge_none"])})
             self.assertIn(t["owners"], page.text())
-            self.assertIn("⇧⌘X", page.find("kbd").text())
-        self.assertIn("Ctrl+Shift+X", self.page(CATALOG, system="windows").find("kbd").text())
+            self.assertEqual("⇧⌘X", page.find(".keys").text())
+        self.assertEqual("Ctrl+Shift+X", self.page(CATALOG, system="windows").find(".keys").text())
         ids = json.loads((SITE / "content" / "language-ids.json").read_text(encoding="utf-8"))
         self.assertEqual(ids, syntax.language_ids(), "run build_assets.py assets")
         self.assertEqual(list(CATALOG_TEXTS["en"]), list(CATALOG_TEXTS["ru"]))
@@ -1195,7 +1195,7 @@ class Pages(SiteTest):
             t = CATALOG_TEXTS[lang]
             page = Page(fetch(port, prefix(lang) + CATALOG).text)
             [card] = self.cards(page, "other").values()
-            self.assertEqual((card.find(".x-letter").text(), card.find("b").text(), card.find("small").text()),
+            self.assertEqual((card.find(".mk").text(), card.find("b").text(), card.find("small").text()),
                              ("Z", "zeta <b>", "Holograms & more."))
             self.assertEqual([href for href, _, _ in self.bar(page)][-1], f"{prefix(lang)}/extensions/languages/", "a shelf without an address")
             self.assertIn(t["other_lead"], page.find("#other").find("h2").text())
@@ -1203,8 +1203,8 @@ class Pages(SiteTest):
             self.assertEqual(foreign, ["Holograms & more."] if lang == "ru" else [])
             page = Page(fetch(port, prefix(lang) + "/extensions/zeta/").text)
             self.assertEqual([li.text() for li in page.find(".x-may").find_all("li")], [t["may_more"]])
-            self.assertEqual([n.text() for n in page.find(".x-about").find_all(lambda n: n.attrs.get("lang") == "en")], foreign)
-            self.assertEqual([dd.text() for dd in page.find(".x-facts").find_all("dd")][::2], ["ada", "^0.9"])
+            self.assertEqual([n.text() for n in page.find(".lede").find_all(lambda n: n.attrs.get("lang") == "en")], foreign)
+            self.assertEqual([dd.text() for dd in page.find(".facts").find_all("dd")][::2], ["ada", "^0.9"])
             self.assertIsNone(page.find(".x-tools"))
 
     def test_an_extensions_page(self):
@@ -1219,8 +1219,8 @@ class Pages(SiteTest):
             shown = own.get("name", manifest["name"]) if lang == "ru" else manifest["name"]
             with self.subTest(path=path):
                 self.assertEqual(page.find("h1").text(), shown)
-                self.assertEqual(page.find(".x-about").text(), own["about"] if lang == "ru" else manifest["description"])
-                steps = [li.text() for li in page.find(".x-steps").find_all("li")]
+                self.assertEqual(page.find(".lede").text(), own["about"] if lang == "ru" else manifest["description"])
+                steps = [li.text() for li in page.find(".numbered").find_all("li")]
                 expected = [plain(t["step_open"]), plain(t["step_install"].replace("{id}", name))]
                 if sign_in.get("oauth"):
                     expected.append(t["step_oauth"].replace("{name}", shown))
@@ -1232,7 +1232,7 @@ class Pages(SiteTest):
                                  [(tool["name"], own["tools"][tool["name"]] if lang == "ru" else tool["description"])
                                   for tool in server.get("tools", [])])
                 self.assertEqual(page.find("main").find_all(lambda n: n.attrs.get("lang") == "en" and "small" != n.tag), [])
-                facts = [dd.text() for dd in page.find(".x-facts").find_all("dd")]
+                facts = [dd.text() for dd in page.find(".facts").find_all("dd")]
                 self.assertEqual(facts[0], "Glint")
                 self.assertTrue(facts[1].startswith(manifest["version"]) and version["published"][:4] in facts[1], facts[1])
                 needs = ["Node.js"] if "npx" in server.get("local", {}) else []
@@ -1254,7 +1254,7 @@ class Pages(SiteTest):
                          "Скачивает typescript-darwin-arm64 7.0.2 (9,3 МБ) с registry.npmjs.org и проверяет по SHA-512")
         # The keys and the downloads are those of the visitor's system.
         page = self.page("/extensions/ruff/", system="windows")
-        self.assertIn("Ctrl+Shift+X", page.find(".x-steps").text())
+        self.assertIn("Ctrl+Shift+X", page.find(".numbered").text())
         self.assertEqual(page.find(".x-may").find("li").text(),
                          "Downloads ruff-x86_64-pc-windows-msvc.zip 0.17.6 (10.3 MB) from github.com, SHA-256 checked")
         self.assertIn("Windows (x86-64)", page.find("main").text())
@@ -1271,7 +1271,7 @@ class Pages(SiteTest):
                 self.assertEqual([(a.attrs["href"], a.text()) for a in page.find(".x-path").find_all("a")],
                                  [(home, t["nav"]), (f"{home}{kind}/", t[kind])])
                 self.assertEqual((page.find("h1").text(), page.find(".x-path").find("span").text()), (says["name"], says["name"]))
-                line = page.find(".x-about").text()
+                line = page.find(".lede").text()
                 if themes and len(themes) == 1:
                     self.assertEqual(line, t["pack_themes_light" if themes[0]["light"] else "pack_themes_one"])
                 else:
@@ -1290,9 +1290,9 @@ class Pages(SiteTest):
                 self.assertEqual([(card.find("b").text(), card.find("button").attrs["aria-pressed"]) for card in cards],
                                  [(each["label"].removesuffix(" (Glint)"), "true" if not n else "false") for n, each in enumerate(variants)])
                 self.assertTrue(all("scripted" in each.classes() for each in tries), "a button needs a script")
-                self.assertEqual([li.text() for li in page.find(".x-steps").find_all("li")],
+                self.assertEqual([li.text() for li in page.find(".numbered").find_all("li")],
                                  [plain(t["step_open"]), plain(t["step_install"].replace("{id}", name)), plain(t["step_theme" if themes else "step_icons"])])
-                facts = [dd.text() for dd in page.find(".x-facts").find_all("dd")]
+                facts = [dd.text() for dd in page.find(".facts").find_all("dd")]
                 self.assertTrue(facts[1].startswith("1.0.0") and "2026" in facts[1], facts[1])
                 self.assertEqual([facts[0], *facts[2:]], ["Glint", t["fact_newer"].replace("{version}", "0.5.0"), says["license"],
                                                           t["fact_colors" if themes else "fact_pictures"]])
@@ -1335,7 +1335,7 @@ class Pages(SiteTest):
         for path in ALL_PAGES:
             page = self.page(path)
             face = "glint-serif-cyrillic.woff2" if lang_of(path) == "ru" else "glint-serif-latin.woff2"
-            serif = [n for name in (".serif", ".lead") for n in page.find_all(name)]
+            serif = [n for name in (".serif", ".lead", ".sub", ".title") for n in page.find_all(name)]
             self.assertTrue(serif, path)
             self.assertEqual(missing(face, "".join(n.text() for n in serif)), [], path)
             italic = "".join(em.text() for n in serif for em in n.find_all("em"))

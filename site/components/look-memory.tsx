@@ -10,6 +10,7 @@ import { ACCENTS, GRAYS, LOOKS, ROWS, STYLES, title, lookCookie, lookFromIds, pi
 import { mirrorTasks } from "@/lib/task-choice";
 import { landingMotion } from "@/lib/landing-motion";
 import { ICONS } from "@/lib/icons";
+import { cardVariants } from "./ui/card";
 
 /** The languages the mockup sets apart in the cloud. */
 const HOT = new Set(["Go", "Java", "JavaScript", "Python", "Rust", "TypeScript"]);
@@ -63,12 +64,12 @@ export function LookMemory({ lang, look }: { lang: Lang; look: Look }) {
     ? { look: "Тема", accent: "Акцент", gray: "Оттенки серого", style: "Стиль" }[row.key]
     : row.label;
   const label = (row: (typeof ROWS)[number], now: string) => (
-    <p className="lk-l">
+    <p className="lk-l label">
       {`${rowTitle(row)} · `}<span className={`now ${now}`} />
     </p>
   );
   return (
-    <div className="lk">
+    <div className={`lk ${cardVariants({ padding: "none" })}`}>
       <div className="lk-row">
         {label(ROWS[0], "now-ap")}
         <div className="aps" role="radiogroup" aria-label={rowTitle(ROWS[0])}>

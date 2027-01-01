@@ -26,6 +26,9 @@
 .x-path svg {
   color: var(--muted-foreground);
 }
+.x-path + .head {
+  padding-top: 24px;
+}
 .x-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 520px);
@@ -33,127 +36,58 @@
   align-items: center;
   margin-top: 24px;
 }
-.x-name h1,
-.x-pack-head h1 {
-  color: var(--foreground);
-  font-size: var(--t-num);
-  line-height: 1.04;
-  letter-spacing: -0.018em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
+.x-top .head {
+  padding: 0;
 }
-.x-name {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-}
-.x-name .x-media {
+.head .mk {
   width: 88px;
   height: 88px;
-  border: 1px solid var(--border);
   border-radius: var(--r-lg);
-  background: var(--muted);
+  background: var(--card);
+  font-size: 32px;
 }
-.x-name img {
+.head .mk img {
   width: 48px;
   height: 48px;
 }
-.x-name .x-letter {
-  border: 0;
-  background: none;
-  font-size: 32px;
+.x-top .numbered {
+  margin-top: var(--under);
 }
-.x-about {
-  max-width: 44ch;
-  margin-top: 20px;
-  color: var(--muted-foreground);
-  font-size: var(--t-lede);
-  line-height: 1.5;
-}
-.x-pack-head {
-  margin: 24px 0 32px;
-}
-.x-pack-head .x-about {
-  margin-top: 12px;
-}
-.x-pack-head + .x-win {
+.head + .x-win {
   --h: 600px;
   --tree: 250px;
+  margin-top: var(--under);
 }
 .x-more-about .x-packs {
   --code: 10.5px;
 }
-.x-steps {
-  display: grid;
-  gap: 16px;
-  margin-top: 32px;
-  counter-reset: step;
-}
-.x-steps li {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: 16px;
-  align-items: center;
-  counter-increment: step;
-}
-.x-steps li::before {
-  content: counter(step);
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--secondary);
-  color: var(--foreground);
-  font: 500 14px var(--font-mono), ui-monospace, monospace;
-}
+/* Glint's own panel, in its window. */
 .x-panel {
-  padding: 12px;
-  border: 1px solid var(--w-line);
-  border-radius: var(--r-lg);
-  background: var(--w-bg);
-  color: var(--w-tx);
-  font-size: 14px;
-  box-shadow: var(--shadow);
+  --background: var(--w-isl);
+  --border: var(--w-line);
+  --foreground: var(--w-tx);
+  padding: 8px;
 }
-.x-panel > div {
-  display: grid;
+.x-panel .isl {
   gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--w-line);
-  border-radius: var(--r-md);
-  background: var(--w-isl);
-}
-.page .x-panel b {
-  color: var(--w-tx);
+  padding: 16px;
 }
 .x-panel small {
   color: var(--w-mu);
-  font-size: 13px;
+  font-size: 12px;
 }
-.x-typed {
+.x-typed,
+.x-found {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 8px 12px;
   border: 1px solid var(--w-br);
   border-radius: var(--r-sm);
 }
 .x-found {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 8px;
-  border-radius: var(--r-sm);
+  border-color: transparent;
   background: var(--w-sel);
-}
-.x-install {
-  padding: 4px 12px;
-  border-radius: var(--r-sm);
-  background: var(--w-fill);
-  color: var(--w-onf);
-  font-size: 13px;
-  font-weight: 500;
 }
 .x-more-about {
   display: grid;
@@ -178,14 +112,8 @@
 .x-of-pack > aside {
   grid-area: 1 / 2 / span 2;
 }
-.x-of-pack .x-steps {
-  margin-block: 0 32px;
-}
-.x-more-about h2 {
-  margin-bottom: 24px;
-  color: var(--foreground);
-  font-size: var(--t-title);
-  line-height: 1.1;
+.x-of-pack .numbered {
+  margin-bottom: var(--under);
 }
 :is(.x-tools, .x-may) li {
   display: grid;
@@ -212,23 +140,6 @@
   margin-top: 4px;
   color: var(--brand-text);
 }
-.x-facts {
-  display: grid;
-  gap: 16px;
-  padding: var(--card-pad);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--card);
-}
-.x-facts dt {
-  color: var(--muted-foreground);
-  font-size: 14px;
-}
-.x-facts dd {
-  color: var(--foreground);
-  overflow-wrap: anywhere;
-}
-
 @container (max-width: 1080px) {
   .x-top,
   .x-more-about {
@@ -239,7 +150,7 @@
   }
 }
 @container (max-width: 860px) {
-  .x-pack-head + .x-win {
+  .head + .x-win {
     --h: 420px;
     --tree: 150px;
   }
@@ -248,14 +159,11 @@
   .x-tools li {
     grid-template-columns: minmax(0, 1fr);
   }
-  .x-name {
-    gap: 16px;
-  }
-  .x-name .x-media {
+  .head .mk {
     width: 64px;
     height: 64px;
   }
-  .x-name img {
+  .head .mk img {
     width: 32px;
     height: 32px;
   }

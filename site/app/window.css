@@ -1,0 +1,147 @@
+/* Glint's window as it draws itself: the frame, the title bar, the islands, their tabs and rows. The landing page's
+   examples and the window of the catalog are the same one. It takes its colors from --w-*, which the page sets
+   (globals.css) and the catalog's window from the theme it wears (coat.css). */
+
+.win {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--w-line);
+  border-radius: 12px;
+  background: var(--w-bg);
+  box-shadow: var(--shadow);
+  color: var(--w-tx2);
+  font: 12.5px/1.5 var(--font-mono), ui-monospace, monospace;
+  text-align: left;
+}
+.win.sys-windows,
+.win.sys-linux {
+  border-radius: 8px;
+}
+.w-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 42px;
+  padding: 0 14px;
+}
+.w-dots {
+  display: flex;
+  gap: 8px;
+}
+.w-dots i {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.w-dots i:nth-child(1) {
+  background: #ff5f57;
+}
+.w-dots i:nth-child(2) {
+  background: #febc2e;
+}
+.w-dots i:nth-child(3) {
+  background: #28c840;
+}
+.w-name {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--w-tx);
+  font-weight: 500;
+}
+.w-fill {
+  flex: 1;
+}
+.ib {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  color: var(--w-mu);
+}
+.wb {
+  display: flex;
+  margin-left: 4px;
+}
+.wb span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 26px;
+  color: var(--w-mu);
+}
+.isl {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-card);
+  background: var(--w-isl);
+}
+.tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: calc(var(--w-tab) + 8px);
+  padding: 0 6px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--w-line);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: calc(var(--w-tab) - 2px);
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  color: var(--w-mu);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tab.on {
+  border: 1px solid var(--w-line);
+  background: var(--w-sel);
+  color: var(--w-tx);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: calc(var(--w-row) - 1px);
+  margin: 0 6px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  color: var(--w-tx2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.row.sel {
+  background: var(--w-sel);
+  color: var(--w-tx);
+}
+.mini {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--w-line);
+  border-radius: var(--r-btn);
+  color: var(--w-tx);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.mini.go {
+  border-color: transparent;
+  background: var(--w-fill);
+  color: var(--w-onf);
+}

@@ -3,32 +3,6 @@
 
 /* The catalog: its head, the bar with the search and the kinds, and the lists. */
 
-.x-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
-  gap: 24px var(--col-gap);
-  align-items: end;
-  padding-top: 48px;
-}
-.x-head h1 {
-  color: var(--foreground);
-  font-size: var(--t-num);
-  line-height: 1.04;
-  letter-spacing: -0.018em;
-  text-wrap: balance;
-}
-.x-head p {
-  color: var(--muted-foreground);
-  font-size: 18px;
-  line-height: 1.5;
-}
-.x-kind {
-  grid-template-columns: minmax(0, 1fr);
-}
-.x-kind h1 {
-  font-size: 48px;
-}
-
 /* The bar stays, so the site's menu goes with the page. */
 .page:has(.x-bar) .nav {
   position: relative;
@@ -46,26 +20,32 @@
   align-items: center;
   gap: 12px;
   min-height: 76px;
-  background: var(--background);
-  /* The ground goes to the edges of the screen, at any zoom of the page's contents. */
-  box-shadow: 0 0 0 100vmax var(--background);
-  clip-path: inset(0 -100vmax);
 }
+/* The ground goes to the edges of the screen, at any zoom of the page's contents, and fades out over the bar, where the
+   shadow of the window above ends. */
+.x-bar::before {
+  content: "";
+  position: absolute;
+  inset: -24px -100vmax 0;
+  z-index: -1;
+  background: linear-gradient(transparent, var(--background) 24px);
+}
+/* As high as the switch beside it, with its line. */
 .x-find {
   display: flex;
   flex: 1 1 200px;
   align-items: center;
   gap: 8px;
-  height: var(--btn-h);
+  height: calc(var(--btn-h) + 2px);
   padding: 0 16px;
   border: 1px solid var(--input);
   border-radius: var(--r-btn);
-  background: color-mix(in oklab, var(--input) 30%, transparent);
+  background: var(--card);
   color: var(--muted-foreground);
 }
 .x-find:focus-within {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .x-find svg {
   flex: none;
@@ -81,39 +61,21 @@
   color: var(--muted-foreground);
   opacity: 1;
 }
+/* On a phone it is one row that slides under the finger. The space around it is for the focus ring. */
 .x-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  position: relative;
+  inset-inline-start: 4px;
+  min-width: 0;
   margin: 0;
-  overflow: visible;
+  padding: 4px;
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
-.page .x-kinds a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--btn-h);
-  padding: 0 16px;
-  border: 1px solid var(--input);
-  border-radius: var(--r-btn);
-  color: var(--muted-foreground);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.page .x-kinds a:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.page .x-kinds [aria-current] {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-foreground);
+.x-kinds .seg {
+  flex-wrap: wrap;
 }
 .x-kinds small {
   font-size: 13px;
-  font-weight: 400;
 }
 
 /* While something is typed the page is long enough for the bar to be at the top. */
@@ -123,29 +85,23 @@
 .x-lists > .x-group:first-of-type {
   margin-top: 48px;
 }
-.x-kind ~ .x-lists > .x-group {
-  margin-top: 16px;
-}
 .x-cards {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
+  gap: 8px;
 }
 .x-card {
   display: flex;
   flex-direction: column;
-  background: var(--card);
-  overflow: hidden;
 }
 .x-card .x-text {
-  padding: 16px 20px;
+  padding: var(--card-pad);
 }
-.x-card .x-media {
-  justify-items: start;
-  margin-bottom: 8px;
+.x-card .mk {
+  margin-bottom: 12px;
 }
 .x-foot {
-  padding: 12px 20px;
+  padding: 12px var(--card-pad);
   border-top: 1px solid var(--border);
   color: var(--muted-foreground);
   font: 13px var(--font-mono), ui-monospace, monospace;
@@ -161,27 +117,19 @@
   border-radius: var(--r-card);
   text-align: center;
 }
-.page .x-empty b {
-  font-size: 18px;
-  font-weight: 500;
-}
 .x-empty p {
   max-width: 44ch;
-  color: var(--muted-foreground);
-  font-size: 14px;
 }
 
 @container (max-width: 1080px) {
   .x-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .x-head {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @container (max-width: 1180px) {
   .x-bar {
     flex-direction: column;
+    gap: 8px;
     align-items: stretch;
     justify-content: center;
     padding-block: 12px;
@@ -189,40 +137,26 @@
   .x-find {
     flex: none;
   }
+  /* As wide as the screen. */
+  .x-kinds {
+    inset-inline-start: calc(var(--gutter) * -1);
+    width: calc(100% + 2 * var(--gutter));
+    padding-inline: var(--gutter);
+  }
 }
 @container (max-width: 860px) {
   .x-bar {
-    position: static;
+    position: relative;
   }
-  .page .x-kinds a {
-    height: 32px;
-    padding: 0 12px;
+  .x-bar::before {
+    content: none;
   }
 }
 @container (max-width: 560px) {
-  .x-bar {
-    gap: 8px;
-  }
-  /* One row that slides under the finger, as wide as the screen; the space over and under it is for the focus ring. */
-  .x-kinds {
-    position: relative;
-    inset-inline-start: calc(var(--gutter) * -1);
-    flex-wrap: nowrap;
-    width: calc(100% + 2 * var(--gutter));
-    padding: 4px var(--gutter);
-    overflow: auto hidden;
-    scrollbar-width: none;
-  }
-  .page .x-kinds a {
-    flex: none;
-  }
-  .x-head {
-    padding-top: 32px;
-  }
-  .x-kind h1 {
-    font-size: 32px;
-  }
   .x-cards {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .x-kinds .seg {
+    flex-wrap: nowrap;
   }
 }

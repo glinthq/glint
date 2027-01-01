@@ -11,6 +11,11 @@ export function macChecksum(file: string): Command {
   return { text: `shasum -a 256 ~/Downloads/${file}`, name: "shasum" };
 }
 
+/** The checksum of the downloaded archive, in its own folder. */
+export function linuxChecksum(file: string): Command {
+  return { text: `sha256sum ${file}`, name: "sha256sum" };
+}
+
 /** The checksum of the downloaded installer: Get-FileHash gives SHA-256 unless told otherwise. */
 export function windowsChecksum(file: string): Command {
   return { text: `Get-FileHash $HOME\\Downloads\\${file}`, name: "get-filehash" };
