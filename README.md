@@ -96,10 +96,12 @@ language servers, search, a terminal and Git. It draws every pixel itself on the
   indent guides, code folding and soft wrap (⌥Z). Glint reads a 100 MB file in about 0.1 s and
   handles a keystroke in a 10,000-line file, frame included, in about 2 ms; the keyboard's and the
   display's own delays come on top ([how we measure](https://tryglint.dev/numbers/)).
-- Tree-sitter highlighting for 61 languages, and comments, brackets and auto-pairs for 20 more;
-  outline and breadcrumbs; VS Code's Seti file icons.
+- Tree-sitter highlighting for 61 languages, and comments, brackets and auto-pairs for 20 more. An
+  extension can color others with TextMate grammars. Outline and breadcrumbs; VS Code's Seti file
+  icons.
 - Language servers the project already has (rust-analyzer, typescript-language-server, Pyright,
-  gopls), or the one the store's TypeScript extension brings: completion, hover, go to definition
+  gopls), or the one the store's TypeScript extension brings, which installs by itself when you open
+  such a file without one: completion, hover, go to definition
   (⌘-click, F12), references, rename, quick fixes and formatting, and their problems beside the
   linters' (ESLint, Biome, Ruff, Clippy), in a trusted folder.
 - ⌘-click on an import's path, a CSS or HTML path or a Markdown link opens its file,
@@ -122,8 +124,9 @@ language servers, search, a terminal and Git. It draws every pixel itself on the
   any profile.
 
 **Extensions and connectors**
-- Glint's own store: TypeScript, Prettier, Biome and Ruff, and MCP servers such as GitHub, Linear,
-  Notion, Figma and Sentry, which every agent on this computer then uses.
+- Glint's own store: TypeScript, Prettier, Biome and Ruff, color themes and file icons, Excalidraw
+  drawings, and MCP servers such as GitHub, Linear, Notion, Figma and Sentry, which every agent on
+  this computer then uses.
 - Thousands more servers from the open MCP Registry. We do not review those, so Glint shows what
   each one runs before you confirm.
 - The color themes, file icon themes and snippets of VS Code extensions: those already
@@ -194,8 +197,8 @@ maker, as it does in the terminal. What Glint itself asks the network for:
 | What | When | Where |
 | --- | --- | --- |
 | A new version | once an hour while Glint runs; `update.mode` says otherwise (`start`, `manual`, `none`) | `dl.tryglint.dev`, [the worker in this repository](infra/update-worker/README.md), or the same file on `github.com` while GitHub refuses that worker. It counts the version and the country of a check, and the versions and the system of an update, without the address they came from |
-| Extensions and connectors | when the Extensions view opens; once a day while an extension from the store is installed (`extensions.autoCheckUpdates`) | `extensions.tryglint.dev`; `open-vsx.org` for the themes and snippets of VS Code extensions |
-| An extension's programs: a language server, a formatter | when you install it, or the first time its server starts | `registry.npmjs.org` or a release on `github.com`: the version and the checksum the extension names |
+| Extensions and connectors | when the Extensions view opens; once a day while an extension from the store is installed (`extensions.autoCheckUpdates`); at most once an hour when you open a file in a trusted folder that Glint has no colors or no language server for (`glint.extensions.autoInstallLanguages`). It asks for the store's whole list and never names the file | `extensions.tryglint.dev`; `open-vsx.org` for the themes and snippets of VS Code extensions |
+| An extension's programs: a language server, a formatter | when it is installed, or the first time its server starts | `registry.npmjs.org` or a release on `github.com`: the version and the checksum the extension names |
 | The list of ACP agents | when you add one or start one of them | `cdn.agentclientprotocol.com` (`glint.agent.registry`) |
 | An ACP agent's program | when you press Download or send it the first message; its size, when you pick it | the address its entry in that list names. One that comes as a package is fetched by `npx` or `uvx` |
 | Pictures from the web | when a Markdown preview or an extension's page shows one. In an agent's reply or a language server's note a picture is a link, which opens your browser | the picture's own address |
@@ -302,7 +305,8 @@ site, `infra/` and `scripts/` have `.github/workflows/tools.yml`. How to contrib
 | `glint-l10n` | The interface's languages: the locale as a value, plurals, the Russian tables |
 | `glint-theme` | Design tokens: palettes, themes, typography, spacing, motion; VS Code themes as Glint themes |
 | `glint-extensions` | VS Code extensions without UI: manifests, color and icon themes, snippet files, `.vsix`, Open VSX; Glint's own extensions and their store |
-| `glint-extension-host` | Runs an extension's WebAssembly code with its permissions and limits; no extension uses it yet |
+| `glint-extension-host` | Runs an extension's WebAssembly code with its permissions and limits |
+| `glint-previews` | The store's tool that draws samples of themes and icons for the website |
 | `glint-ui` | Components: islands, tabs, lists, picker, icons |
 | `glint-editor` | The editor view and its GPUI element |
 | `glint-terminal` | The terminal view |

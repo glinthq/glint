@@ -3,6 +3,29 @@
 What changed in each version of Glint, newest first. Glint shows this file in its Release
 Notes tab; how a section is written is in docs/RELEASING.md.
 
+## 0.13.0 — 2027-01-01
+
+- **Languages:** Open a file in a trusted folder, and Glint installs what it needs from Glint's own
+  store: a language pack that colors it, or its language server. A notification names the extension.
+  TypeScript, which Glint used to offer, now comes this way.
+- **Languages:** Nothing is installed when the project or your PATH has the server already. An
+  extension you remove does not come back by itself, and `glint.extensions.autoInstallLanguages`
+  set to `false` stops all of it. The name and the text of your file stay on this computer.
+- **Languages:** An extension can bring TextMate grammars, as in VS Code, for a language that Glint
+  has no colors for. The first 30 packs, with LaTeX, Prisma, Gleam and Nushell among them, come to
+  the store after this release.
+- **Extensions:** An extension can edit the file it shows, with tools above the picture and keys of
+  its own. Undo, Save and a change from outside work as in any file, and Glint asks you before an
+  extension may do it. An Excalidraw that draws and edits comes to the store after this release.
+- **Extensions:** In such a view ⌘+, ⌘− and ⌘0 (on Windows and Linux with Ctrl) zoom the drawing.
+  The View menu still zooms the window.
+- **Extensions:** In an extension's panel one press answers an agent's question: on a choice, on its
+  number, or Enter for the answer the agent recommends. When the extension leaves time to take it
+  back, the row has Undo until the answer goes. Rows open in place, and `?` lists the keys.
+- **Notifications:** The list under the bell keeps the buttons, such as Install or Trust Folder,
+  while they still have something to do. Opening the list used to take them away.
+- **Security:** zbus 5.19.3 and 6.12.0 on Linux, past an advisory.
+
 ## 0.12.0 — 2026-12-31
 
 - **Machines:** The computers that run agents have a page of their own: Show Machines in the
