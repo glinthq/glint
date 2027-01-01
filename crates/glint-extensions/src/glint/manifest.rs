@@ -11,6 +11,11 @@
 //! never quietly ignored.
 
 mod code;
+mod grammars;
+
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) use grammars::fuzz_grammar;
+pub use grammars::{CommentTokens, GrammarContribution, GrammarError, GrammarLanguage};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -95,6 +100,8 @@ pub enum ReadError {
     },
     /// Its code was built for a version of the extension API this Glint does not give yet.
     NeedsNewerGlint,
+    /// A declared TextMate file failed during installation or reload.
+    Grammar(glint_platform::error::Shared<GrammarError>),
     /// The manifest could not be read: why.
     Unreadable(String),
 }
@@ -116,12 +123,20 @@ impl std::fmt::Display for ReadError {
                 minimum: None,
             } => write!(f, "Needs Glint {range}"),
             ReadError::NeedsNewerGlint => f.write_str("Needs a newer Glint"),
+            ReadError::Grammar(error) => error.fmt(f),
             ReadError::Unreadable(why) => f.write_str(why),
         }
     }
 }
 
-impl std::error::Error for ReadError {}
+impl std::error::Error for ReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Grammar(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 /// A Glint extension's manifest, checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,6 +169,8 @@ pub struct Manifest {
     pub themes: Vec<ThemeContribution>,
     /// Its file icon themes (VS Code's shape).
     pub icon_themes: Vec<IconThemeContribution>,
+    /// TextMate grammar files, including scopes used only by other grammars in this extension.
+    pub grammars: Vec<GrammarContribution>,
     /// Its snippets (VS Code's shape).
     pub snippets: Vec<SnippetContribution>,
     /// The tools whose programs it gives.
@@ -185,7 +202,9 @@ impl Manifest {
         let path = dir.join(FILE);
         let text = std::fs::read_to_string(&path)
             .map_err(|error| ReadError::Unreadable(format!("{}: {error}", path.display())))?;
-        Self::parse(dir, &text, host)
+        let mut manifest = Self::parse(dir, &text, host)?;
+        manifest.read_grammars(dir)?;
+        Ok(manifest)
     }
 
     /// The manifest `text` of an extension in `dir`, checked against `host`.
@@ -924,6 +943,7 @@ impl<'a> Reader<'a> {
             language_servers: Vec::new(),
             themes: Vec::new(),
             icon_themes: Vec::new(),
+            grammars: Vec::new(),
             snippets: Vec::new(),
             tools: Vec::new(),
             formatters: Vec::new(),
@@ -956,6 +976,7 @@ impl<'a> Reader<'a> {
                 "languageServers",
                 "themes",
                 "iconThemes",
+                "grammars",
                 "snippets",
                 "tools",
                 "formatters",
@@ -966,6 +987,9 @@ impl<'a> Reader<'a> {
                 "configuration",
             ],
         )?;
+        if let Some(prop) = fields.get("grammars") {
+            manifest.grammars = self.grammars(prop)?;
+        }
         if let Some(prop) = fields.get("languageServers") {
             for item in self.list(prop)? {
                 let server =
@@ -1995,7 +2019,7 @@ fn is_sha512_integrity(integrity: &str) -> bool {
 }
 
 /// The oldest version `range` takes, when it says one.
-pub(crate) fn minimum(range: &semver::VersionReq) -> Option<semver::Version> {
+pub fn minimum(range: &semver::VersionReq) -> Option<semver::Version> {
     use semver::Op;
     range
         .comparators

@@ -70,6 +70,8 @@ pub enum Said {
     ColorThemes(Vec<String>),
     /// "File icon themes: …": their labels.
     IconThemes(Vec<String>),
+    /// Syntax highlighting, naming the languages a person can open.
+    Grammars(Vec<String>),
     /// "Snippets for Rust and Go": the languages' names. `None`, when one is
     /// for every language: "Snippets".
     Snippets(Option<Vec<String>>),
@@ -236,6 +238,11 @@ impl Sentence {
                 "File icon themes: {names}",
                 names = labels.join(", ")
             ),
+            Said::Grammars(labels) => tr!(
+                locale,
+                "Syntax highlighting for {languages}",
+                languages = and_list(labels, locale)
+            ),
             Said::Snippets(Some(languages)) => tr!(
                 locale,
                 "Snippets for {languages}",
@@ -360,6 +367,11 @@ impl Sentence {
                 locale,
                 "Give file icon themes: {names}",
                 names = labels.join(", ")
+            ),
+            Said::Grammars(labels) => tr!(
+                locale,
+                "Highlight syntax for {languages}",
+                languages = and_list(labels, locale)
             ),
             Said::Snippets(Some(languages)) => tr!(
                 locale,
@@ -584,6 +596,19 @@ fn versionless(program: &str, version: &str) -> String {
     } else {
         program.replace(version, "{version}")
     }
+}
+
+/// The highlighting a pack supplies, for its store listing and permissions.
+pub fn highlighting(manifest: &Manifest) -> Option<Sentence> {
+    (!manifest.grammars.is_empty()).then(|| Sentence {
+        identity: "grammars".into(),
+        said: Said::Grammars(
+            manifest
+                .grammar_languages()
+                .map(|language| language.label.clone())
+                .collect(),
+        ),
+    })
 }
 
 /// The sentences of `manifest` for `system`. `size_of` gives a download's size in bytes when it is
@@ -879,6 +904,9 @@ pub fn sentences(
             identity: "file icon themes".into(),
             said: Said::IconThemes(labels),
         });
+    }
+    if let Some(highlighting) = highlighting(manifest) {
+        out.push(highlighting);
     }
     if !manifest.snippets.is_empty() {
         let every = manifest.snippets.iter().all(|s| s.language.is_some());
@@ -1188,6 +1216,41 @@ mod tests {
             );
         }
         assert_eq!(said.len(), rows.len(), "{:?}", texts(said));
+    }
+
+    #[test]
+    fn grammar_permissions_name_the_languages_but_not_embedded_scopes() {
+        let manifest = read(
+            r#"{ "id":"ada", "name":"Ada", "version":"1.0.0", "publisher":"me",
+            "description":"Grammar.", "license":"MIT", "repository":"https://example.com/ada",
+            "glint":">=0.5.0", "contributes":{"grammars":[
+            {"language":"ada","label":"Ada","scopeName":"source.ada","path":"ada.json","extensions":[".ada"]},
+            {"scopeName":"source.inner","path":"inner.json"}]}}"#,
+        );
+        let said = sentences(
+            &manifest,
+            System::new(Platform::Mac, Arch::Aarch64),
+            &test_host(),
+            &|_| None,
+        );
+        assert_said(
+            &said,
+            Sentence::text,
+            &[[
+                "grammars",
+                "Syntax highlighting for Ada",
+                "Подсветка синтаксиса для Ada",
+            ]],
+        );
+        assert_said(
+            &said,
+            Sentence::wanted,
+            &[[
+                "grammars",
+                "Highlight syntax for Ada",
+                "подсвечивать синтаксис для Ada",
+            ]],
+        );
     }
 
     /// Each download, each program and each contribution has its sentence in both languages, for

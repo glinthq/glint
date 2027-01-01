@@ -43,6 +43,11 @@ pub struct HostLsp {
     unattended: bool,
     /// The path each open document was opened under.
     pub docs: HashMap<EntityId, PathBuf>,
+    /// A missing language server should not report a failure while its extension is
+    /// still being looked up. The editor remains usable during the lookup.
+    language_waiters: HashMap<EntityId, gpui_kit::WeakEntity<Document>>,
+    /// The file each server was last found for without an extension, by the server's id.
+    found: HashMap<String, PathBuf>,
     /// What each server said about each file.
     pub diagnostics: HashMap<(ServerId, PathBuf), Vec<glint_lsp::Diagnostic>>,
     /// Work each server reports, by token.
@@ -69,6 +74,14 @@ pub struct HostLsp {
     pub readout: Rc<RefCell<LspReadout>>,
 }
 
+impl HostLsp {
+    fn launcher(&self) -> Arc<dyn Launcher> {
+        self.launcher
+            .clone()
+            .unwrap_or_else(|| Arc::new(glint_lsp::SystemLauncher))
+    }
+}
+
 impl Default for HostLsp {
     fn default() -> Self {
         Self {
@@ -78,6 +91,8 @@ impl Default for HostLsp {
             launcher: None,
             unattended: false,
             docs: HashMap::new(),
+            language_waiters: HashMap::new(),
+            found: HashMap::new(),
             diagnostics: HashMap::new(),
             progress: HashMap::new(),
             told: HashSet::new(),
@@ -348,11 +363,7 @@ impl ProjectHost {
             return self.lsp.manager.insert(manager);
         }
         {
-            let launcher = self
-                .lsp
-                .launcher
-                .clone()
-                .unwrap_or_else(|| Arc::new(glint_lsp::SystemLauncher));
+            let launcher = self.lsp.launcher();
             // A queue of its own: the servers of the manager before this one may still be
             // stopping, and its ids are counted from 1 as well.
             self.lsp.events = Events::new(Signal::new());
@@ -641,6 +652,78 @@ impl ProjectHost {
         }
     }
 
+    /// Looks for a server the project or the person already has for `language`: the same search
+    /// that starts one. One server serves every file of the folder in its languages, so a file
+    /// whose own package has none asks for the open file it was found for too. The answer is
+    /// that file. It reads the disk and may start a shell for `PATH`: call it off the UI thread.
+    pub(super) fn look_for_server(
+        &self,
+        language: &str,
+        file: &Path,
+        root: &Path,
+        settings: &glint_settings::Settings,
+    ) -> impl FnOnce() -> Option<PathBuf> + Send + 'static {
+        let launcher = self.lsp.launcher();
+        let spec = self.lsp.catalog.for_language(language).cloned();
+        let settings = spec
+            .as_ref()
+            .and_then(|spec| lsp_config(settings).servers.remove(&spec.id))
+            .unwrap_or_default();
+        let earlier = spec
+            .as_ref()
+            .and_then(|spec| self.lsp.found.get(&spec.id))
+            .filter(|found| self.lsp.docs.values().any(|open| open == *found));
+        let files: Vec<PathBuf> = [file.to_path_buf()]
+            .into_iter()
+            .chain(earlier.cloned())
+            .collect();
+        let root = root.to_path_buf();
+        move || {
+            let spec = spec?;
+            files
+                .into_iter()
+                .find(|file| launcher.locate(&spec, file, &root, &settings).is_ok())
+        }
+    }
+
+    /// The server of `language` was found for `file`.
+    pub(super) fn found_server(&mut self, language: &str, file: PathBuf) {
+        if let Some(spec) = self.lsp.catalog.for_language(language) {
+            self.lsp.found.insert(spec.id.clone(), file);
+        }
+    }
+
+    /// Whether `language` and `other` are served by one server.
+    pub(super) fn same_server(&self, language: &str, other: &str) -> bool {
+        let id = |language| self.lsp.catalog.for_language(language).map(|spec| &spec.id);
+        id(language).is_some() && id(language) == id(other)
+    }
+
+    /// Resume normal server discovery after a language lookup, including offline,
+    /// stopped and failed installs. A closed document has no work left.
+    pub(super) fn resume_language_servers(&mut self, cx: &mut Context<Self>) {
+        if self.lsp.language_waiters.is_empty() {
+            return;
+        }
+        let mut waiting: Vec<_> = std::mem::take(&mut self.lsp.language_waiters)
+            .into_iter()
+            .collect();
+        // A server is looked for from the first file opened in it.
+        waiting.sort_by_key(|(_, weak)| {
+            !weak.upgrade().is_some_and(|doc| {
+                let path = doc.read(cx).path();
+                path.is_some_and(|path| self.lsp.found.values().any(|found| found == path))
+            })
+        });
+        for (id, weak) in waiting {
+            if !self.lsp.docs.contains_key(&id)
+                && let Some(doc) = weak.upgrade()
+            {
+                self.lsp_open(&doc, cx);
+            }
+        }
+    }
+
     /// Opens `document` in its server (started if needed).
     pub fn lsp_open(&mut self, document: &Entity<Document>, cx: &mut Context<Self>) {
         let (path, language, loading, text) = {
@@ -663,6 +746,16 @@ impl ProjectHost {
         if glint_base::extensions::glint_extensions_pending(cx) {
             return;
         }
+        if self.attended
+            && let Some(id) = glint_extensions_ui::extensions_store::offered_for(&language)
+            && self.language_install_in_progress(id, cx)
+        {
+            self.lsp
+                .language_waiters
+                .insert(document.entity_id(), document.downgrade());
+            return;
+        }
+        self.lsp.language_waiters.remove(&document.entity_id());
         // A worktree's file is another checkout of the project: no server for it here (Open in New
         // Window gives the worktree its own), as Cursor does.
         if self.worktree_of(&path, cx).is_some() {
@@ -1002,11 +1095,7 @@ impl ProjectHost {
     /// Looks for `offer`'s server again, off the UI thread: when none is found, the offer is shown;
     /// otherwise `notification`, the server's own failure.
     fn lsp_offer_or(&mut self, offer: Offer, notification: Notification, cx: &mut Context<Self>) {
-        let launcher = self
-            .lsp
-            .launcher
-            .clone()
-            .unwrap_or_else(|| Arc::new(glint_lsp::SystemLauncher));
+        let launcher = self.lsp.launcher();
         let task = cx.background_spawn({
             let offer = offer.clone();
             async move {

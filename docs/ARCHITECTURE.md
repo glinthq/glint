@@ -26,6 +26,7 @@ Glint is a native IDE for macOS, Windows and Linux written in Rust. Goals, in or
 
 ```
 glint-shot ────────────── the headless screenshots: scenes of the whole app, one file per group; ships nowhere
+glint-previews ────────── the colors and icon samples of the store's packs for the website; the store's CI runs it
 glint-app ─────────────── the binary: window, islands, commands, keymap, wiring
  ├─ glint-editor ──────── editor view + custom GPUI Element (wave 2)
  │   ├─ glint-text  ◄──── UI-independent: rope buffer, selections, edits, undo, search
@@ -59,7 +60,7 @@ glint-app ─────────────── the binary: window, isla
  └─ glint-platform ◄───── no dependencies: the three systems' conventions as a value, starting programs
 ```
 
-The UI crates are `glint-agent-ui`, `glint-app`, `glint-base`, `glint-editor`, `glint-extensions-ui`, `glint-git-ui`, `glint-kit`, `glint-pickers`, `glint-project-host`, `glint-shot`, `glint-tabs`, `glint-terminal`, `glint-theme`,
+The UI crates are `glint-agent-ui`, `glint-app`, `glint-base`, `glint-editor`, `glint-extensions-ui`, `glint-git-ui`, `glint-kit`, `glint-pickers`, `glint-previews`, `glint-project-host`, `glint-shot`, `glint-tabs`, `glint-terminal`, `glint-theme`,
 `glint-tools`, `glint-ui`, `glint-work` and `glint-work-ui`: the only crates that may depend on gpui-kit, and through it on GPUI.
 
 **UI-independent crates** (every other crate under `crates/`; this is the one list, AGENTS.md
@@ -237,6 +238,12 @@ short "how to use" example. Names below are guidance; behavior is required.
   `python`, `go`, `c`, `cpp`, `json`, `jsonc`, `toml`, `yaml`, `markdown`, `html`, `css`,
   `shellscript`, `lua`), display name, extensions/filenames, grammar, highlight (+injection)
   queries, comment tokens, bracket and auto-pair sets. `detect(path) -> Option<LanguageId>`.
+- Extension grammars live in `glint_syntax::textmate`. Each pack supplies a private set of
+  JSON sources, shared by all documents. The document records edits on the foreground
+  thread. A worker tokenizes changed lines and any lines whose input state changed.
+  Until it answers, a changed line is painted with the colors around the edit, moved with the
+  text: no pattern ever runs on the foreground thread.
+  The result uses the same byte ranges and `HighlightKind` values as a built-in tree.
 - Per-buffer syntax state: full parse; `edit(&[TextEdit])` + incremental reparse from a rope
   (no full-text copies); tree is `Send + Clone` so parsing can move to a background thread.
 - `highlights(rope, byte_range) -> Vec<HighlightSpan { range, kind }>`: sorted,
@@ -413,6 +420,10 @@ and its Markdown documents. The format for agents is in `.glint/tasks/README.md`
   (at start). `installed.json` is the record.
 - `glint::permissions::sentences`: what an extension may do, written from its manifest, each with an
   identity (an update's are compared with the installed version's).
+- `Manifest::parse` reads the descriptors of `contributes.grammars` without touching the
+  filesystem. `Manifest::read` checks and loads the bounded files. `glint-base` connects those
+  sources to `glint-syntax`. `store::languages` matches eligible signed first-party extensions
+  for a file. The folder host applies user settings and trust before requesting an install.
 - `sources::glint_extensions` gives Glint extensions' themes, icon themes and snippets the
   shape of a VS Code extension's, so the app's readers serve both.
 - Blocking: everything here reads files or the network; the app calls it off the UI
@@ -801,6 +812,14 @@ Wave 2 builds three things in parallel; wave 3 joins them in `glint-app`.
   bar, notifications, menus. In wave 2 it uses its own placeholder items where the editor and
   tools will go and must not depend on glint-editor or glint-tools. Wave 3 swaps them in.
   Of Work it has only what it answers `glint-work` (`workspace/work_window.rs`).
+- **glint-previews** — the program with which the extension store (`glinthq/extensions`) makes
+  `previews.json`, the colors of themes and the samples of icon packs that the website shows. It takes
+  Glint's own mapping of a VS Code theme (`glint_theme::vscode`), icon themes (`glint_extensions`) and
+  icons (`glint_ui`), draws SVGs with the fonts it carries and asks the network for nothing, so the same
+  packs give the same bytes. Each pack is drawn in a process of its own with a time limit
+  (`store::Painter`): a drawing that ends the program or never ends costs that pack its picture and
+  nobody else theirs. The site refuses a file of another format (`store::Previews`): a change of
+  it goes to the site first. `store-tool.yml` builds the program; no other crate depends on it.
 - **glint-shot** — draws scenes of the whole app into PNGs, headless. The only crate that depends on
   glint-app, with its `test-support`, so no other crate and no release may depend on it. A build of
   the whole workspace turns that feature on in the app too: build the app itself with

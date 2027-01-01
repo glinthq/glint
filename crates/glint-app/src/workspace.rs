@@ -397,30 +397,36 @@ pub(crate) fn apply_status_to(
 pub(crate) fn apply_language_to(
     outcome: LanguageOutcome,
     document: &Entity<glint_editor::Document>,
+    root: Option<&Path>,
     cx: &mut App,
 ) -> (Option<Notification>, bool) {
     let path = document.read(cx).path().map(Path::to_path_buf);
     match outcome {
         LanguageOutcome::Choose(language) => match &path {
             Some(path) => {
-                glint_project_host::language::choose(path, Some(language), cx);
-                glint_project_host::language::apply(document, cx);
+                glint_project_host::language::choose_id(path, Some(&language), cx);
+                glint_project_host::language::apply_in(document, root, cx);
             }
             // An untitled document has no file to remember it for.
-            None => document.update(cx, |doc, cx| doc.set_language(language, cx)),
+            None => {
+                let grammar = glint_base::extensions::grammars(root, cx)
+                    .into_iter()
+                    .find(|g| g.language.id == language)
+                    .map(|g| g.language.clone());
+                document.update(cx, |doc, cx| {
+                    doc.set_language_mode(glint_syntax::LanguageId::from_id(&language), grammar, cx)
+                });
+            }
         },
         LanguageOutcome::AutoDetect => {
             if let Some(path) = &path {
                 glint_project_host::language::choose(path, None, cx);
-                glint_project_host::language::apply(document, cx);
+                glint_project_host::language::apply_in(document, root, cx);
             }
         }
         LanguageOutcome::Associate { pattern, language } => {
             let mut associations = config::settings(cx).files.associations.clone();
-            associations.insert(
-                pattern,
-                glint_project_host::language_picker::language_id(language).to_string(),
-            );
+            associations.insert(pattern, language);
             let value = serde_json::to_value(associations).unwrap_or_default();
             match config::write_user_setting("files.associations", value, cx) {
                 Ok(()) => {
@@ -428,7 +434,7 @@ pub(crate) fn apply_language_to(
                     if let Some(path) = &path {
                         glint_project_host::language::choose(path, None, cx);
                     }
-                    glint_project_host::language::apply(document, cx);
+                    glint_project_host::language::apply_in(document, root, cx);
                     return (None, true);
                 }
                 Err(error) => {
@@ -2909,6 +2915,16 @@ impl Workspace {
             Some(Self::taking(Self::apply_language_outcome, cx)),
             path,
             current,
+        )
+        .with_grammars(
+            glint_base::extensions::grammars(
+                self.host_of_document(&document, cx).read(cx).root(),
+                cx,
+            )
+            .iter()
+            .map(|g| (g.language.id.clone(), g.language.label.clone()))
+            .collect(),
+            document.read(cx).language_id(),
         );
         let animate = self.options.animate;
         let picker = cx.new(|cx| {
@@ -3353,15 +3369,14 @@ impl Workspace {
             return;
         };
         let editor = item.read(cx).editor().clone();
-        let language = editor.read(cx).snippet_language(cx);
+        let language = editor.read(cx).snippet_language(cx).to_owned();
         let name = editor
             .read(cx)
             .document()
             .read(cx)
-            .language()
-            .map_or("Plain Text", |l| l.name())
+            .language_name()
             .to_string();
-        let snippets = self.offered_snippets(language, cx);
+        let snippets = self.offered_snippets(&language, cx);
         self.close_extensions_picker(window, cx);
         self.close_theme_picker(window, cx);
         self.close_popup(window, cx);
@@ -3577,9 +3592,11 @@ impl Workspace {
         let language = self
             .active_editor(cx)
             .map(|item| item.read(cx).editor().clone())
-            .map(|editor| editor.read(cx).snippet_language(cx))
+            .map(|editor| editor.read(cx).snippet_language(cx).to_owned())
             .filter(|language| *language != "plaintext");
-        let Some((path, template)) = glint_extensions_ui::snippets::user_file(language, cx) else {
+        let Some((path, template)) =
+            glint_extensions_ui::snippets::user_file(language.as_deref(), cx)
+        else {
             self.notify(
                 Notification::info("No configuration folder")
                     .message("Glint runs without one, so it has no user snippets."),
@@ -3903,7 +3920,16 @@ impl Workspace {
                 self.open_settings_json(false, Some(&key), window, cx);
             }
             outcome => {
-                let (say, reapply) = apply_language_to(outcome, &document, cx);
+                let (say, reapply) = apply_language_to(
+                    outcome,
+                    &document,
+                    self.host_of_document(&document, cx)
+                        .read(cx)
+                        .root()
+                        .map(Path::to_path_buf)
+                        .as_deref(),
+                    cx,
+                );
                 if let Some(notification) = say {
                     self.notify(notification, cx);
                 }
@@ -4436,8 +4462,11 @@ impl Workspace {
     /// (with per-language blocks), and the snippets of the Glint extensions this window's project
     /// turns off, read once.
     pub(super) fn apply_editor_options(&mut self, cx: &mut Context<Self>) {
-        let hidden = glint_base::extensions::hidden_in(self.root(cx).as_deref(), cx);
-        let options_of = |document: &Entity<glint_editor::Document>, cx: &App| {
+        let root = self.root(cx);
+        let hidden = glint_base::extensions::hidden_in(root.as_deref(), cx);
+        let options_of = |document: &Entity<glint_editor::Document>, cx: &mut App| {
+            // Both file associations and installed grammars can change while a tab stays open.
+            ProjectHost::apply_language(document, root.as_deref(), cx);
             let mut options = glint_tabs::items::editor::options_for(document, cx);
             options.hidden_snippet_extensions = hidden.clone();
             options
@@ -4462,10 +4491,6 @@ impl Workspace {
         let settings = config::settings(cx);
         for terminal in self.items_of::<glint_tabs::items::terminal::TerminalTool>(cx) {
             terminal.update(cx, |t, cx| t.apply_settings(&settings, cx));
-        }
-        for editor in self.items_of::<EditorItem>(cx) {
-            // `files.associations` may have changed.
-            glint_project_host::language::apply(&editor.read(cx).document(cx), cx);
         }
         self.apply_editor_options(cx);
         self.links_settings_changed(cx);

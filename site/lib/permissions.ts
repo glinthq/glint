@@ -37,7 +37,7 @@ export function hasDownloads(extension: Extension): boolean {
 // All that a manifest can hold (glint/manifest.rs). Anything else is something this page has no words for.
 const MANIFEST = ["id", "name", "version", "publisher", "description", "license", "repository", "glint", "icon", "keywords",
   "standsInFor", "contributes", "downloads", "code", "permissions"];
-const SAID = ["languageServers", "themes", "iconThemes", "snippets", "tools", "formatters", "mcpServers", "views"];
+const SAID = ["languageServers", "themes", "iconThemes", "grammars", "snippets", "tools", "formatters", "mcpServers", "views"];
 /** They need code, and what code may do is said. */
 const OF_CODE = ["commands", "configuration", "panels"];
 const PANEL_ACCESS: Record<string, Words> = {
@@ -188,6 +188,8 @@ export function sentences(extension: Extension, system: Target, lang: CatalogLan
   const labels = (name: string) => all(name).map((it) => text(it.label) || text(it.id)).join(", ");
   if (all("themes").length) out.push(say("Color themes: {names}", { names: labels("themes") }));
   if (all("iconThemes").length) out.push(say("File icon themes: {names}", { names: labels("iconThemes") }));
+  const grammars = all("grammars").filter((it) => text(it.language)).map((it) => text(it.label));
+  if (grammars.length) out.push(say("Syntax highlighting for {languages}", { languages: and(grammars) }));
   if (all("snippets").length) {
     const ids = all("snippets").map((it) => text(it.language));
     out.push(ids.every(Boolean) ? say("Snippets for {languages}", { languages: languages(ids) }) : say("Snippets"));

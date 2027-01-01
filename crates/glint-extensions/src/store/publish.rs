@@ -139,6 +139,7 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("permissions", "0.10.0"),
     ("contributes.commands", "0.10.0"),
     ("contributes.configuration", "0.10.0"),
+    ("contributes.grammars", "0.13.0"),
     // Code for API 0.2.
     ("contributes.views", "0.12.0"),
     ("contributes.panels", "0.12.0"),
@@ -599,7 +600,7 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
         .as_ref()
         .and_then(crate::glint::manifest::minimum)
         .unwrap_or_else(|| semver::Version::new(0, 0, 0));
-    let manifest = Manifest::parse(folder, &text, &host_at(floor.clone()))
+    let mut manifest = Manifest::parse(folder, &text, &host_at(floor.clone()))
         .map_err(|error| vec![error.to_string()])?;
     let mut problems = Vec::new();
     let owner = submission.owner.to_ascii_lowercase();
@@ -666,6 +667,10 @@ pub fn check(submission: &Submission<'_>) -> Result<Checked, Vec<String>> {
         problems.push(format!(
             "the `glint` range starts at {floor}, below {first}, the first Glint that reads `{field}`"
         ));
+    }
+
+    if let Err(error) = manifest.read_grammars(folder) {
+        problems.push(error.to_string());
     }
 
     // The licence.
@@ -1488,6 +1493,36 @@ mod tests {
             downloads: Downloads::Skip,
             component: Component::Build(Path::new("no-cargo-in-tests")),
         }
+    }
+
+    #[test]
+    fn grammar_files_and_the_first_reader_are_checked_before_publish() {
+        let dir = TempDir::new("store-grammar");
+        let extra = r#", "contributes":{"grammars":[
+            {"language":"ada","label":"Ada","scopeName":"source.ada","path":"ada.json","extensions":[".ada"]}]}"#;
+        let inspect = |range: &str| {
+            let pack = folder(&dir, "ada", &manifest("ada", "1.0.0", range, "MIT", extra));
+            check(&submission(&pack, None))
+        };
+        assert!(
+            inspect(">=0.12.0")
+                .err()
+                .unwrap()
+                .join(" ")
+                .contains("contributes.grammars")
+        );
+        assert!(
+            inspect(">=0.13.0")
+                .err()
+                .unwrap()
+                .join(" ")
+                .contains("ada.json")
+        );
+        dir.write(
+            "ada/ada.json",
+            r#"{"scopeName":"source.ada","patterns":[{"match":"if","name":"keyword"}]}"#,
+        );
+        inspect(">=0.13.0").expect("a pack for a compatible build");
     }
 
     /// The test components of the extension host.

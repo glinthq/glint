@@ -60,7 +60,7 @@ function categoryOf(manifest: Json): Category {
   const contributes = object(manifest.contributes);
   const has = (name: string) => list(contributes[name]).length > 0;
   if (has("mcpServers")) return "connectors";
-  if (has("languageServers") || has("formatters") || has("tools")) return "languages";
+  if (has("languageServers") || has("grammars") || has("formatters") || has("tools")) return "languages";
   if (has("themes")) return "themes";
   return has("iconThemes") ? "icons" : "other";
 }

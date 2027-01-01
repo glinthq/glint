@@ -634,14 +634,10 @@ impl Editor {
     /// Language name for the info bar ("Rust", "Plain Text").
     pub fn language_name(&self, cx: &App) -> SharedString {
         let doc = self.document.read(cx);
-        match doc.language() {
-            // Above the syntax size limit there is no highlighting, folding or outline:
-            // the info bar says so instead of silently showing plain text.
-            Some(language) if doc.exceeds_syntax_limit() => {
-                format!("{} (large file: no highlighting)", language.name()).into()
-            }
-            Some(language) => language.name().into(),
-            None => "Plain Text".into(),
+        if doc.exceeds_syntax_limit() {
+            format!("{} (large file: no highlighting)", doc.language_name()).into()
+        } else {
+            doc.language_name().to_owned().into()
         }
     }
 
@@ -1082,12 +1078,8 @@ impl Editor {
         if self.options.folding && self.document.read(cx).syntax_tree().is_some() {
             context.add(keys::FOLDING_ENABLED);
         }
-        let language = self
-            .document
-            .read(cx)
-            .language()
-            .map_or("plaintext", |l| l.as_str());
-        context.set(keys::EDITOR_LANG_ID, language);
+        let language = self.document.read(cx).language_id().unwrap_or("plaintext");
+        context.set(keys::EDITOR_LANG_ID, language.to_owned());
         let text = self.document.read(cx).text_editor();
         if text.in_snippet() {
             context.add(keys::IN_SNIPPET_MODE);

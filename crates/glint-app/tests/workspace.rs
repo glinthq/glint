@@ -3115,6 +3115,65 @@ mod extension_store_020 {
         assert!(listed.iter().any(|listed| listed.record.id == "typescript"));
     }
 
+    #[gpui_kit::test]
+    fn automatic_language_stays_uninstalled_when_removed_by_the_user(cx: &mut TestAppContext) {
+        let stand = Stand::new("uninstall-language");
+        let pack=br#"{"id":"demo-syntax","name":"Demo","version":"1.0.0","publisher":"glint",
+            "description":"Test pack.","license":"MIT","repository":"https://github.com/glinthq/extensions",
+            "glint":">=0.5.0","contributes":{"grammars":[
+            {"language":"demo","label":"Demo","scopeName":"source.demo","extensions":[".demo"],"path":"demo.json"}]}}"#;
+        stand.store.publish(&[("glint-extension.json",pack),
+            ("demo.json",br#"{"scopeName":"source.demo","patterns":[{"match":"item","name":"keyword"}]}"#)]).unwrap();
+        let (workspace, cx) = stand.window(searching_launcher(), cx);
+        install(&workspace, "demo-syntax", "Demo", "1.0.0", cx);
+        cx.update(|_, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.uninstall_glint_extension("demo-syntax".into(), cx)
+            })
+        });
+        until(cx, "removal", |cx| {
+            cx.update(|_, cx| {
+                extensions::glint_extensions(cx).is_empty() && extensions::removing(cx).is_empty()
+            })
+        });
+        assert!(cx.update(|_, cx| {
+            glint_base::config::settings(cx)
+                .glint
+                .extensions_ignored_recommendations
+                .iter()
+                .any(|id| id == "demo-syntax")
+        }));
+    }
+
+    #[gpui_kit::test]
+    fn automatic_language_uninstall_remembers_a_damaged_pack(cx: &mut TestAppContext) {
+        let stand = Stand::new("uninstall-damaged");
+        let pack=br#"{"id":"broken-pack","name":"Broken","version":"1.0.0","publisher":"glint",
+            "description":"Test pack.","license":"MIT","repository":"https://github.com/glinthq/extensions",
+            "glint":">=0.5.0","contributes":{"grammars":[
+            {"language":"demo","label":"Demo","scopeName":"source.demo","extensions":[".demo"],"path":"demo.json"}]}}"#;
+        stand.store.publish(&[("glint-extension.json",pack),
+            ("demo.json",br#"{"scopeName":"source.demo","patterns":[{"match":"item","name":"keyword"}]}"#)]).unwrap();
+        let (workspace, cx) = stand.window(searching_launcher(), cx);
+        install(&workspace, "broken-pack", "Broken", "1.0.0", cx);
+        std::fs::remove_file(stand.root.join("broken-pack/1.0.0/demo.json")).unwrap();
+        cx.update(|_, cx| extensions::reload_glint_extensions(cx));
+        assert!(cx.update(|_, cx| extensions::glint_extensions(cx)[0].extension.is_err()));
+        cx.update(|_, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.uninstall_glint_extension("broken-pack".into(), cx)
+            })
+        });
+        until(cx, "removed", |cx| {
+            cx.update(|_, cx| {
+                extensions::glint_extensions(cx).is_empty() && extensions::removing(cx).is_empty()
+            })
+        });
+        let saved =
+            cx.update(|_, cx| glint_base::config::user_settings_text(cx).unwrap_or_default());
+        assert!(saved.contains("broken-pack"), "{saved}");
+    }
+
     /// Installs `id` from the store through its command and waits for it to
     /// say so.
     fn install(

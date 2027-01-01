@@ -4,12 +4,12 @@
 //! tested without a window. The tools Glint's code drives are extensions here too: their rows say
 //! "Needs Node.js" where a program needs it, and which Glint installed them.
 //!
-//! Glint goes online for extensions only when the Extensions view or window
+//! Glint looks up language packs on opening a file in a trusted folder when enabled.
+//! It also goes online for extensions when the Extensions view or window
 //! opens (at most once an hour), when they show Open VSX's rows and no list of
 //! the store was ever kept ([`read_for_pointers`]), on Install or Update, on
 //! an offer's Install, and for the daily check while an extension from the
-//! store is installed (`extension_updates.rs`). With none installed, it never
-//! asks the store by itself.
+//! store is installed (`extension_updates.rs`).
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -177,6 +177,43 @@ pub fn state(cx: &mut App) -> &mut StoreState {
         cx.set_global(StoreState::default());
     }
     cx.global_mut::<StoreState>()
+}
+
+/// Whether a language lookup can use the store's latest answer. Coalesce file opens
+/// across windows. Only the index is requested, never a file name or its contents.
+pub fn language_index_ready(root: &Path, cx: &mut App) -> bool {
+    let now = cx.background_executor().now();
+    if let Some(state) = peek(cx) {
+        if state.loading {
+            return false;
+        }
+        if state.lookup.is_some()
+            && state
+                .looked_at
+                .is_some_and(|at| now.saturating_duration_since(at) < LOOK_EVERY)
+        {
+            return true;
+        }
+    }
+    let state = self::state(cx);
+    state.loading = true;
+    let source = state.store.clone();
+    let folder = root.to_path_buf();
+    let task = cx.background_spawn(async move { store::refresh(&source, &folder, Time::now()) });
+    cx.spawn(async move |cx| {
+        let lookup = task.await;
+        cx.update(|cx| {
+            let now = cx.background_executor().now();
+            let state = self::state(cx);
+            state.loading = false;
+            state.looked_at = Some(now);
+            state.lookup = Some(lookup);
+            changed(cx);
+            glint_base::followers::tell(|follow| follow.store_index, cx);
+        });
+    })
+    .detach();
+    false
 }
 
 /// The store's state, if there is any yet.
@@ -736,6 +773,18 @@ pub fn store_detail(
     system: System,
     folder: String,
 ) -> Option<StoreDetail> {
+    store_detail_in(index, id, accepted, host, system, folder, Locale::En)
+}
+
+pub(crate) fn store_detail_in(
+    index: &Index,
+    id: &str,
+    accepted: Option<&[String]>,
+    host: &glint_extensions::glint::Host,
+    system: System,
+    folder: String,
+    locale: Locale,
+) -> Option<StoreDetail> {
     let entry = index.entry(id)?;
     let (version, manifest) = match index.choose(id, host, system) {
         Choice::Install { version, manifest } => (version, Some(*manifest)),
@@ -778,7 +827,7 @@ pub fn store_detail(
                     })
                     .collect(),
             };
-            (gives(manifest), permissions)
+            (gives_in(manifest, locale), permissions)
         }
         None => (String::new(), Vec::new()),
     };
@@ -801,7 +850,11 @@ pub fn store_detail(
 /// "1 language server: TypeScript · 2 color themes · snippets"; for a connector, how it works:
 /// "Remote · OAuth or an API key".
 pub fn gives(manifest: &glint_extensions::glint::Manifest) -> String {
-    if let Some(how) = crate::connector_words::how_it_works(manifest, Locale::En) {
+    gives_in(manifest, Locale::En)
+}
+
+pub(crate) fn gives_in(manifest: &Manifest, locale: Locale) -> String {
+    if let Some(how) = crate::connector_words::how_it_works(manifest, locale) {
         return how;
     }
     let count = |n: usize, one: &str| match n {
@@ -851,6 +904,8 @@ pub fn gives(manifest: &glint_extensions::glint::Manifest) -> String {
         servers,
         tools,
         formatters,
+        glint_extensions::glint::permissions::highlighting(manifest)
+            .map(|sentence| sentence.text(locale)),
         count(manifest.themes.len(), "color theme"),
         count(manifest.icon_themes.len(), "file icon theme"),
         (!manifest.snippets.is_empty()).then(|| "snippets".to_string()),
@@ -886,6 +941,41 @@ pub fn offer_allowed(id: &str, cx: &App) -> bool {
 /// Has the Extensions view select `id` once the store lists it: Review.
 pub fn select_in_store(id: Option<&str>, cx: &mut App) {
     state(cx).select = id.map(str::to_string);
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+    use glint_base::followers::Followers;
+    use glint_extensions::store::stand_in::StoreStandIn;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn automatic_language_refresh_runs_the_stores_update_handler(cx: &mut TestAppContext) {
+        struct Followed;
+        impl Global for Followed {}
+        let root = glint_platform::temp::run_dir("language-index");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = StoreStandIn::start().unwrap();
+        cx.update(|cx| {
+            cx.set_global(Followers {
+                language: |_| {},
+                extensions: |_| {},
+                extension_code: |_| {},
+                extensions_read: |_| {},
+                store_index: |cx| cx.set_global(Followed),
+                sign_ins: |_| {},
+            });
+            use_store(store.store(), cx);
+            assert!(!language_index_ready(&root, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(peek(cx).unwrap().lookup.as_ref().unwrap().can_install());
+            assert!(cx.has_global::<Followed>());
+        });
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]

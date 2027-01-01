@@ -144,7 +144,15 @@ impl std::fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Manifest(source) => Some(source),
+            Self::Code { error, .. } => Some(error),
+            _ => None,
+        }
+    }
+}
 
 fn failed(what: &Path, error: impl std::fmt::Display) -> Error {
     Error::Failed(format!("{}: {error}", what.display()))
@@ -422,12 +430,22 @@ pub(crate) fn manifest_in(archive: &[u8]) -> Result<String, Error> {
 /// `<root>/<id>/<version>`, then recorded as from the store. An older version goes; a folder
 /// extension of the same id keeps its place. The store's archives are installed through here.
 pub fn install_archive(archive: &[u8], root: &Path, host: &Host) -> Result<Installed, Error> {
+    install_archive_checked(archive, root, host, false)
+}
+
+/// An automatic install must not replace a folder or a version installed while it fetched.
+pub(crate) fn install_archive_checked(
+    archive: &[u8],
+    root: &Path,
+    host: &Host,
+    only_missing: bool,
+) -> Result<Installed, Error> {
     if archive.len() as u64 > MAX_ARCHIVE {
         return Err(Error::Failed("the archive is too large".into()));
     }
     let text = manifest_in(archive)?;
     // Checked before anything is written; read again where it lands.
-    let first = Manifest::parse(root, &text, host).map_err(Error::Manifest)?;
+    let mut first = Manifest::parse(root, &text, host).map_err(Error::Manifest)?;
     if let Some(why) = taken_server_name(&first, root, host) {
         return Err(Error::Failed(why));
     }
@@ -443,16 +461,29 @@ pub fn install_archive(archive: &[u8], root: &Path, host: &Host) -> Result<Insta
         std::fs::create_dir_all(&staging).map_err(|error| failed(&staging, error))?;
         super::download::unpack(archive, "extension.tar.gz", &staging, &Cancel::default())
             .map_err(|error| Error::Failed(error.to_string()))?;
+        // A tar member appearing later can replace the manifest read from the first
+        // member. Check the bytes that would actually be installed before touching dest.
+        let staged = staging.join(FILE);
+        let written = std::fs::read(&staged).map_err(|error| failed(&staged, error))?;
+        if written != text.as_bytes() {
+            return Err(Error::Failed(format!(
+                "the extracted {FILE} does not match the checked manifest"
+            )));
+        }
         // Before it takes an installed version's place.
+        first.read_grammars(&staging).map_err(Error::Manifest)?;
         check_code(&first, &staging, root)?;
+        let _turn = record_turn();
+        let mut all = records(root);
+        if only_missing && all.iter().any(|r| r.id == first.id) {
+            return Err(Error::Failed(format!("{} is already installed", first.id)));
+        }
         let dest = home.join(&first.version);
         if dest.exists() {
             std::fs::remove_dir_all(&dest).map_err(|error| failed(&dest, error))?;
         }
         std::fs::rename(&staging, &dest).map_err(|error| failed(&dest, error))?;
         let manifest = Manifest::read(&dest, host).map_err(Error::Manifest)?;
-        let _turn = record_turn();
-        let mut all = records(root);
         let accepted = identities(&manifest, host);
         let record = Record {
             id: manifest.id.clone(),
@@ -817,6 +848,252 @@ mod tests {
     }
 
     const THEMED: &str = r#", "contributes": { "themes": [{ "label": "Test Dark", "uiTheme": "vs-dark", "path": "themes/dark.json" }] }"#;
+
+    const PACK: &str = r#", "contributes":{"grammars":[
+        {"language":"ada","label":"Ada","scopeName":"source.ada","path":"ada.json","extensions":[".ada"],"filenames":["Adafile"]},
+        {"scopeName":"source.part","path":"part.json"}
+    ]}"#;
+    const ADA: &str = r#"{"scopeName":"source.ada","patterns":[{"include":"source.part"}]}"#;
+    const PART: &str =
+        r#"{"scopeName":"source.part","patterns":[{"match":"if","name":"keyword"}]}"#;
+
+    #[test]
+    fn grammar_pack_is_data_and_an_invalid_replacement_leaves_it_installed() {
+        let root = TempDir::new("grammar-install");
+        let text = manifest("ada", "1.0.0", PACK);
+        let pack = |body: &str| {
+            tar_gz(&[
+                Entry::File(FILE, text.as_bytes()),
+                Entry::File("ada.json", ADA.as_bytes()),
+                Entry::File("part.json", body.as_bytes()),
+            ])
+            .expect("pack")
+        };
+        let install = |data: &[u8]| install_archive(data, root.path(), &test_host());
+        let ok = install(&pack(PART)).expect("data-only grammar");
+        assert!(ok.manifest.code.is_none());
+        for invalid in [
+            "{}",
+            ADA,
+            r#"{"scopeName":"source.part","patterns":false}"#,
+            "bad JSON",
+        ] {
+            assert!(install(&pack(invalid)).is_err(), "{invalid}");
+            assert_eq!(
+                std::fs::read_to_string(ok.dir.join("part.json")).unwrap(),
+                PART
+            );
+        }
+        assert_eq!(
+            list(root.path(), &test_host())[0].extension.as_ref(),
+            Ok(&ok)
+        );
+    }
+
+    #[test]
+    fn grammar_paths_and_associations_are_checked_before_use() {
+        let parse = |extra: &str| {
+            Manifest::parse(
+                Path::new("pack"),
+                &manifest("ada", "1.0.0", extra),
+                &test_host(),
+            )
+        };
+        parse(PACK).expect("a new language and a private scope");
+        for (valid, invalid) in [
+            ("ada.json", "../ada.json"),
+            ("source.part", "source.ada"),
+            ("source.part", "source space"),
+            ("Adafile", "../Adafile"),
+            (".ada", "*"),
+            (".ada", "."),
+            ("filenames", "filename"),
+            ("\"ada\"", "\"plaintext\""),
+            ("\"ada\"", "\"a b\""),
+        ] {
+            let changed = PACK.replace(valid, invalid);
+            assert!(parse(&changed).is_err(), "{changed}");
+        }
+        let commented = |comments: &str| {
+            parse(&PACK.replace(
+                r#""label":"Ada","#,
+                &format!(r#""label":"Ada","comments":{comments},"#),
+            ))
+        };
+        let both = commented(r#"{"lineComment":"--","blockComment":["{-","-}"]}"#).unwrap();
+        let ada = both.grammar_languages().next().unwrap();
+        assert_eq!(ada.comments.line.as_deref(), Some("--"));
+        assert_eq!(ada.comments.block, Some(("{-".into(), "-}".into())));
+        for invalid in [
+            "{}",
+            r#""--""#,
+            r#"{"lineComment":""}"#,
+            r#"{"lineComment":"-- "}"#,
+            r#"{"blockComment":["","-}"]}"#,
+            r#"{"lineComment":"--\n"}"#,
+            r#"{"lineComment":"--","blockComment":["{-"]}"#,
+            r#"{"blockComment":["{-","-}","-"]}"#,
+            r#"{"line":"--"}"#,
+        ] {
+            assert!(commented(invalid).is_err(), "{invalid}");
+        }
+        let dir = TempDir::new("grammar-read");
+        dir.write(FILE, &manifest("ada", "1.0.0", PACK));
+        dir.write("ada.json", ADA);
+        assert!(
+            Manifest::read(dir.path(), &test_host()).is_err(),
+            "missing embedded grammar"
+        );
+        dir.write(
+            "part.json",
+            &format!("{PART}{}", " ".repeat(2 * 1024 * 1024)),
+        );
+        assert!(
+            Manifest::read(dir.path(), &test_host()).is_err(),
+            "oversized"
+        );
+    }
+
+    #[test]
+    fn grammar_staging_checks_the_manifest_that_will_be_installed() {
+        let root = TempDir::new("grammar-shadow");
+        let original = manifest("demo", "1.0.0", PACK);
+        let contents = |shadow: &str| {
+            tar_gz(&[
+                Entry::File(FILE, original.as_bytes()),
+                Entry::File("ada.json", ADA.as_bytes()),
+                Entry::File("part.json", PART.as_bytes()),
+                Entry::File(FILE, shadow.as_bytes()),
+            ])
+            .expect("archive")
+        };
+        let install = |tar: &[u8]| install_archive(tar, root.path(), &test_host());
+        let first = install(&archive("demo", "1.0.0")).expect("the existing install");
+        install(&contents("{}")).expect_err("the last entry is invalid");
+        assert!(first.dir.join("themes/dark.json").is_file());
+        install(&contents(&manifest("other", "1.0.0", ""))).expect_err("a different manifest");
+        assert_eq!(
+            list(root.path(), &test_host())[0].extension.as_ref(),
+            Ok(&first)
+        );
+    }
+
+    #[test]
+    fn grammar_rejects_malformed_repositories_and_captures_before_replacement() {
+        let root = TempDir::new("grammar-named");
+        let text = manifest("demo", "1.0.0", PACK);
+        let pack = |body: &str| {
+            tar_gz(&[
+                Entry::File(FILE, text.as_bytes()),
+                Entry::File("ada.json", ADA.as_bytes()),
+                Entry::File("part.json", body.as_bytes()),
+            ])
+            .unwrap()
+        };
+        let install = |tar: &[u8]| install_archive(tar, root.path(), &test_host());
+        let first = install(&pack(PART)).expect("working pack");
+        for rule in [
+            r#"{"match":42}"#,
+            r#"{"match":"if","name":false}"#,
+            r#"{"begin":"if","end":{}}"#,
+            r#"{"match":"(if)","captures":{"1":{"name":true}}}"#,
+        ] {
+            let body = format!(
+                r##"{{"scopeName":"source.part","patterns":[{{"include":"#word"}}],"repository":{{"word":{rule}}}}}"##
+            );
+            install(&pack(&body)).expect_err(rule);
+            assert_eq!(
+                std::fs::read_to_string(first.dir.join("part.json")).unwrap(),
+                PART
+            );
+        }
+    }
+
+    #[test]
+    fn grammar_nested_rules_and_error_sources_are_checked() {
+        let dir = TempDir::new("grammar-nested");
+        dir.write(FILE, &manifest("ada", "1.0.0", PACK));
+        dir.write("ada.json", ADA);
+        for patterns in [r#"{"patterns":[null]}"#, r#"{"patterns":[{"match":42}]}"#] {
+            dir.write(
+                "part.json",
+                &format!(r#"{{"scopeName":"source.part","patterns":[{patterns}]}}"#),
+            );
+            Manifest::read(dir.path(), &test_host()).expect_err("malformed embedded rule");
+        }
+        dir.write("part.json", "{");
+        let failure = Manifest::read(dir.path(), &test_host()).expect_err("malformed JSON");
+        assert!(failure.to_string().contains("part.json"));
+        assert!(std::error::Error::source(&failure).is_some());
+    }
+
+    #[test]
+    fn grammar_file_io_is_preserved_through_the_manifest() {
+        let dir = TempDir::new("grammar-error");
+        dir.write(FILE, &manifest("ada", "1.0.0", PACK));
+        let missing = Manifest::read(dir.path(), &test_host()).expect_err("missing file");
+        let mut cause = std::error::Error::source(&missing);
+        while let Some(error) = cause {
+            if let Some(io) = error.downcast_ref::<std::io::Error>() {
+                assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
+                return;
+            }
+            cause = error.source();
+        }
+        panic!("no typed source in {missing}");
+    }
+
+    #[test]
+    fn grammar_language_ids_are_safe_snippet_file_names() {
+        for id in ["nul", "LPT1", "con.alias", "COM3", "PRN"] {
+            let text = manifest(
+                "demo",
+                "1.0.0",
+                &PACK.replace("\"ada\"", &format!("\"{id}\"")),
+            );
+            Manifest::parse(Path::new("pack"), &text, &test_host()).expect_err(id);
+        }
+    }
+
+    #[test]
+    fn grammar_top_level_patterns_must_be_rules() {
+        let dir = TempDir::new("grammar-rules");
+        dir.write(FILE, &manifest("ada", "1.0.0", PACK));
+        dir.write("part.json", PART);
+        for rules in [
+            "[]",
+            "[null]",
+            "[false]",
+            r#"[{"match":42}]"#,
+            r#"[{"include":true}]"#,
+        ] {
+            dir.write(
+                "ada.json",
+                &format!(r#"{{"scopeName":"source.ada","patterns":{rules}}}"#),
+            );
+            assert!(Manifest::read(dir.path(), &test_host()).is_err(), "{rules}");
+        }
+        // The version check runs before any attempt to read a future field or the file.
+        dir.write(
+            FILE,
+            &manifest("ada", "1.0.0", PACK).replace(">=0.5.0", ">=0.13.0"),
+        );
+        assert!(matches!(
+            Manifest::read(dir.path(), &test_host()),
+            Err(ReadError::NeedsGlint { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grammar_cannot_read_through_a_link_out_of_a_folder() {
+        let dir = TempDir::new("grammar-link");
+        dir.write("pack/glint-extension.json", &manifest("ada", "1.0.0", PACK));
+        dir.write("pack/ada.json", ADA);
+        let outside = dir.write("outside.json", PART);
+        std::os::unix::fs::symlink(outside, dir.path().join("pack/part.json")).unwrap();
+        Manifest::read(&dir.path().join("pack"), &test_host()).expect_err("outside the pack");
+    }
 
     fn archive(id: &str, version: &str) -> Vec<u8> {
         let text = manifest(id, version, THEMED);

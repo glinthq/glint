@@ -9,11 +9,13 @@
 # sequence and expiry. So it also runs once a week (README.md, "Keeping the index fresh"):
 # an index is taken for 30 days after it is published.
 #
-# Two jobs. `code` builds the code of the extensions that have some (docs/EXTENSIONS.md in Glint's
+# Three jobs. `code` builds the code of the extensions that have some (docs/EXTENSIONS.md in Glint's
 # repository), which runs their build scripts: it has no secret and its token can only read this
 # public repository (.github/scripts/components.sh). `publish` has the store key and takes the
 # components as files: it runs nothing of an extension's. The key is a secret of the environment
-# `store`, which main alone may use.
+# `store`, which main alone may use. `previews` comes after them: it makes the colors and the pictures
+# that the website shows of themes and icon packs. It reads the archives of other people, so it has no
+# secret, and whatever happens in it the index is out already.
 #
 # Runs never overlap (one concurrency group): each starts from the sequence the last
 # one committed.
@@ -38,7 +40,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GLINT_STORE_SHA256: c81be127dbf4f703fb4f4d709c7f0203427c71dd31aa38808966dee87ffc3da6
+  GLINT_STORE_SHA256: f70beacc61ec216774ec51080f47fe16cc2731bd2516800bd6f7383b8af25923
+  GLINT_PREVIEWS_SHA256: 623dd86781d04ba90ee93ed47905616442ebf838259f1fde22e0c36e200a9dfd
 
 jobs:
   code:
@@ -131,6 +134,8 @@ jobs:
     environment: store
     permissions:
       contents: write
+    outputs:
+      index: ${{ steps.index.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -274,6 +279,7 @@ jobs:
             --withdrawn withdrawn.json --url https://extensions.tryglint.dev --out "$RUNNER_TEMP/index.json"
 
       - name: Upload the index
+        id: index
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -321,4 +327,97 @@ jobs:
         run: |
           echo "These did not build, and are not published: $FAILED. The log above says why."
           echo "Fix them, or run this workflow again by hand once the cause is gone."
+          exit 1
+
+  # The colors of every theme and samples of every icon pack in the index, made again from the archives in
+  # each run: `previews.json` beside `index.json`. Nothing but a page of the website reads it, and a pack
+  # that it lacks is shown there without a picture.
+  previews:
+    needs: publish
+    # Also when `publish` ended red over one extension: the index with all others is out.
+    if: ${{ !cancelled() && needs.publish.outputs.index == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # Nothing is checked out here, so each step that calls gh gets the repository, and it alone the token.
+      - name: The program
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download tools --pattern glint-previews-linux-x86_64 --output "$RUNNER_TEMP/glint-previews"
+          echo "$GLINT_PREVIEWS_SHA256  $RUNNER_TEMP/glint-previews" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/glint-previews"
+
+      # A question that fails ends the run, and so does a release `index` that has lost its file. Without
+      # the index that was there, the next one would lack every version that nothing here names any more.
+      # A draft is none yet: nobody has seen it.
+      - name: The index published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          there=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name == "index" and (.draft | not)) | .tag_name')
+          if [ -z "$there" ]; then
+            echo "No index yet: this is the first."
+          elif ! gh release download index --pattern index.json --dir "$RUNNER_TEMP/published"; then
+            echo "The release index gives no index.json. If it has none any more: README.md, \"If a run fails\"."
+            exit 1
+          fi
+
+      # From the address everyone has. Without one of them the file would lose a pack that it has now, so
+      # the job ends here and the last file stays.
+      - name: Fetch the archives
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/archives"
+          fetch() {
+            for _ in 1 2 3; do
+              curl --fail --silent --show-error --location --max-time 120 --output "$RUNNER_TEMP/archives/$1" \
+                "https://github.com/$GITHUB_REPOSITORY/releases/download/${1%.tar.gz}/$1" && return 0
+              sleep 5
+            done
+            echo "$1 did not come."
+            return 1
+          }
+          export -f fetch
+          "$RUNNER_TEMP/glint-previews" list --index "$RUNNER_TEMP/published/index.json" >"$RUNNER_TEMP/packs"
+          xargs -P 8 -I '{}' bash -c 'fetch "$1"' _ '{}' <"$RUNNER_TEMP/packs"
+
+      # A pack that cannot be drawn does not hold the others back: the file has them, and the run goes red
+      # at its end, naming it.
+      - name: Make the file
+        id: make
+        run: |
+          set -euo pipefail
+          if ! "$RUNNER_TEMP/glint-previews" make --index "$RUNNER_TEMP/published/index.json" \
+            --archives "$RUNNER_TEMP/archives" --out "$RUNNER_TEMP/previews.json" 2>"$RUNNER_TEMP/left-out"; then
+            cat "$RUNNER_TEMP/left-out"
+            [ -s "$RUNNER_TEMP/previews.json" ] || exit 1
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # gh drops the old file before it sends the new one, so a try that breaks off leaves none.
+          for _ in 1 2 3; do
+            gh release upload index "$RUNNER_TEMP/previews.json" --clobber && exit 0
+            sleep 5
+          done
+          echo "previews.json did not get to the release index, which may have none now: run this workflow again."
+          exit 1
+
+      - name: What has no picture
+        if: steps.make.outputs.failed != ''
+        run: |
+          cat "$RUNNER_TEMP/left-out"
+          echo "These are published, and the website shows them without a picture."
           exit 1
