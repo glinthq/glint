@@ -124,6 +124,9 @@ impl ExtensionView {
             let ru = entries.iter().find_map(|a| a.group_ru.as_deref());
             let label = localized(name, ru, locale);
             let colors = entries.iter().all(|a| a.swatch.is_some());
+            let pending = self.pending_style(|id| entries.iter().any(|a| a.id == id));
+            let chosen =
+                |id: &str| pending.map_or_else(|| self.action_on(id), |requested| requested == id);
             let toggles = ToggleGroup::new(SharedString::from(format!("style-{name}")))
                 .size(ToggleSize::Sm)
                 .w_full()
@@ -138,7 +141,7 @@ impl ExtensionView {
                 .value(
                     entries
                         .iter()
-                        .filter(|a| self.action_on(&a.id))
+                        .filter(|a| chosen(&a.id))
                         .map(|a| a.id.clone()),
                 )
                 .on_value_change(cx.listener(|this, ids: &[SharedString], _, cx| {
@@ -148,7 +151,7 @@ impl ExtensionView {
                 }))
                 .children(entries.into_iter().map(|action| {
                     let title = localized(&action.title, action.ru.as_deref(), locale);
-                    let on = self.action_on(&action.id);
+                    let on = chosen(&action.id);
                     let item = ToggleGroupItem::new(action.id.clone())
                         .accessibility_label(title.clone())
                         .disabled(!self.action_enabled(&action.id, cx));

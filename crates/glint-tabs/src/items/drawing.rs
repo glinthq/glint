@@ -213,11 +213,54 @@ fn image(mut pixmap: Pixmap, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
         pixmap.fill_rect(all, &paint, Transform::identity(), None);
     }
     // GPUI takes blue first, and colors that are not multiplied by their alpha.
-    let mut bgra = Vec::with_capacity(pixmap.data().len());
-    for pixel in pixmap.pixels() {
-        let color = pixel.demultiply();
-        bgra.extend([color.blue(), color.green(), color.red(), color.alpha()]);
+    // A long diagonal stroke has mostly transparent pixels. Convert in
+    // place, reserving alpha division for partially covered pixels.
+    let mut bgra = pixmap.take();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = *pixel;
+        match a {
+            0 => *pixel = [0; 4],
+            255 => pixel.swap(0, 2),
+            _ => {
+                if let Some(color) = resvg::tiny_skia::PremultipliedColorU8::from_rgba(r, g, b, a) {
+                    let color = color.demultiply();
+                    *pixel = [color.blue(), color.green(), color.red(), a];
+                }
+            }
+        }
     }
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layer_reuses_its_storage_without_changing_any_pixel() {
+        let mut pixmap = Pixmap::new(256, 1).unwrap();
+        for (alpha, p) in (0..=255u8).zip(pixmap.pixels_mut()) {
+            *p = resvg::tiny_skia::PremultipliedColorU8::from_rgba(
+                alpha,
+                alpha / 2,
+                alpha / 3,
+                alpha,
+            )
+            .unwrap();
+        }
+        let expected: Vec<_> = pixmap
+            .pixels()
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.blue(), c.green(), c.red(), c.alpha()]
+            })
+            .collect();
+        let buffer = pixmap.data().as_ptr();
+        let pixels = image(pixmap, None).unwrap();
+        let bytes = pixels.as_bytes(0).unwrap();
+        assert_eq!(bytes, expected);
+        assert_eq!(bytes.as_ptr(), buffer);
+    }
 }

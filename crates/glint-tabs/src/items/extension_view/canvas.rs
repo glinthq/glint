@@ -21,11 +21,31 @@ use gpui_kit::{
 };
 
 use super::super::drawing;
-use super::{COPY_SCALE, ExtensionView, Fonts, Zoom, viewer};
+use super::{COPY_SCALE, ExtensionView, Fonts, Shown, Zoom, viewer};
 use camera::Camera;
 use field::Field;
 use gestures::Drag;
 use layers::Layers;
+
+// Positions, marks and text in a reply must become visible with the
+// pixels they describe. Only the initial fit needs a layout first.
+pub(super) struct Preview {
+    pub(super) answer: Answer,
+    scale: f32,
+    pixels: Vec<(usize, Shown)>,
+    fonts: Option<Arc<Fonts>>,
+}
+
+impl Preview {
+    fn new(answer: Answer) -> Self {
+        Self {
+            answer,
+            scale: 0.,
+            pixels: Vec::new(),
+            fonts: None,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Canvas {
@@ -49,10 +69,6 @@ impl Canvas {
     pub(super) fn paste_position(&self) -> glint_extension_host::Point {
         let (x, y) = self.camera.center();
         glint_extension_host::Point { x, y }
-    }
-
-    pub(super) fn validate(&self, reply: &Answer, reset: bool) -> Result<(), NoPicture> {
-        self.layers.validate(reply, reset)
     }
 
     fn size(&self) -> Option<(f32, f32)> {
@@ -112,7 +128,72 @@ impl Canvas {
 }
 
 impl ExtensionView {
-    pub(super) fn update_canvas(&mut self, reply: &Answer, reset: bool, cx: &mut Context<Self>) {
+    /// Prepare exactly the changed SVGs while the preceding complete
+    /// picture stays visible. A later input cannot invalidate a half-painted
+    /// frame. It will be coalesced by the normal input queue instead.
+    pub(super) fn preview(
+        &self,
+        answer: Answer,
+        reset: bool,
+        version: u64,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Preview, NoPicture>> {
+        let mut preview = Preview::new(answer);
+        let Some(edit) = &self.editing else {
+            return Task::ready(Ok(preview));
+        };
+        if self.document.read(cx).version() != version {
+            return Task::ready(Ok(preview));
+        }
+        let canvas = &edit.canvas;
+        let answer = &preview.answer;
+        if let Err(error) = canvas.layers.validate(answer, reset) {
+            return Task::ready(Err(error));
+        }
+        if canvas.scale <= 0. && answer.edits.is_empty() {
+            return Task::ready(Ok(preview));
+        }
+        let changes = canvas.layers.changed_pixels(answer);
+        if changes.is_empty() {
+            return Task::ready(Ok(preview));
+        }
+        preview.scale = canvas.scale;
+        let fonts = self.fonts.clone();
+        let files = if fonts.is_none() {
+            self.view.fonts.clone()
+        } else {
+            Vec::new()
+        };
+        // Adding layers requires an order. Otherwise only removals
+        // change the number sharing the raster budget.
+        let count = answer.order.as_ref().map_or_else(
+            || {
+                canvas
+                    .layers
+                    .by_id
+                    .len()
+                    .saturating_sub(answer.removed.len())
+            },
+            Vec::len,
+        );
+        cx.background_spawn(async move {
+            let fonts = fonts.unwrap_or_else(|| Arc::new(Fonts::load(&files)));
+            for i in changes {
+                if let Some(svg) = preview.answer.changed[i].svg.as_deref() {
+                    let shown = layers::paint(svg, None, &fonts, preview.scale, count)?;
+                    preview.pixels.push((i, shown));
+                }
+            }
+            preview.fonts = Some(fonts);
+            Ok(preview)
+        })
+    }
+
+    pub(super) fn update_canvas(&mut self, preview: Preview, reset: bool, cx: &mut Context<Self>) {
+        if self.fonts.is_none() {
+            self.fonts = preview.fonts;
+        }
+        let reply = &preview.answer;
         if reset || reply.field.is_none() {
             self.dismiss_field(cx);
         }
@@ -126,6 +207,11 @@ impl ExtensionView {
         }
         for old in canvas.layers.apply(reply, reset) {
             cx.drop_image(old, None);
+        }
+        for (index, shown) in preview.pixels {
+            canvas
+                .layers
+                .show(&reply.changed[index].id, shown, preview.scale, cx);
         }
         canvas.bounds = Some(reply.bounds);
         canvas.cursor = gestures::cursor(reply.cursor);

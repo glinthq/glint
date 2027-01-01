@@ -33,6 +33,14 @@ impl Tile {
             .is_some_and(|svg| Arc::ptr_eq(svg, &self.svg))
     }
 
+    fn show(&mut self, shown: Shown, requested: f32, cx: &mut App) {
+        self.rendered = Some(self.svg.clone());
+        self.requested = requested;
+        if let Some(old) = self.shown.replace(shown) {
+            cx.drop_image(old.image, None);
+        }
+    }
+
     fn wants(&self, scale: f32) -> bool {
         !self.current() || self.requested != scale
     }
@@ -165,6 +173,30 @@ impl Layers {
         retired
     }
 
+    /// The reply is validated before any pixels are allocated. A move
+    /// without an SVG keeps the old image, even if a zoom is in flight.
+    pub(super) fn changed_pixels(&self, reply: &Answer) -> Vec<usize> {
+        reply
+            .changed
+            .iter()
+            .enumerate()
+            .filter_map(|(i, layer)| {
+                let svg = layer.svg.as_ref()?;
+                let cached = self
+                    .by_id
+                    .get(&layer.id)
+                    .is_some_and(|t| t.current() && t.svg.as_str() == svg);
+                (!cached).then_some(i)
+            })
+            .collect()
+    }
+
+    pub(super) fn show(&mut self, id: &str, shown: Shown, scale: f32, cx: &mut App) {
+        if let Some(tile) = self.by_id.get_mut(id) {
+            tile.show(shown, scale, cx);
+        }
+    }
+
     pub(super) fn settled(&self, scale: f32) -> bool {
         self.by_id.values().all(|tile| !tile.wants(scale))
     }
@@ -200,11 +232,7 @@ impl Layers {
         if !Arc::ptr_eq(&result.svg, &tile.svg) {
             return;
         }
-        tile.rendered = Some(result.svg);
-        tile.requested = requested;
-        if let Some(old) = tile.shown.replace(result.shown) {
-            cx.drop_image(old.image, None);
-        }
+        tile.show(result.shown, requested, cx);
     }
 }
 
@@ -239,30 +267,39 @@ impl Job {
             svg: self.svg.clone(),
             reason,
         };
-        let drawing = match self.drawing {
-            Some(drawing) => drawing,
-            None => Arc::new(Drawing::read(&self.svg, fonts).map_err(|error| {
-                failed(NoPicture::Failed(format!(
-                    "The extension gave a layer Glint cannot read: {error}."
-                )))
-            })?),
-        };
-        let scale = drawing.layer_scale(wanted, count);
-        let image = drawing.raster(scale, None).ok_or_else(|| {
-            failed(NoPicture::Failed(
-                "The extension gave a layer with no pixels.".into(),
-            ))
-        })?;
+        let shown = paint(&self.svg, self.drawing, fonts, wanted, count).map_err(failed)?;
         Ok(Raster {
             id: self.id,
             svg: self.svg,
-            shown: Shown {
-                drawing,
-                image,
-                scale,
-            },
+            shown,
         })
     }
+}
+
+pub(super) fn paint(
+    svg: &str,
+    drawing: Option<Arc<Drawing>>,
+    fonts: &Fonts,
+    wanted: f32,
+    count: usize,
+) -> Result<Shown, NoPicture> {
+    let drawing = match drawing {
+        Some(drawing) => drawing,
+        None => Arc::new(Drawing::read(svg, fonts).map_err(|error| {
+            NoPicture::Failed(format!(
+                "The extension gave a layer Glint cannot read: {error}."
+            ))
+        })?),
+    };
+    let scale = drawing.layer_scale(wanted, count);
+    let image = drawing
+        .raster(scale, None)
+        .ok_or_else(|| NoPicture::Failed("The extension gave a layer with no pixels.".into()))?;
+    Ok(Shown {
+        drawing,
+        image,
+        scale,
+    })
 }
 
 #[cfg(test)]

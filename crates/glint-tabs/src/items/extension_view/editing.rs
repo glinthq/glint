@@ -1,20 +1,23 @@
 //! One outstanding call per tab. A reply is for the document version sent
 //! with that call. Only the document can tell the tab what to save or undo.
 
-use super::{Drawing, ExtensionView, Fonts, canvas::Canvas};
+use super::{
+    ExtensionView,
+    canvas::{Canvas, Preview},
+};
 use futures_channel::oneshot;
-use glint_extension_host::{ActionState, Answer, EditText, Event, Paste, Phase};
+use glint_extension_host::{ActionState, EditText, Event, Paste, Phase};
 use glint_project_host::extension_host::{EditRequest, EditSession, NoPicture};
 use glint_text::ChangeSet;
 use gpui_kit::{App, AppContext as _, Context, KeyDownEvent, Task, Window};
 use std::collections::VecDeque;
-use std::sync::Arc;
 
 pub(super) struct Editing {
     pub(super) canvas: Canvas,
     session: EditSession,
     version: u64,
     queue: VecDeque<EditRequest>,
+    active_action: Option<String>,
     writing_clipboard: bool,
     /// A refused edit is still reported after the picture catches up.
     pub(super) warning: Option<NoPicture>,
@@ -32,6 +35,24 @@ fn clipboard_write(request: &EditRequest) -> bool {
 
 fn movement(request: &EditRequest) -> bool {
     matches!(request, EditRequest::Input(Event::Pointer(p)) if matches!(p.phase, Phase::Move))
+}
+
+// A group can receive several clicks before the first is acknowledged.
+// The most recent click wins only until the guest answers that command.
+fn pending_choice<'a>(
+    active: Option<&'a str>,
+    queue: &'a VecDeque<EditRequest>,
+    in_group: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
+    queue
+        .iter()
+        .rev()
+        .filter_map(|r| match r {
+            EditRequest::Input(Event::Action(id)) => Some(id.as_str()),
+            _ => None,
+        })
+        .chain(active)
+        .find(|id| in_group(id))
 }
 
 impl Editing {
@@ -131,6 +152,7 @@ impl ExtensionView {
                     dark,
                 )]),
                 warning: None,
+                active_action: None,
                 writing_clipboard: false,
                 actions: Vec::new(),
                 ready: false,
@@ -185,6 +207,14 @@ impl ExtensionView {
                 .editing
                 .as_ref()
                 .is_some_and(|e| e.ready && e.actions.iter().any(|a| a.id == id && a.enabled))
+    }
+
+    pub(super) fn pending_style(&self, in_group: impl Fn(&str) -> bool) -> Option<&str> {
+        let edit = self.editing.as_ref()?;
+        if !edit.ready || self.trouble.is_some() {
+            return None;
+        }
+        pending_choice(edit.active_action.as_deref(), &edit.queue, in_group)
     }
 
     pub(super) fn action_on(&self, id: &str) -> bool {
@@ -359,6 +389,9 @@ impl ExtensionView {
         if let Event::Typed(text) = &event {
             edit.draft = Some(text.clone());
         }
+        if matches!(event, Event::Action(_)) && edit.canvas.style_open {
+            cx.notify();
+        }
         edit.enqueue(EditRequest::Input(event));
         self.next_event(cx);
     }
@@ -440,37 +473,31 @@ impl ExtensionView {
             EditRequest::Input(Event::Action(id)) => Some(Event::Action(id.clone())),
             _ => None,
         };
+        edit.active_action = match &request {
+            EditRequest::Input(Event::Action(id)) => Some(id.clone()),
+            _ => None,
+        };
         let reply = edit.session.send(request, cx);
-        let fonts = self.fonts.clone();
-        let files = self.view.fonts.clone();
-        // An answer with edits is atomic. Reject a malformed SVG before
-        // writing the text, even if the bad layer comes last. The version
-        // check below also covers time spent reading the SVG.
-        let checked = cx.background_spawn(async move {
-            let result = reply.await?;
-            if let Some(answer) = &result
-                && !answer.edits.is_empty()
-                && answer.changed.iter().any(|layer| layer.svg.is_some())
-            {
-                let fonts = fonts.unwrap_or_else(|| Arc::new(Fonts::load(&files)));
-                for svg in answer.changed.iter().filter_map(|layer| layer.svg.as_ref()) {
-                    Drawing::read(svg, &fonts).map_err(|error| {
-                        NoPicture::Failed(format!(
-                            "The extension gave a layer Glint cannot read: {error}."
-                        ))
-                    })?;
-                }
-            }
-            Ok::<_, NoPicture>(result)
-        });
         self.drawing = Some(cx.spawn(async move |this, cx| {
-            let result = checked.await;
+            let result = match reply.await {
+                Ok(Some(answer)) => {
+                    let Ok(task) =
+                        this.update(cx, |this, cx| this.preview(answer, reset, version, cx))
+                    else {
+                        return;
+                    };
+                    task.await.map(Some)
+                }
+                Ok(None) => Ok(None),
+                Err(reason) => Err(reason),
+            };
             this.update(cx, |this, cx| {
                 this.drawing = None;
                 cx.notify();
                 let Some(edit) = &mut this.editing else {
                     return;
                 };
+                edit.active_action = None;
                 edit.writing_clipboard = false;
                 if ending {
                     edit.ending = false;
@@ -484,7 +511,8 @@ impl ExtensionView {
                         this.lost_instance(retry, cx);
                         return;
                     }
-                    Ok(Some(reply)) if this.document.read(cx).version() != version => {
+                    Ok(Some(preview)) if this.document.read(cx).version() != version => {
+                        let reply = preview.answer;
                         if !reply.edits.is_empty()
                             && let Some(edit) = &mut this.editing
                         {
@@ -514,7 +542,7 @@ impl ExtensionView {
                         if ending && let Some(edit) = &mut this.editing {
                             edit.draft = None;
                         }
-                        let picture = copy && reply.clipboard.is_none();
+                        let picture = copy && reply.answer.clipboard.is_none();
                         let accepted = this.accept(reply, reset, sync, input, cx);
                         if picture && accepted.is_ok() {
                             this.copy_canvas(cx);
@@ -533,7 +561,9 @@ impl ExtensionView {
                 };
                 if let Err(reason) = outcome {
                     let stopped = matches!(reason, NoPicture::Stopped(_) | NoPicture::Off(_));
-                    if input && matches!(reason, NoPicture::Failed(_)) {
+                    // Rejecting a delta breaks the base for the next one.
+                    // A fresh Open is a full snapshot and must not retry itself.
+                    if !reset && matches!(reason, NoPicture::Failed(_)) {
                         if let Some(edit) = &mut this.editing {
                             edit.finish(Some(&reason));
                             edit.warning = Some(reason);
@@ -601,7 +631,7 @@ impl ExtensionView {
 
     fn accept(
         &mut self,
-        mut reply: Answer,
+        mut preview: Preview,
         reset: bool,
         sync: bool,
         input: bool,
@@ -610,7 +640,7 @@ impl ExtensionView {
         let Some(edit) = &mut self.editing else {
             return Ok(());
         };
-        edit.canvas.validate(&reply, reset)?;
+        let reply = &mut preview.answer;
         if !reply.edits.is_empty() {
             let invalid = || {
                 NoPicture::Failed(
@@ -651,7 +681,7 @@ impl ExtensionView {
         if !sync && input {
             edit.warning = None;
         }
-        self.update_canvas(&reply, reset, cx);
+        self.update_canvas(preview, reset, cx);
         self.trouble = None;
         Ok(())
     }
@@ -665,5 +695,29 @@ impl ExtensionView {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_group_shows_the_latest_choice_until_the_guest_answers() {
+        let mut queue = VecDeque::new();
+        fn chosen<'a>(
+            current: Option<&'a str>,
+            queue: &'a VecDeque<EditRequest>,
+        ) -> Option<&'a str> {
+            pending_choice(current, queue, |name| ["red", "green"].contains(&name))
+        }
+        assert_eq!(chosen(Some("red"), &queue), Some("red"));
+        queue.push_back(EditRequest::Input(Event::Action("green".into())));
+        queue.push_back(EditRequest::Input(Event::Action("dotted".into())));
+        queue.push_back(EditRequest::Input(Event::Dark(true)));
+        assert_eq!(chosen(Some("red"), &queue), Some("green"));
+        assert_eq!(chosen(None, &queue), Some("green"));
+        queue.clear();
+        assert_eq!(chosen(None, &queue), None);
     }
 }

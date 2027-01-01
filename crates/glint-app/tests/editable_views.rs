@@ -668,3 +668,47 @@ fn copy_without_an_element_payload_copies_the_picture(cx: &mut TestAppContext) {
             .is_some_and(|item| matches!(item.entries(), [gpui_kit::ClipboardEntry::Image(_)]))
     });
 }
+
+#[gpui_kit::test]
+fn a_resize_reply_has_its_pixels_before_the_next_paint(cx: &mut TestAppContext) {
+    let project = Project::new(&[("plan.board", BOARD)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("plan.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    pointer(&view, Phase::Down, 110., 80., cx);
+    settled(&view, cx);
+    let image =
+        |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.layer_image("0").unwrap().clone());
+    // Draining the executor also runs the next render and can hide the
+    // intermediate state. Look at every update seen by the window.
+    let subscription = cx.update(|_, cx| {
+        cx.observe(&view, |view, cx| {
+            let v = view.read(cx);
+            if !v.has_pending_input() {
+                assert!(v.is_settled(), "the new frame still has old pixels");
+            }
+        })
+    });
+    let mut last = image(cx);
+    for edge in [130., 155., 190., 215.] {
+        pointer(&view, Phase::Move, edge, 95., cx);
+        // A second paint must not be needed to bring the box up to
+        // date with the selection frame that this reply just supplied.
+        until(cx, "resize reply", |cx| {
+            view.read_with(cx, |v, _| !v.has_pending_input())
+        });
+        let current = image(cx);
+        assert!(current.size(0).width > last.size(0).width);
+        assert_eq!(text(&view, cx), BOARD);
+        last = current;
+    }
+    drop(subscription);
+    pointer(&view, Phase::Up, 215., 95., cx);
+    settled(&view, cx);
+    assert_ne!(text(&view, cx), BOARD);
+    cx.simulate_keystrokes("cmd-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), BOARD);
+}
