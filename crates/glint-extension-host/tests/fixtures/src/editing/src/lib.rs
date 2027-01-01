@@ -17,6 +17,8 @@ struct Editing;
 struct Session {
     len: u64,
     drag: String,
+    slow: bool,
+    hand: bool,
 }
 
 thread_local! {
@@ -74,6 +76,16 @@ impl Session {
     fn reset(&mut self, text: &str) {
         self.len = u64::try_from(text.len()).unwrap_or(u64::MAX);
         self.drag.clear();
+        self.slow = text == "slow";
+        self.hand = text == "hand";
+    }
+
+    fn cursor(&self) -> Cursor {
+        if self.hand {
+            Cursor::Grab
+        } else {
+            Cursor::Default
+        }
     }
 
     fn append(&mut self, text: String) -> TextEdit {
@@ -98,7 +110,7 @@ impl Session {
                 height: 100.,
             },
             marks: vec![],
-            cursor: Cursor::Default,
+            cursor: self.cursor(),
             field: None,
             clipboard: None,
             edits: vec![],
@@ -138,6 +150,7 @@ impl Session {
                     svg: Some(SVG.into()),
                 });
                 reply.order = Some(vec!["paper".into()]);
+                reply.cursor = self.cursor();
             }
             Event::Pointer(pointer) => {
                 let what = match pointer.phase {
@@ -147,7 +160,12 @@ impl Session {
                         "down"
                     }
                     Phase::Move if self.drag.is_empty() => return Ok(reply),
-                    Phase::Move => "move",
+                    Phase::Move => {
+                        if self.slow {
+                            pause();
+                        }
+                        "move"
+                    }
                     Phase::Up if self.drag.is_empty() => return Ok(reply),
                     Phase::Up => "up",
                 };

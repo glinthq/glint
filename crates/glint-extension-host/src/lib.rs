@@ -13,7 +13,7 @@
 //! - **One thread per extension.** Each extension's instance lives on its own std thread,
 //!   started on its first call; a call returns a [`Reply`] at once, and the caller never
 //!   waits on the extension unless it asks to. No async runtime.
-//! - **Limits.** A hook may run 2 s, a picture 10 s and a command 30 s of its own time (waiting for the
+//! - **Limits.** A hook may run 2 s, a picture or an edit 10 s and a command 30 s of its own time (waiting for the
 //!   person or a download is not counted), and an extension may use 256 MB ([`Limits`]).
 //!   A stop drops the instance and the next call starts a new one; the third stop in ten
 //!   minutes leaves the extension off until Glint restarts.

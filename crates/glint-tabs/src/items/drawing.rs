@@ -151,23 +151,60 @@ impl Drawing {
     /// The scale it is rasterized at for `wanted` device pixels to one of its units: that, within
     /// what a raster may take.
     pub(super) fn raster_scale(&self, wanted: f32) -> f32 {
-        self.layer_scale(wanted, 1)
+        self.layer_scale(wanted, MOST_PIXELS)
     }
 
-    /// The budget for one picture is shared by its layers.
-    pub(super) fn layer_scale(&self, wanted: f32, count: usize) -> f32 {
-        scale_for(self.size(), wanted, count)
+    /// The same for a layer, which may have at most `most` pixels ([`layer_budget`]).
+    pub(super) fn layer_scale(&self, wanted: f32, most: f32) -> f32 {
+        scale_for(self.size(), wanted, most)
     }
 
     /// Its pixels at `scale` ([`Drawing::raster_scale`]), with the color `under`, taken as opaque, under
     /// them or with nothing; `None` when it is too thin to have any.
     pub(super) fn raster(&self, scale: f32, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
-        let (w, h) = self.size();
-        let mut pixmap = blank((w, h), scale)?;
-        let fill = Transform::from_scale(pixmap.width() as f32 / w, pixmap.height() as f32 / h);
-        resvg::render(&self.0, fill, &mut pixmap.as_mut());
-        image(pixmap, under)
+        image(self.pixels(scale, 0)?, under)
     }
+
+    /// Its pixels at `scale` ([`Drawing::layer_scale`]) with [`EDGE`] clear ones on every side. The
+    /// window's atlas keeps rasters side by side, and a stretched one takes in the color of its
+    /// neighbor at the edge.
+    pub(super) fn layer(&self, scale: f32) -> Option<Arc<RenderImage>> {
+        image(self.pixels(scale, EDGE)?, None)
+    }
+
+    fn pixels(&self, scale: f32, edge: u16) -> Option<Pixmap> {
+        let (w, h) = self.size();
+        let (columns, rows) = sides((w, h), scale);
+        let around = 2 * u32::from(edge);
+        let mut pixmap = Pixmap::new(columns + around, rows + around)?;
+        let fill = Transform::from_translate(f32::from(edge), f32::from(edge))
+            .pre_scale(columns as f32 / w, rows as f32 / h);
+        resvg::render(&self.0, fill, &mut pixmap.as_mut());
+        Some(pixmap)
+    }
+}
+
+/// The clear pixels on each side of a layer's raster.
+pub(super) const EDGE: u16 = 1;
+
+/// The most pixels a layer may have for layers of these `sizes` to share the budget of one picture.
+/// A layer that needs fewer leaves the rest to the large ones, so many small shapes do not blur a
+/// large one beside them.
+pub(super) fn layer_budget(sizes: impl IntoIterator<Item = (f32, f32)>, wanted: f32) -> f32 {
+    let mut needs: Vec<f32> = sizes
+        .into_iter()
+        .map(|(w, h)| w * h * scale_for((w, h), wanted, MOST_PIXELS).powi(2))
+        .collect();
+    needs.sort_by(f32::total_cmp);
+    let mut left = MOST_PIXELS;
+    for (i, need) in needs.iter().enumerate() {
+        let share = left / (needs.len() - i) as f32;
+        if *need > share {
+            return share;
+        }
+        left -= need;
+    }
+    MOST_PIXELS
 }
 
 /// A copy of a layered drawing uses the SVGs at the clipboard's
@@ -178,8 +215,9 @@ pub(super) fn composite(
     layers: Vec<(f32, f32, Arc<Drawing>)>,
     under: Hsla,
 ) -> Option<Arc<RenderImage>> {
-    let scale = scale_for(size, wanted, 1);
-    let mut pixmap = blank(size, scale)?;
+    let scale = scale_for(size, wanted, MOST_PIXELS);
+    let (columns, rows) = sides(size, scale);
+    let mut pixmap = Pixmap::new(columns, rows)?;
     for (x, y, drawing) in layers {
         let transform = Transform::from_scale(scale, scale).pre_translate(x, y);
         resvg::render(&drawing.0, transform, &mut pixmap.as_mut());
@@ -187,16 +225,17 @@ pub(super) fn composite(
     image(pixmap, Some(under))
 }
 
-fn scale_for((w, h): (f32, f32), wanted: f32, count: usize) -> f32 {
+fn scale_for((w, h): (f32, f32), wanted: f32, most: f32) -> f32 {
     wanted
         .max(LEAST_SCALE)
         .min(LONGEST / w.max(h))
-        .min((MOST_PIXELS / count.max(1) as f32 / (w * h)).sqrt())
+        .min((most / (w * h)).sqrt())
 }
 
-fn blank((w, h): (f32, f32), scale: f32) -> Option<Pixmap> {
+/// The sides of a raster at `scale`, in pixels.
+fn sides((w, h): (f32, f32), scale: f32) -> (u32, u32) {
     let pixels = |side: f32| saturate::<u32>((side * scale).round().max(1.));
-    Pixmap::new(pixels(w), pixels(h))
+    (pixels(w), pixels(h))
 }
 
 fn image(mut pixmap: Pixmap, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
@@ -236,6 +275,59 @@ fn image(mut pixmap: Pixmap, under: Option<Hsla>) -> Option<Arc<RenderImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_layers_leave_their_share_to_the_large_ones() {
+        let shape = (600., 400.);
+        let many = || std::iter::repeat_n((40., 30.), 999).chain([shape]);
+        let sharp = |most| scale_for(shape, 4., most);
+        assert_eq!(sharp(layer_budget(many(), 4.)), 4.);
+        // Layers that need more than the budget share it, and no more than it.
+        let large = vec![(4000., 2000.); 8];
+        let most = layer_budget(large.iter().copied(), 4.);
+        assert!((most - MOST_PIXELS / 8.).abs() < 1.);
+        glint_platform::seeds::run("glint-tabs", "small_layers_leave_their_share", 50, |rng| {
+            let side = |rng: &mut glint_platform::seeds::Rng| {
+                f32::from(u16::try_from(1 + rng.below(3000)).unwrap())
+            };
+            let sizes: Vec<_> = (0..1 + rng.below(60))
+                .map(|_| (side(rng), side(rng)))
+                .collect();
+            let most = layer_budget(sizes.iter().copied(), 3.);
+            let used: f32 = sizes
+                .iter()
+                .map(|&(w, h)| w * h * scale_for((w, h), 3., most).powi(2))
+                .sum();
+            assert!(used <= MOST_PIXELS * 1.01, "{used}");
+            // Nobody is held back while there is room.
+            let held = sizes
+                .iter()
+                .any(|&s| scale_for(s, 3., most) < scale_for(s, 3., MOST_PIXELS));
+            assert!(!held || used > MOST_PIXELS * 0.99, "{used}");
+        });
+    }
+
+    #[test]
+    fn a_layer_has_clear_pixels_around_it() {
+        let svg = r#"<svg width="4" height="3" xmlns="http://www.w3.org/2000/svg"><rect width="4" height="3" fill="red"/></svg>"#;
+        let drawing = Drawing::read(svg, &Fonts::load(&[])).unwrap();
+        let pixels = drawing.layer(2.).unwrap();
+        assert_eq!(pixels.size(0).width.0, 10);
+        assert_eq!(pixels.size(0).height.0, 8);
+        for (i, pixel) in pixels
+            .as_bytes(0)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let (x, y) = (i % 10, i / 10);
+            let inside = (1..9).contains(&x) && (1..7).contains(&y);
+            let expected = if inside { [0, 0, 255, 255] } else { [0; 4] };
+            assert_eq!(*pixel, expected, "{x}, {y}");
+        }
+    }
 
     #[test]
     fn the_layer_reuses_its_storage_without_changing_any_pixel() {

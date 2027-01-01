@@ -1,18 +1,19 @@
-//! A middle-button or Space drag is the camera's. Every other left drag
-//! belongs to the guest, even on an empty part of the picture.
+//! A drag with the middle button or Space, or under the guest's grab cursor,
+//! is the camera's. Every other left drag belongs to the guest, even on an
+//! empty part of the picture.
 
-use glint_extension_host::{Button, Cursor, Event, Phase, Pointer};
+use glint_extension_host::{Button, Cursor, Event, Mark, Phase, Pointer, Rect};
 use glint_platform::num::saturate;
 use gpui_kit::{
-    Context, CursorStyle, DispatchPhase, Hitbox, KeyDownEvent, KeyUpEvent, Modifiers, MouseButton,
-    MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, PinchEvent, Pixels, Point,
-    ScrollEvent, WeakEntity, Window, px,
+    App, Context, CursorStyle, DispatchPhase, Hitbox, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    PinchEvent, Pixels, Point, ScrollEvent, WeakEntity, Window, px,
 };
 
-use super::super::toolbar;
-use super::{Canvas, ExtensionView, Zoom};
+use super::super::{keys, toolbar};
+use super::{Canvas, ExtensionView, Zoom, screen};
 
-pub(super) fn cursor(value: Cursor) -> CursorStyle {
+fn cursor(value: Cursor) -> CursorStyle {
     match value {
         Cursor::Default => CursorStyle::Arrow,
         Cursor::Pointer => CursorStyle::PointingHand,
@@ -47,8 +48,42 @@ impl Canvas {
         match self.drag {
             Some(Drag::Camera(..)) => CursorStyle::ClosedHand,
             None if self.space => CursorStyle::OpenHand,
-            _ => self.cursor,
+            _ => self.cursor.map_or(CursorStyle::Arrow, cursor),
         }
+    }
+
+    /// A left drag moves the camera.
+    fn grabs(&self) -> bool {
+        self.space || matches!(self.cursor, Some(Cursor::Grab))
+    }
+
+    /// The place of what the marks show, which is what is selected.
+    fn marked(&self) -> Option<Rect> {
+        let mut corners = Vec::new();
+        for mark in &self.marks {
+            match mark {
+                Mark::Frame(r) | Mark::Area(r) => {
+                    corners.extend([(r.x, r.y), (r.x + r.width, r.y + r.height)])
+                }
+                Mark::Handle(p) => corners.push((p.x, p.y)),
+                Mark::Line(line) => {
+                    corners.extend([(line.from.x, line.from.y), (line.to.x, line.to.y)])
+                }
+            }
+        }
+        let (left, top) = corners
+            .iter()
+            .copied()
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)))?;
+        let (right, bottom) = corners
+            .into_iter()
+            .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?;
+        Some(Rect {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        })
     }
 
     fn pointer_event(
@@ -91,11 +126,8 @@ impl ExtensionView {
             self.end_typing(cx);
         } else if !dragging
             && let Some(action) = self.view.actions.iter().flatten().find(|a| {
-                a.key
-                    .iter()
-                    .chain(&a.alternate_keys)
-                    .any(|key| key == "escape")
-                    && glint_base::config::key_for_command(&a.id, cx).is_none()
+                keys::defaults(a).any(|key| key == "escape")
+                    && !keys::rebound(a, cx)
                     && self.action_enabled(&a.id, cx)
             })
         {
@@ -124,13 +156,24 @@ impl ExtensionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The zoom works while a label is open too.
+        if self.focus_handle.contains_focused(window, cx) && self.zoom_key(&event.keystroke, cx) {
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.trouble.is_some() || !self.focus_handle.is_focused(window) {
+            return;
+        }
+        let key = &event.keystroke;
+        if self.camera_key(key, cx) {
+            cx.notify();
+            cx.stop_propagation();
             return;
         }
         let Some(edit) = &mut self.editing else {
             return;
         };
-        let key = &event.keystroke;
         match key.key.as_str() {
             "space" if key.modifiers == Modifiers::default() => edit.canvas.space = true,
             "escape" if key.modifiers == Modifiers::default() => self.cancel_canvas(cx),
@@ -138,10 +181,12 @@ impl ExtensionView {
             // editable views. Let the view's action handler see them.
             digit @ ("0" | "1")
                 if key.modifiers == Modifiers::default()
-                    && self.view.actions.iter().flatten().any(|a| {
-                        toolbar::claims_key(a, digit)
-                            && glint_base::config::key_for_command(&a.id, cx).is_none()
-                    }) =>
+                    && self
+                        .view
+                        .actions
+                        .iter()
+                        .flatten()
+                        .any(|a| toolbar::claims_key(a, digit) && !keys::rebound(a, cx)) =>
             {
                 return;
             }
@@ -150,6 +195,75 @@ impl ExtensionView {
         }
         cx.notify();
         cx.stop_propagation();
+    }
+
+    /// The window's zoom keys zoom the drawing while it has the keyboard.
+    fn zoom_key(&mut self, key: &Keystroke, cx: &App) -> bool {
+        let mac = glint_theme::platform(cx).is_mac();
+        let is = |wanted| keys::is(key, wanted, mac);
+        let size = self.canvas_size();
+        if is("cmd+=") || is("shift+cmd+=") {
+            self.viewer.step_zoom_at(1, size, None);
+        } else if is("cmd+-") || is("shift+cmd+-") {
+            self.viewer.step_zoom_at(-1, size, None);
+        } else if is("cmd+0") {
+            self.viewer.zoom_at(1., None, size);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Keys that move the camera or open the style menu. An action of the
+    /// view with the same key goes first.
+    fn camera_key(&mut self, key: &Keystroke, cx: &App) -> bool {
+        let mac = glint_theme::platform(cx).is_mac();
+        let is = |wanted| keys::is(key, wanted, mac);
+        let actions = || self.view.actions.iter().flatten();
+        if actions().any(|a| {
+            keys::defaults(a).any(|wanted| keys::is(key, wanted, mac)) && !keys::rebound(a, cx)
+        }) {
+            return false;
+        }
+        let styles = actions().any(|a| a.group.is_some());
+        let Some(edit) = &mut self.editing else {
+            return false;
+        };
+        let canvas = &mut edit.canvas;
+        let view = canvas.viewport.get().size;
+        if styles && (is("s") || is("g")) {
+            canvas.style_open = !canvas.style_open;
+        } else if is("pageup") {
+            canvas.camera.pan(0., view.height.into());
+        } else if is("pagedown") {
+            canvas.camera.pan(0., (-view.height).into());
+        } else if is("shift+pageup") {
+            canvas.camera.pan(view.width.into(), 0.);
+        } else if is("shift+pagedown") {
+            canvas.camera.pan((-view.width).into(), 0.);
+        } else if is("shift+1") {
+            self.viewer.zoom_to_fit();
+        } else if is("shift+2") || is("shift+3") {
+            let Some(place) = canvas.marked() else {
+                self.viewer.zoom_to_fit();
+                return true;
+            };
+            canvas
+                .camera
+                .look_at(place.x + place.width / 2., place.y + place.height / 2.);
+            let size = (screen(place.width), screen(place.height));
+            // Both show what is selected, and the second also brings a small
+            // shape closer.
+            let scale = if is("shift+2") {
+                self.viewer.fit_scale(size)
+            } else {
+                self.viewer.fill_scale(size)
+            };
+            self.viewer.set_zoom(Zoom::Scale(scale));
+        } else {
+            return false;
+        }
+        true
     }
 
     pub(in super::super) fn canvas_key_up(
@@ -183,7 +297,7 @@ impl ExtensionView {
             return;
         }
         self.focus_handle.focus(window, cx);
-        if canvas.space || event.button == MouseButton::Middle {
+        if canvas.grabs() || event.button == MouseButton::Middle {
             canvas.drag = Some(Drag::Camera(event.button, event.position));
         } else {
             canvas.drag = Some(Drag::Drawing);

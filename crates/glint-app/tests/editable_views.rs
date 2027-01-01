@@ -23,7 +23,7 @@ fn install(project: &Project, probe: bool, cx: &mut VisualTestContext) {
         ]
         .map(|id| serde_json::json!({"id": format!("probe.{id}"), "title": id}))
         .into();
-        actions.push(serde_json::json!({"id":"probe.append","title":"Add","key":"r","alternateKeys":["0","1","2","escape"],"icon":"square","toolbar":true}));
+        actions.push(serde_json::json!({"id":"probe.append","title":"Add","key":"r","alternateKeys":["0","1","2","escape","ctrl+g"],"icon":"square","toolbar":true}));
         (serde_json::json!({
             "id": "probe", "name": "Probe", "version": "1.0.0", "publisher": "glint",
             "description": "Checks the file view.", "license": "MIT",
@@ -118,6 +118,62 @@ fn typing_in_the_drawing_then_save_and_undo(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-z");
     settled(&view, cx);
     assert_eq!(text(&view, cx), BOARD);
+}
+
+#[gpui_kit::test]
+fn a_label_keeps_its_lines_and_enter_starts_a_new_one(cx: &mut TestAppContext) {
+    let board = BOARD.replace("Tea", r"Tea\nwith milk");
+    let project = Project::new(&[("one.board", &board)]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, false, cx);
+    let view = open(&project.path("one.board"), &ws, cx);
+    drag(&view, 30., 30., cx);
+    let rename = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("enter");
+        until(cx, "rename input", |cx| {
+            view.read_with(cx, |v, _| v.field_input().is_some())
+        });
+        common::frame(cx);
+        view.read_with(cx, |v, _| v.field_input()).unwrap()
+    };
+    // Looking at a label and leaving it changes nothing.
+    let input = rename(cx);
+    assert_eq!(
+        input.read_with(cx, |input, _| input.value()),
+        "Tea\nwith milk"
+    );
+    cx.simulate_keystrokes("escape");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), board);
+    assert!(!view.read_with(cx, |v, cx| v.document().read(cx).is_dirty()));
+
+    let input = rename(cx);
+    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_input("one");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input("two");
+    cx.simulate_keystrokes("shift-enter");
+    cx.simulate_input("a much longer third line");
+    settled(&view, cx);
+    common::frame(cx);
+    input.read_with(cx, |input, _| {
+        let line = input.line_height().unwrap();
+        // All lines are in sight, and none is scrolled aside.
+        assert!(input.input_bounds().size.height >= line * 3. - gpui_kit::px(1.));
+        assert_eq!(input.scroll_offset(), Default::default());
+    });
+    cx.simulate_keystrokes("secondary-enter");
+    settled(&view, cx);
+    assert!(view.read_with(cx, |v, _| v.field_input().is_none()));
+    let now = text(&view, cx);
+    assert!(
+        now.contains(r#""text":"one\ntwo\na much longer third line""#),
+        "{now}"
+    );
+    cx.simulate_keystrokes("cmd-z");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), board);
 }
 
 use glint_extension_host::{Button, Event, Phase, Pointer};
@@ -621,6 +677,52 @@ fn the_focused_view_handles_clipboard_commands_and_tool_aliases(cx: &mut TestApp
         settled(&view, cx);
     }
     assert_eq!(text(&view, cx), "Pageselection!!!!");
+}
+
+/// The keys and the hand of the canvas move its camera. The text and the window's zoom stay.
+#[gpui_kit::test]
+fn the_canvas_has_keys_of_its_own(cx: &mut TestAppContext) {
+    let project = Project::new(&[("a.view", "hand")]);
+    cx.executor().allow_parking();
+    let (ws, cx) = common::window(Some(project.root()), common::options(), cx);
+    install(&project, true, cx);
+    let view = open(&project.path("a.view"), &ws, cx);
+    common::frame(cx);
+    let camera = |cx: &mut VisualTestContext| {
+        common::frame(cx);
+        view.read_with(cx, |view, _| view.camera()).unwrap()
+    };
+    let rem = cx.update(|window, _| window.rem_size());
+    let (_, _, fitted) = camera(cx);
+    cx.simulate_keystrokes("cmd-0");
+    assert_eq!(camera(cx).2, 1.);
+    cx.simulate_keystrokes("cmd-=");
+    let (x, y, near) = camera(cx);
+    assert!(near > 1.);
+    assert_eq!(cx.update(|window, _| window.rem_size()), rem);
+
+    // Under the hand a drag with the left button moves the camera.
+    let at = view.read_with(cx, |view, _| view.canvas_place()).center();
+    let by = gpui_kit::point(gpui_kit::px(40.), gpui_kit::px(-30.));
+    cx.simulate_mouse_down(at, gpui_kit::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(at + by, gpui_kit::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(at + by, gpui_kit::MouseButton::Left, Default::default());
+    let moved = camera(cx);
+    assert!((moved.0 - x - 40.).abs() < 0.5 && (moved.1 - y + 30.).abs() < 0.5);
+
+    cx.simulate_keystrokes("pagedown");
+    assert!(camera(cx).1 < moved.1 - 100.);
+    cx.simulate_keystrokes("shift-pageup");
+    assert!(camera(cx).0 > moved.0 + 100.);
+    cx.simulate_keystrokes("shift-1");
+    assert_eq!(camera(cx).2, fitted);
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "hand");
+
+    // Go to Line has this key, except in a view with an action on it.
+    cx.simulate_keystrokes("ctrl-g");
+    settled(&view, cx);
+    assert_eq!(text(&view, cx), "hand!");
 }
 
 #[gpui_kit::test]

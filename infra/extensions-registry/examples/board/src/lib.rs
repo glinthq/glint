@@ -38,6 +38,10 @@ fn rect(item: &Value) -> Rect {
     }
 }
 
+/// The size of a label's letters and the height of its lines.
+const SIZE: f64 = 18.;
+const LINE: f64 = SIZE * 1.25;
+
 fn label(item: &Value) -> &str {
     item["text"].as_str().unwrap_or_default()
 }
@@ -55,9 +59,15 @@ fn svg(item: &Value, dark: bool, writing: bool) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let color = ink(dark);
-    let y = height / 2. + 6.;
+    // The lines stand where the field shows them, together in the middle.
+    let top = (height - LINE * text.split('\n').count() as f64) / 2. + 17.;
+    let lines: String = text
+        .split('\n')
+        .enumerate()
+        .map(|(i, line)| format!(r#"<tspan x="50%" y="{}">{line}</tspan>"#, top + LINE * i as f64))
+        .collect();
     format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect x="1" y="1" width="{}" height="{}" rx="10" fill="{fill}" stroke="#10b981" stroke-width="2"/><text x="50%" y="{y}" fill="{color}" font-family="Arial" font-size="18" text-anchor="middle">{text}</text></svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}"><rect x="1" y="1" width="{}" height="{}" rx="10" fill="{fill}" stroke="#10b981" stroke-width="2"/><text fill="{color}" font-family="Arial" font-size="{SIZE}" text-anchor="middle">{lines}</text></svg>"##,
         width - 2.,
         height - 2.
     )
@@ -236,15 +246,18 @@ impl Tab {
         if let Some(i) = self.selected {
             let r = rect(&self.boxes[i]);
             if let Some(text) = &self.typing {
+                let height = LINE * text.split('\n').count() as f64;
                 field = Some(TextField {
                     bounds: Rect {
                         x: r.x + 4.,
-                        y: r.y + r.height / 2. - 14.,
+                        y: r.y + (r.height - height) / 2.,
                         width: r.width - 8.,
-                        height: 28.,
+                        height,
                     },
                     font: "Arial".into(),
-                    size: 18.,
+                    size: SIZE,
+                    line_height: LINE / SIZE,
+                    wrap: None,
                     text: text.clone(),
                     color: ink(self.dark).into(),
                     align: Align::Center,

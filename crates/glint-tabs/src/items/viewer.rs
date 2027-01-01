@@ -118,12 +118,17 @@ impl Viewer {
 
     /// The scale an image of `size` image pixels shows at under "Fit".
     pub(super) fn fit_scale(&self, size: (f32, f32)) -> f32 {
+        self.fill_scale(size).min(1.)
+    }
+
+    /// The scale that fills the view with an image of `size` image pixels, however small it is.
+    pub(super) fn fill_scale(&self, size: (f32, f32)) -> f32 {
         let view = self.view.get();
         let (w, h) = (
             (f32::from(view.width) - 2. * PADDING).max(1.),
             (f32::from(view.height) - 2. * PADDING).max(1.),
         );
-        (w / size.0.max(1.)).min(h / size.1.max(1.)).min(1.)
+        (w / size.0.max(1.)).min(h / size.1.max(1.)).min(MAX_ZOOM)
     }
 
     /// The scale the image shows at.

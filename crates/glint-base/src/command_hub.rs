@@ -33,6 +33,14 @@ pub fn view_action_context(id: &str) -> String {
     format!("ViewAction_{}", id.replace('_', "__").replace('.', "_d"))
 }
 
+/// The keys of Glint's own that do nothing for a drawing and that an editable view may take while it
+/// has the keyboard. A view one of whose actions has such a key says so in its key context, and the
+/// key's `when` in the default keymap names the same word.
+pub const KEYS_FOR_VIEWS: [(&str, &str); 2] = [
+    ("ctrl+g", "ViewTakesCtrlG"),
+    ("ctrl+shift+g", "ViewTakesCtrlShiftG"),
+];
+
 /// A command an extension brings: its code runs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionCommand {

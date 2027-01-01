@@ -8,15 +8,17 @@ mod gestures;
 mod layers;
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glint_extension_host::{Answer, Mark, Rect, TextField};
+use glint_extension_host::{Answer, Cursor, Mark, Rect, TextField};
+use glint_platform::num::saturate;
 use glint_project_host::extension_host::NoPicture;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, Context, CursorStyle, HitboxBehavior,
+    AnyElement, App, AppContext as _, Bounds, Context, DevicePixels, Edges, HitboxBehavior,
     InteractiveElement as _, IntoElement as _, ParentElement as _, PathBuilder, Pixels, Point,
-    Styled as _, Subscription, Task, Window, canvas, div, outline, point,
+    Size, Styled as _, Subscription, Task, Window, canvas, div, outline, point,
     prelude::FluentBuilder as _, px, quad, size,
 };
 
@@ -56,7 +58,7 @@ pub(super) struct Canvas {
     raster: Option<Task<()>>,
     scale: f32,
     marks: Vec<Mark>,
-    cursor: CursorStyle,
+    cursor: Option<Cursor>,
     drag: Option<Drag>,
     space: bool,
     pub(super) style_open: bool,
@@ -91,13 +93,10 @@ impl Canvas {
         if jobs.is_empty() && (fonts.is_some() || files.is_empty()) {
             return;
         }
-        let (fonts, files, count) = (fonts.cloned(), files.to_vec(), self.layers.by_id.len());
+        let (fonts, files, others) = (fonts.cloned(), files.to_vec(), self.layers.others(scale));
         let pixels = cx.background_spawn(async move {
             let fonts = fonts.unwrap_or_else(|| Arc::new(Fonts::load(&files)));
-            let rasters = jobs
-                .into_iter()
-                .map(|job| job.raster(&fonts, scale, count))
-                .collect::<Result<Vec<_>, _>>();
+            let rasters = layers::rasters(jobs, others, &fonts, scale);
             (fonts, rasters)
         });
         self.raster = Some(cx.spawn(async move |this, cx| {
@@ -164,25 +163,29 @@ impl ExtensionView {
         } else {
             Vec::new()
         };
-        // Adding layers requires an order. Otherwise only removals
-        // change the number sharing the raster budget.
-        let count = answer.order.as_ref().map_or_else(
-            || {
-                canvas
-                    .layers
-                    .by_id
-                    .len()
-                    .saturating_sub(answer.removed.len())
-            },
-            Vec::len,
-        );
+        let gone: HashSet<_> = answer
+            .changed
+            .iter()
+            .filter(|layer| layer.svg.is_some())
+            .map(|layer| layer.id.as_str())
+            .chain(answer.removed.iter().map(String::as_str))
+            .collect();
+        let others = canvas.layers.sizes(|id, _| gone.contains(id));
         cx.background_spawn(async move {
             let fonts = fonts.unwrap_or_else(|| Arc::new(Fonts::load(&files)));
-            for i in changes {
-                if let Some(svg) = preview.answer.changed[i].svg.as_deref() {
-                    let shown = layers::paint(svg, None, &fonts, preview.scale, count)?;
-                    preview.pixels.push((i, shown));
-                }
+            let svgs = changes.iter().filter_map(|&i| {
+                let svg = preview.answer.changed[i].svg.as_deref()?;
+                Some((i, svg))
+            });
+            let (places, drawings): (Vec<_>, Vec<_>) = svgs
+                .map(|(i, svg)| Ok((i, layers::read(svg, &fonts)?)))
+                .collect::<Result<Vec<_>, NoPicture>>()?
+                .into_iter()
+                .unzip();
+            let most = layers::budget(&drawings, others, preview.scale);
+            for (i, drawing) in places.into_iter().zip(drawings) {
+                let shown = layers::paint(drawing, preview.scale, most)?;
+                preview.pixels.push((i, shown));
             }
             preview.fonts = Some(fonts);
             Ok(preview)
@@ -214,7 +217,7 @@ impl ExtensionView {
                 .show(&reply.changed[index].id, shown, preview.scale, cx);
         }
         canvas.bounds = Some(reply.bounds);
-        canvas.cursor = gestures::cursor(reply.cursor);
+        canvas.cursor = Some(reply.cursor);
         canvas.marks.clone_from(&reply.marks);
         canvas.field.clone_from(&reply.field);
         cx.notify();
@@ -250,6 +253,21 @@ impl ExtensionView {
     pub fn layer_position(&self, id: &str) -> Option<(f64, f64)> {
         let layer = self.editing.as_ref()?.canvas.layers.by_id.get(id)?;
         Some((layer.x, layer.y))
+    }
+
+    /// Where the drawing's zero is in the canvas, and the scale.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn camera(&self) -> Option<(f64, f64, f64)> {
+        let camera = self.editing.as_ref()?.canvas.camera;
+        let (x, y) = camera.screen(0., 0.);
+        Some((x, y, camera.scale))
+    }
+
+    /// Where the canvas is in the window.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn canvas_place(&self) -> Bounds<Pixels> {
+        let edit = self.editing.as_ref();
+        edit.map_or_else(Bounds::default, |edit| edit.canvas.viewport.get())
     }
 
     /// The raster a move must keep and a change of the SVG or zoom replaces.
@@ -362,9 +380,17 @@ impl ExtensionView {
             move |bounds, hitbox, window, cx| {
                 for (mut place, image) in pixels {
                     place.origin += bounds.origin;
-                    if let Err(error) =
-                        window.paint_image(bounds, place, Default::default(), image, 0, false)
-                    {
+                    // The clear pixels around the raster lie outside its
+                    // place, where only the edge of a stretched one reads them.
+                    let edge = edge(place.size, image.size(0));
+                    if let Err(error) = window.paint_image(
+                        bounds.intersect(&place),
+                        place.extend(edge),
+                        Default::default(),
+                        image,
+                        0,
+                        false,
+                    ) {
                         log::warn!("drawing layer: {error}");
                     }
                 }
@@ -414,6 +440,24 @@ fn rect(camera: Camera, x: f64, y: f64, w: f64, h: f64) -> Bounds<Pixels> {
         at(camera, x, y),
         size((w * camera.scale).into(), (h * camera.scale).into()),
     )
+}
+
+/// How far the clear pixels of a layer's raster reach beyond its place.
+fn edge(place: Size<Pixels>, raster: Size<DevicePixels>) -> Edges<Pixels> {
+    let clear = f32::from(drawing::EDGE);
+    let reach = |side: Pixels, pixels: DevicePixels| {
+        side * (clear / (f32::from(saturate::<u16>(i32::from(pixels))) - 2. * clear).max(1.))
+    };
+    let (x, y) = (
+        reach(place.width, raster.width),
+        reach(place.height, raster.height),
+    );
+    Edges {
+        top: y,
+        right: x,
+        bottom: y,
+        left: x,
+    }
 }
 
 fn paint_marks(

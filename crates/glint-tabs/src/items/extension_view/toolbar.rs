@@ -14,7 +14,7 @@ use gpui_kit::{
     div, prelude::FluentBuilder as _, px, white,
 };
 
-use super::ExtensionView;
+use super::{ExtensionView, keys};
 
 impl ExtensionView {
     fn show_style(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -68,7 +68,11 @@ impl ExtensionView {
                 .trigger(
                     IconMenuButton::new("view-style-trigger", IconName::Palette)
                         .debug_selector(|| "view-style-trigger".into())
-                        .tooltip(tr!(locale, "Drawing style")),
+                        .tooltip(format!(
+                            "{}  {}",
+                            tr!(locale, "Drawing style"),
+                            glint_ui::key_text("s", cx)
+                        )),
                 )
                 .content(move |_, window, _| {
                     let viewport = window.viewport_size();
@@ -230,30 +234,16 @@ fn localized(english: &str, russian: Option<&str>, locale: Locale) -> SharedStri
 }
 
 pub(super) fn claims_key(action: &ViewAction, key: &str) -> bool {
-    action.toolbar
-        && action
-            .key
-            .iter()
-            .chain(&action.alternate_keys)
-            .any(|k| k == key)
+    action.toolbar && keys::defaults(action).any(|wanted| wanted == key)
 }
 
 fn tooltip(action: &ViewAction, locale: Locale, cx: &App) -> SharedString {
     let label = localized(&action.title, action.ru.as_deref(), locale);
     let keys = glint_base::config::key_text_for_command(&action.id, cx).unwrap_or_else(|| {
-        action
-            .key
-            .iter()
-            .chain(&action.alternate_keys)
-            .filter_map(|key| glint_settings::KeySequence::parse(key).ok())
-            .map(|seq| {
-                let seq = if glint_theme::platform(cx).is_mac() {
-                    seq
-                } else {
-                    seq.cmd_as_ctrl()
-                };
-                glint_ui::key_text(&seq.to_gpui(), cx)
-            })
+        let mac = glint_theme::platform(cx).is_mac();
+        keys::defaults(action)
+            .filter_map(|key| keys::local(key, mac))
+            .map(|keys| glint_ui::key_text(&keys.to_gpui(), cx))
             .collect::<Vec<_>>()
             .join(", ")
     });
@@ -276,6 +266,11 @@ fn icon(name: &str) -> Option<IconName> {
         "type" => IconName::Type,
         "eraser" => IconName::Eraser,
         "palette" => IconName::Palette,
+        "hand" => IconName::Hand,
+        "lock" => IconName::Lock,
+        "frame" => IconName::Frame,
+        "sticky-note" => IconName::StickyNote,
+        "paint-bucket" => IconName::PaintBucket,
         "trash" => IconName::Trash,
         "copy" => IconName::Copy,
         "arrow-right" => IconName::ArrowRight,

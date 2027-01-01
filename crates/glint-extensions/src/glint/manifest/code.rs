@@ -234,6 +234,11 @@ const VIEW_ICONS: &[&str] = &[
     "type",
     "eraser",
     "palette",
+    "hand",
+    "lock",
+    "frame",
+    "sticky-note",
+    "paint-bucket",
 ];
 
 impl<'a> Reader<'a> {
@@ -912,6 +917,8 @@ fn view_shortcut(key: &str) -> Option<String> {
         "pagedown",
         "[",
         "]",
+        ",",
+        ".",
     ];
     const MODIFIERS: [&str; 4] = ["ctrl", "shift", "alt", "cmd"];
     let mut parts = key.rsplit('+');

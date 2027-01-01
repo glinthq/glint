@@ -2659,11 +2659,12 @@ mod tests {
                 { "id": "xx.none", "title": "None", "group": "Fill", "swatch": "transparent" },
                 { "id": "xx.fill", "title": "Solid", "group": "Fill" },
                 { "id": "xx.front", "title": "Bring to front", "key": "cmd+]", "alternateKeys": ["ctrl+]"] },
-                { "id": "xx.back", "title": "Send to back", "key": "cmd+[", "alternateKeys": ["ctrl+["] }"##,
+                { "id": "xx.back", "title": "Send to back", "key": "cmd+[", "alternateKeys": ["ctrl+["] },
+                { "id": "xx.smaller", "title": "Smaller", "key": "cmd+shift+,", "alternateKeys": ["cmd+shift+."] }"##,
         );
         let manifest = Manifest::parse(Path::new("/ext/xx"), &text, &test_host()).expect("tools");
         let actions = &manifest.editable_views["xx.view"];
-        assert_eq!(actions.len(), 6);
+        assert_eq!(actions.len(), 7);
         assert_eq!(actions[0].key.as_deref(), Some("v"));
         assert_eq!(actions[0].alternate_keys, ["1", "ctrl+shift+a"]);
         assert!(actions[0].toolbar);
@@ -2677,6 +2678,8 @@ mod tests {
         assert_eq!(actions[4].alternate_keys, ["ctrl+]"]);
         assert_eq!(actions[5].key.as_deref(), Some("cmd+["));
         assert_eq!(actions[5].alternate_keys, ["ctrl+["]);
+        assert_eq!(actions[6].key.as_deref(), Some("shift+cmd+,"));
+        assert_eq!(actions[6].alternate_keys, ["shift+cmd+."]);
     }
 
     #[test]
@@ -2692,6 +2695,11 @@ mod tests {
             "type",
             "eraser",
             "palette",
+            "hand",
+            "lock",
+            "frame",
+            "sticky-note",
+            "paint-bucket",
         ] {
             let text = toolbar(&format!(
                 r#"{{ "id": "xx.draw", "title": "Draw", "icon": "{icon}", "toolbar": true }}"#

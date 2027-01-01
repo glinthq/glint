@@ -2630,6 +2630,8 @@ pub const BUILTIN_COMMANDS: &[(&str, &str, Category, bool)] = &[
 const FILES_WHEN: &str = "filesExplorerFocus && !inputFocus";
 const SCM_WHEN: &str = "scmFocus && !inputFocus";
 const LIST_WHEN: &str = "listFocus && !inputFocus";
+/// The keys that zoom the window zoom the drawing in an editable view.
+const ZOOM_WHEN: &str = "Workspace && !EditableView";
 const FIND_WHEN: &str = "editorFocus && findWidgetVisible";
 const FOLD_WHEN: &str = "editorTextFocus && foldingEnabled";
 const TERMINAL_WHEN: &str = "terminalFocus";
@@ -2704,19 +2706,24 @@ pub const DEFAULT_KEYBINDINGS: &[DefaultBinding] = &[
     b("shift+cmd+e", "workbench.view.explorer"),
     // Cursor's key for the chat (VS Code's own ⌘L, expandLineSelection, gives way).
     b("cmd+l", "workbench.action.chat.open"),
-    b("ctrl+shift+g", "workbench.view.scm").same(),
+    bw(
+        "ctrl+shift+g",
+        "workbench.view.scm",
+        "Workspace && !ViewTakesCtrlShiftG",
+    )
+    .same(),
     b("shift+cmd+x", "workbench.view.extensions"),
     b("shift+cmd+m", "workbench.actions.view.problems"),
     b("ctrl+`", "workbench.action.terminal.toggleTerminal").same(),
     b("ctrl+shift+`", "workbench.action.terminal.new").same(),
-    b("cmd+=", "workbench.action.zoomIn"),
-    b("shift+cmd+=", "workbench.action.zoomIn"),
-    b("cmd+-", "workbench.action.zoomOut"),
-    b("shift+cmd+-", "workbench.action.zoomOut").no_linux(),
-    b("cmd+numpad0", "workbench.action.zoomReset"),
+    bw("cmd+=", "workbench.action.zoomIn", ZOOM_WHEN),
+    bw("shift+cmd+=", "workbench.action.zoomIn", ZOOM_WHEN),
+    bw("cmd+-", "workbench.action.zoomOut", ZOOM_WHEN),
+    bw("shift+cmd+-", "workbench.action.zoomOut", ZOOM_WHEN).no_linux(),
+    bw("cmd+numpad0", "workbench.action.zoomReset", ZOOM_WHEN),
     // Laptops have no numpad: ⌘0 as in JetBrains IDEs and Zed (free in VS Code's
     // macOS keymap too).
-    b("cmd+0", "workbench.action.zoomReset"),
+    bw("cmd+0", "workbench.action.zoomReset", ZOOM_WHEN),
     b("alt+z", "editor.action.toggleWordWrap"),
     b("ctrl+cmd+f", "workbench.action.toggleFullScreen").pc("f11"),
     b("cmd+,", "workbench.action.openSettings"),
@@ -2726,7 +2733,12 @@ pub const DEFAULT_KEYBINDINGS: &[DefaultBinding] = &[
     b("shift+cmd+f", "workbench.action.findInFiles"),
     b("shift+cmd+h", "workbench.action.replaceInFiles"),
     // Go
-    b("ctrl+g", "workbench.action.gotoLine").same(),
+    bw(
+        "ctrl+g",
+        "workbench.action.gotoLine",
+        "Workspace && !ViewTakesCtrlG",
+    )
+    .same(),
     b("shift+cmd+o", "workbench.action.gotoSymbol"),
     b("cmd+t", "workbench.action.showAllSymbols"),
     bw("f12", "editor.action.revealDefinition", "editorTextFocus"),
@@ -3330,15 +3342,10 @@ workbench.view.explorer                    shift+cmd+e           ctrl+shift+e   
 workbench.view.extensions                  shift+cmd+x           ctrl+shift+x       ctrl+shift+x
 workbench.action.terminal.toggleTerminal   ctrl+`                ctrl+`             ctrl+`
 workbench.action.terminal.new              ctrl+shift+`          ctrl+shift+`       ctrl+shift+`
-workbench.action.zoomIn                    cmd+=                 ctrl+=             ctrl+=
-workbench.action.zoomIn                    shift+cmd+=           ctrl+shift+=       ctrl+shift+=
-workbench.action.zoomOut                   cmd+-                 ctrl+-             ctrl+-
-workbench.action.zoomOut                   shift+cmd+-           ctrl+shift+-       -
 workbench.action.toggleFullScreen          ctrl+cmd+f            f11                f11
 workbench.action.openSettings              cmd+,                 ctrl+,             ctrl+,
 workbench.action.openGlobalKeybindings     cmd+k cmd+s           ctrl+k ctrl+s      ctrl+k ctrl+s
 workbench.action.findInFiles               shift+cmd+f           ctrl+shift+f       ctrl+shift+f
-workbench.action.gotoLine                  ctrl+g                ctrl+g             ctrl+g
 workbench.action.gotoSymbol                shift+cmd+o           ctrl+shift+o       ctrl+shift+o
 workbench.action.navigateBack              ctrl+-                alt+left           ctrl+alt+-
 workbench.action.navigateForward           ctrl+shift+-          alt+right          ctrl+shift+-
@@ -3353,6 +3360,13 @@ workbench.action.closeWindow               shift+cmd+w           ctrl+shift+w   
 workbench.action.closeWindow               -                     alt+f4             -
 workbench.action.minimizeWindow            cmd+m                 -                  -
 glint.agents.showChats                     shift+cmd+a           ctrl+shift+a       -
+when Workspace && !EditableView
+workbench.action.zoomIn                    cmd+=                 ctrl+=             ctrl+=
+workbench.action.zoomIn                    shift+cmd+=           ctrl+shift+=       ctrl+shift+=
+workbench.action.zoomOut                   cmd+-                 ctrl+-             ctrl+-
+workbench.action.zoomOut                   shift+cmd+-           ctrl+shift+-       -
+when Workspace && !ViewTakesCtrlG
+workbench.action.gotoLine                  ctrl+g                ctrl+g             ctrl+g
 when workBoardFocus
 glint.work.moveToNextStage                 alt+right             alt+right          alt+right
 glint.work.moveToPreviousStage             alt+left              alt+left           alt+left

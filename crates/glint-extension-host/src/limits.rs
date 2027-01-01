@@ -15,7 +15,8 @@ pub struct Limits {
     pub hook: Duration,
     /// A command's own running time: 30 s.
     pub command: Duration,
-    /// One picture's own running time: 10 s.
+    /// The own running time of one picture, or of one event of an editable view other than a
+    /// pointer's move, which has [`Limits::hook`]: 10 s.
     pub draw: Duration,
     /// All its linear memories and tables together, in bytes: 256 MB.
     pub memory: u64,

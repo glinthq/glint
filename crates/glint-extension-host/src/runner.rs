@@ -16,7 +16,7 @@ use crate::paths::{guest_text, local};
 use crate::state::{Context, Kind, State};
 use crate::v0_1::types;
 use crate::{
-    Answer, Api, CallError, Event, Hook, Level, LoadError, Origin, Picture, ServerCommand,
+    Answer, Api, CallError, Event, Hook, Level, LoadError, Origin, Phase, Picture, ServerCommand,
     ServerHooks, Stop, ViewFile, environment, load,
 };
 
@@ -129,8 +129,10 @@ impl Runner {
         let host = self.shared.context.host.clone();
         let budget = ticks(match kind {
             Kind::Command => host.limits.command,
-            Kind::Draw => host.limits.draw,
-            Kind::Hook | Kind::Start | Kind::Panel | Kind::Edit => host.limits.hook,
+            // An edit, an outside change too, may have to draw the whole
+            // file again. Only a move must keep up with the hand.
+            Kind::Draw | Kind::Edit => host.limits.draw,
+            Kind::Hook | Kind::Start | Kind::Panel | Kind::Move => host.limits.hook,
         });
         let _running = host.clock.running();
         // A panel never inherits the heap of a command or another project, nor
@@ -146,7 +148,7 @@ impl Runner {
                 // What the component does as it starts is part of the call that started it: a
                 // drawing gets no more by asking early.
                 let starting = match kind {
-                    Kind::Draw | Kind::Edit | Kind::Panel => kind,
+                    Kind::Draw | Kind::Edit | Kind::Move | Kind::Panel => kind,
                     Kind::Command | Kind::Hook | Kind::Start => Kind::Start,
                 };
                 store.data_mut().begin(starting, budget);
@@ -393,7 +395,10 @@ impl Runner {
             if active.map(String::as_str) != Some(view) {
                 return Err(CallError::SessionLost);
             }
-            Kind::Edit
+            match &event {
+                Event::Pointer(pointer) if matches!(pointer.phase, Phase::Move) => Kind::Move,
+                _ => Kind::Edit,
+            }
         };
         let answer = self
             .call(kind, |store, instance| {

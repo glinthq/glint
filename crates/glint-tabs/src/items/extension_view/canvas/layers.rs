@@ -8,6 +8,7 @@ use glint_project_host::extension_host::NoPicture;
 use gpui_kit::{App, RenderImage};
 
 use super::super::{Drawing, Fonts, Shown};
+use crate::items::drawing;
 
 /// A series of small additions must stay within the budget of one picture.
 const MAX_SVG_BYTES: usize = 32 * 1024 * 1024;
@@ -217,6 +218,20 @@ impl Layers {
             .collect()
     }
 
+    /// The sizes of the layers that have pixels, apart from those `replaced` names.
+    pub(super) fn sizes(&self, replaced: impl Fn(&str, &Tile) -> bool) -> Vec<(f32, f32)> {
+        self.by_id
+            .iter()
+            .filter(|(id, tile)| !replaced(id, tile))
+            .filter_map(|(_, tile)| Some(tile.shown.as_ref()?.drawing.size()))
+            .collect()
+    }
+
+    /// The sizes of the layers that [`Self::jobs`] leaves as they are.
+    pub(super) fn others(&self, scale: f32) -> Vec<(f32, f32)> {
+        self.sizes(|_, tile| tile.wants(scale))
+    }
+
     /// A slow parser may reject the SVG of a layer that has already
     /// been replaced or removed. Such a failure has no place in the tab.
     pub(super) fn concerns(&self, failure: &Failure) -> bool {
@@ -256,18 +271,16 @@ pub(super) struct Failure {
 }
 
 impl Job {
-    pub(super) fn raster(
-        self,
-        fonts: &Fonts,
-        wanted: f32,
-        count: usize,
-    ) -> Result<Raster, Failure> {
-        let failed = |reason| Failure {
+    fn failed(&self, reason: NoPicture) -> Failure {
+        Failure {
             id: self.id.clone(),
             svg: self.svg.clone(),
             reason,
-        };
-        let shown = paint(&self.svg, self.drawing, fonts, wanted, count).map_err(failed)?;
+        }
+    }
+
+    fn raster(self, drawing: Arc<Drawing>, wanted: f32, most: f32) -> Result<Raster, Failure> {
+        let shown = paint(drawing, wanted, most).map_err(|reason| self.failed(reason))?;
         Ok(Raster {
             id: self.id,
             svg: self.svg,
@@ -276,24 +289,44 @@ impl Job {
     }
 }
 
-pub(super) fn paint(
-    svg: &str,
-    drawing: Option<Arc<Drawing>>,
+/// Paints every job. `others` are the sizes of the layers that keep their pixels.
+pub(super) fn rasters(
+    jobs: Vec<Job>,
+    others: Vec<(f32, f32)>,
     fonts: &Fonts,
     wanted: f32,
-    count: usize,
-) -> Result<Shown, NoPicture> {
-    let drawing = match drawing {
-        Some(drawing) => drawing,
-        None => Arc::new(Drawing::read(svg, fonts).map_err(|error| {
-            NoPicture::Failed(format!(
-                "The extension gave a layer Glint cannot read: {error}."
-            ))
-        })?),
-    };
-    let scale = drawing.layer_scale(wanted, count);
+) -> Result<Vec<Raster>, Failure> {
+    let drawings = jobs
+        .iter()
+        .map(|job| match &job.drawing {
+            Some(drawing) => Ok(drawing.clone()),
+            None => read(&job.svg, fonts).map_err(|reason| job.failed(reason)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let most = budget(&drawings, others, wanted);
+    jobs.into_iter()
+        .zip(drawings)
+        .map(|(job, drawing)| job.raster(drawing, wanted, most))
+        .collect()
+}
+
+pub(super) fn budget(drawings: &[Arc<Drawing>], others: Vec<(f32, f32)>, wanted: f32) -> f32 {
+    let sizes = drawings.iter().map(|drawing| drawing.size()).chain(others);
+    drawing::layer_budget(sizes, wanted)
+}
+
+pub(super) fn read(svg: &str, fonts: &Fonts) -> Result<Arc<Drawing>, NoPicture> {
+    Drawing::read(svg, fonts).map(Arc::new).map_err(|error| {
+        NoPicture::Failed(format!(
+            "The extension gave a layer Glint cannot read: {error}."
+        ))
+    })
+}
+
+pub(super) fn paint(drawing: Arc<Drawing>, wanted: f32, most: f32) -> Result<Shown, NoPicture> {
+    let scale = drawing.layer_scale(wanted, most);
     let image = drawing
-        .raster(scale, None)
+        .layer(scale)
         .ok_or_else(|| NoPicture::Failed("The extension gave a layer with no pixels.".into()))?;
     Ok(Shown {
         drawing,
@@ -403,7 +436,10 @@ mod tests {
         reply.changed[0].x = 3.;
         reply.order = None;
         layers.apply(&reply, false);
-        let raster = job.raster(&fonts, 2., 1).expect("a red rectangle");
+        let painted = |job, scale| {
+            rasters(vec![job], vec![], &fonts, scale).map(|mut all| all.pop().unwrap())
+        };
+        let raster = painted(job, 2.).expect("a red rectangle");
         let id = raster.shown.image.id;
         cx.update(|cx| layers.install(raster, 2., cx));
         assert!(layers.jobs(2.).is_empty());
@@ -411,19 +447,13 @@ mod tests {
         assert_eq!(previous(), id);
         let zoom = layers.jobs(3.).pop().expect("zoom changed");
         assert!(zoom.drawing.is_some(), "zoom reuses the parsed tree");
-        let replacement = zoom.raster(&fonts, 3., 1).expect("a larger rectangle");
+        let replacement = painted(zoom, 3.).expect("a larger rectangle");
         assert_ne!(replacement.shown.image.id, id);
         assert_eq!(previous(), id);
         reply.changed[0].svg = Some("bad".into());
         layers.apply(&reply, false);
         cx.update(|cx| layers.install(replacement, 3., cx));
-        let failure = layers
-            .jobs(3.)
-            .pop()
-            .unwrap()
-            .raster(&fonts, 3., 1)
-            .err()
-            .unwrap();
+        let failure = painted(layers.jobs(3.).pop().unwrap(), 3.).err().unwrap();
         assert!(layers.concerns(&failure));
         reply.changed[0].svg = Some(svg.replace("red", "blue"));
         layers.apply(&reply, false);
@@ -432,12 +462,7 @@ mod tests {
             "a stale error must not hide the new picture"
         );
         assert_eq!(layers.by_id["title"].shown.as_ref().unwrap().image.id, id);
-        let new = layers
-            .jobs(3.)
-            .pop()
-            .unwrap()
-            .raster(&fonts, 3., 1)
-            .unwrap();
+        let new = painted(layers.jobs(3.).pop().unwrap(), 3.).unwrap();
         let copy = crate::items::drawing::composite(
             (12., 10.),
             2.,

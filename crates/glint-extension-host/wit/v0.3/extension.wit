@@ -120,19 +120,26 @@ interface views {
 
   /// Glint paints these over the layers, in the theme's colors.
   variant mark { frame(rect), handle(point), line(line), area(rect) }
+  /// While the cursor is grab, a left drag moves the camera and does not
+  /// reach the guest. Moves of a pointer at rest still do.
   enum cursor {
     default, pointer, move, text, crosshair, grab, grabbing,
     resize-ew, resize-ns, resize-nwse, resize-nesw,
   }
   enum align { left, center, right }
 
-  /// An upright native input. Font is a family name, size is in drawing
-  /// units and color is #RRGGBB.
+  /// An upright native input of one or more lines. Enter starts a new line.
+  /// Escape, Cmd or Ctrl with Enter and a press elsewhere end the typing.
+  /// Font is a family name, size is in drawing units and color is #RRGGBB.
+  /// The line height is a multiple of the size. A line breaks at the width
+  /// in wrap, also in drawing units. Without one, only at a line break.
   record text-field {
     bounds: rect,
     text: string,
     font: string,
     size: f64,
+    line-height: f64,
+    wrap: option<f64>,
     color: string,
     align: align,
   }

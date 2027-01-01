@@ -82,6 +82,10 @@ gpui_kit::assets::icon_assets!(
         Circle,
         SquareCheck,
         // An editable view's tools.
+        Hand,
+        Frame,
+        StickyNote,
+        PaintBucket,
         MousePointer2,
         Diamond,
         MoveUpRight,

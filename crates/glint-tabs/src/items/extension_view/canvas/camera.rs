@@ -49,6 +49,11 @@ impl Camera {
         self.center.1 -= dy / self.scale;
     }
 
+    /// Brings a place in the drawing to the middle of the view.
+    pub(super) fn look_at(&mut self, x: f64, y: f64) {
+        self.center = (x, y);
+    }
+
     pub(super) fn zoom(&mut self, scale: f64, x: f64, y: f64) {
         let at = self.drawing(x, y);
         self.scale = scale;

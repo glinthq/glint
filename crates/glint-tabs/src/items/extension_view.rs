@@ -16,6 +16,7 @@
 
 mod canvas;
 mod editing;
+mod keys;
 mod toolbar;
 
 use editing::Editing;

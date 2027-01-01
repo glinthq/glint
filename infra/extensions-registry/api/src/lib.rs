@@ -122,7 +122,7 @@ pub use bindings::glint::extension::views::{
 /// implements only what its manifest declares.
 ///
 /// A method that runs too long is stopped: 2 s of its own running for a hook, 10 s for a
-/// picture, 30 s for a command. Waiting for the person (a notification, a pick list) and for a download is
+/// picture or an edit, 30 s for a command. Waiting for the person (a notification, a pick list) and for a download is
 /// not counted.
 pub trait Extension {
     /// The program, arguments and environment for the language server `server` in the

@@ -4,6 +4,7 @@
 use super::{
     ExtensionView,
     canvas::{Canvas, Preview},
+    keys,
 };
 use futures_channel::oneshot;
 use glint_extension_host::{ActionState, EditText, Event, Paste, Phase};
@@ -188,6 +189,16 @@ impl ExtensionView {
     pub(super) fn action_context(&self, cx: &App) -> gpui_kit::KeyContext {
         let mut context = gpui_kit::KeyContext::default();
         context.add("EditableView");
+        let mac = glint_theme::platform(cx).is_mac();
+        for (key, word) in glint_base::command_hub::KEYS_FOR_VIEWS {
+            let taken = keys::local(key, mac);
+            if self.view.actions.iter().flatten().any(|action| {
+                keys::defaults(action).any(|wanted| keys::local(wanted, mac) == taken)
+                    && !keys::rebound(action, cx)
+            }) {
+                context.add(word);
+            }
+        }
         if !self.field_open() {
             for action in self.view.actions.iter().flatten() {
                 if self.action_enabled(&action.id, cx) {
@@ -333,24 +344,8 @@ impl ExtensionView {
         }
         let mac = glint_theme::platform(cx).is_mac();
         let matches = |action: &glint_extensions::glint::manifest::ViewAction| {
-            let pressed = action
-                .key
-                .iter()
-                .chain(&action.alternate_keys)
-                .any(|binding| {
-                    let Ok(seq) = glint_settings::KeySequence::parse(binding) else {
-                        return false;
-                    };
-                    let seq = if mac { seq } else { seq.cmd_as_ctrl() };
-                    let stroke = seq.first();
-                    let m = stroke.modifiers;
-                    let k = key.modifiers;
-                    stroke.key == key.key
-                        && (m.ctrl, m.alt, m.shift, m.cmd)
-                            == (k.control, k.alt, k.shift, k.platform)
-                });
-            (pressed
-                && glint_base::config::key_for_command(&action.id, cx).is_none()
+            (keys::defaults(action).any(|wanted| keys::is(key, wanted, mac))
+                && !keys::rebound(action, cx)
                 && self.action_enabled(&action.id, cx))
             .then(|| action.id.clone())
         };

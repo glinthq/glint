@@ -88,6 +88,10 @@ impl Answer {
                 field.bounds.drawable()
                     && field.size > 0.
                     && field.size <= 10_000.
+                    && (0.5..=10.).contains(&field.line_height)
+                    && field
+                        .wrap
+                        .is_none_or(|width| width > 0. && coordinate(width))
                     && field.font.len() <= 256
                     && field
                         .color

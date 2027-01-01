@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use glint_extension_host::{
-    Answer, Api, CallError, EditFile, Event, Extension, ExtensionInfo, HostOptions, Limits, Stop,
+    Answer, Api, Button, CallError, EditFile, Event, Extension, ExtensionInfo, HostOptions, Limits,
+    Phase, Pointer, Stop,
 };
 use glint_platform::timing::HANG_GUARD;
 
@@ -34,6 +35,21 @@ fn edit(extension: &Extension, session: u64, event: Event) -> Result<Answer, Cal
         .edit(VIEW, session, event)
         .wait_for(HANG_GUARD)
         .expect("the extension answers before the hang guard")
+}
+
+fn pointer(phase: Phase) -> Event {
+    Event::Pointer(Pointer {
+        phase,
+        x: 10.,
+        y: 10.,
+        button: Button::Left,
+        shift: false,
+        alt: false,
+        control: false,
+        command: false,
+        clicks: 1,
+        units_per_pixel: 1.,
+    })
 }
 
 fn action(name: &str) -> Event {
@@ -131,7 +147,7 @@ fn sessions_end_individually_on_close_and_together_on_a_trap() {
 }
 
 #[test]
-fn editing_has_a_shorter_limit_after_open() {
+fn a_move_has_less_time_than_an_edit() {
     let defaults = Limits::default();
     assert_eq!(defaults.draw, Duration::from_secs(10));
     assert_eq!(defaults.hook, Duration::from_secs(2));
@@ -159,7 +175,12 @@ fn editing_has_a_shorter_limit_after_open() {
     };
     limited(open("loop"), Stop::Time);
     edit(&extension, 1, open("slow")).unwrap();
-    limited(action("slow"), Stop::Time);
+    // The whole drawing may have to be drawn again after an edit.
+    edit(&extension, 1, action("slow")).unwrap();
+    edit(&extension, 1, pointer(Phase::Down)).unwrap();
+    limited(pointer(Phase::Move), Stop::Time);
+    edit(&extension, 1, open("abc")).unwrap();
+    limited(action("loop"), Stop::Time);
     edit(&extension, 1, open("abc")).unwrap();
     limited(
         action("memory"),

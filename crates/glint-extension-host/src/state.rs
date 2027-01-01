@@ -64,8 +64,10 @@ pub(crate) enum Kind {
     Panel,
     /// Drawing a file's picture.
     Draw,
-    /// Continuing an editable view after its first picture.
+    /// An edit of an editable view after its first picture.
     Edit,
+    /// A pointer that moves over an editable view.
+    Move,
 }
 
 /// The call an instance is in, and its time.
