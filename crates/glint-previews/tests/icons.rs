@@ -24,6 +24,34 @@ fn half_png(color: [u8; 4]) -> Vec<u8> {
     bytes.into_inner()
 }
 
+/// The site says how many icons a pack has, and a pack that draws each of them for dark and for light
+/// themes has them once.
+#[test]
+fn a_pack_drawn_for_dark_and_for_light_counts_its_icons_once() {
+    let theme = json!({
+        "iconDefinitions": {
+            "ts": { "iconPath": "./ts.svg" }, "go": { "iconPath": "./go.svg" },
+            "ts-light": { "iconPath": "./ts-light.svg" }, "go-light": { "iconPath": "./go-light.svg" },
+        },
+        "fileExtensions": { "ts": "ts", "go": "go" },
+        "light": { "fileExtensions": { "ts": "ts-light", "go": "go-light" } },
+    });
+    let [dark, light] = [square("#ffffff"), square("#000000")];
+    let files = icon_pack(
+        "icons-twice",
+        &theme,
+        &[
+            ("ts.svg", &dark),
+            ("go.svg", &dark),
+            ("ts-light.svg", &light),
+            ("go-light.svg", &light),
+        ],
+    );
+    let dir = Dir::new("twice");
+    let pack = glint_previews::pack::folder(&dir.unpacked("twice", &files)).expect("the pack");
+    assert_eq!(pack.entry.icons[0].count, 2);
+}
+
 #[test]
 fn samples_follow_the_pack_and_fall_back() {
     let theme = json!({

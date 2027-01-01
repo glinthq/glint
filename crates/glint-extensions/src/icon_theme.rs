@@ -15,7 +15,7 @@
 //! Icons drawn from a font (`fontCharacter`, as VS Code's own Seti does) are
 //! not read yet: a theme made only of those is an error.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -40,6 +40,9 @@ struct Associations {
     root_folder_names: HashMap<String, String>,
     root_folder_names_expanded: HashMap<String, String>,
 }
+
+/// One of the maps of [`Associations`]: which icon a name gets.
+type Names = fn(&Associations) -> &HashMap<String, String>;
 
 impl Associations {
     fn parse(value: &Value) -> Self {
@@ -181,6 +184,40 @@ impl IconTheme {
     /// Whether it has no icons (never, for a theme that was read).
     pub fn is_empty(&self) -> bool {
         self.definitions.is_empty()
+    }
+
+    /// How many different pictures files and folders can get on a dark or a `light` theme. A pack
+    /// that is drawn twice, once for each, has as many again in [`IconTheme::len`].
+    pub fn shown(&self, light: bool) -> usize {
+        let defaults: [fn(&Associations) -> Option<&String>; 5] = [
+            |a| a.file.as_ref(),
+            |a| a.folder.as_ref(),
+            |a| a.folder_expanded.as_ref(),
+            |a| a.root_folder.as_ref(),
+            |a| a.root_folder_expanded.as_ref(),
+        ];
+        let names: [Names; 7] = [
+            |a| &a.file_names,
+            |a| &a.file_extensions,
+            |a| &a.language_ids,
+            |a| &a.folder_names,
+            |a| &a.folder_names_expanded,
+            |a| &a.root_folder_names,
+            |a| &a.root_folder_names_expanded,
+        ];
+        let mut pictures: HashSet<Arc<Path>> = defaults
+            .into_iter()
+            .filter_map(|pick| self.find(light, pick))
+            .collect();
+        for of in names {
+            let names: HashSet<&String> = self.layers(light).flat_map(|a| of(a).keys()).collect();
+            pictures.extend(
+                names
+                    .into_iter()
+                    .filter_map(|name| self.find(light, |a| of(a).get(name))),
+            );
+        }
+        pictures.len()
     }
 
     /// The associations to try, the light ones first on a light theme.
@@ -343,6 +380,32 @@ mod tests {
         assert_eq!(name(t.folder("", true, false, false)), "folder-open.svg");
         assert_eq!(name(t.folder("ide", false, true, false)), "root.svg");
         assert_eq!(name(t.folder("ide", true, true, false)), "root.svg");
+    }
+
+    /// A picture for the other kind of theme is not counted, nor one that no file gets, and one that
+    /// two icons share is counted once.
+    #[test]
+    fn what_one_theme_shows_is_counted_without_the_copies_for_the_other() {
+        // `ts-light` takes the place of `ts` on a light theme. The glyph has no picture.
+        assert_eq!(theme().len(), 11);
+        assert_eq!((theme().shown(false), theme().shown(true)), (10, 10));
+
+        let value = json::parse(
+            r#"{
+                "iconDefinitions": {
+                    "file": { "iconPath": "./file.svg" }, "file-light": { "iconPath": "./file-light.svg" },
+                    "js": { "iconPath": "./js.svg" }, "mjs": { "iconPath": "./js.svg" },
+                    "go-light": { "iconPath": "./go.svg" }, "nobody": { "iconPath": "./nobody.svg" }
+                },
+                "file": "file",
+                "fileExtensions": { "js": "js", "mjs": "mjs", "ts": "missing" },
+                "fileNames": { "a/b.txt": "nobody" },
+                "light": { "file": "file-light", "fileExtensions": { "go": "go-light", "js": "missing" } }
+            }"#,
+        )
+        .unwrap();
+        let theme = IconTheme::parse("x", "X", Path::new("/ext"), &value).unwrap();
+        assert_eq!((theme.shown(false), theme.shown(true)), (2, 3));
     }
 
     #[test]
