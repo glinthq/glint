@@ -2495,7 +2495,7 @@ pub(super) trait WorkTasksParts: WorkWindow {
             Some((shown, preview)) if *shown == path => preview.clone(),
             _ => {
                 let (document, gutter) = self.markdown_document(&path, window, cx);
-                let preview = cx.new(|cx| MarkdownPreview::new(document, true, root, cx));
+                let preview = cx.new(|cx| MarkdownPreview::new(document, root, cx));
                 preview.update(cx, |p, _| p.hold(gutter));
                 self.work_mut().preview = Some((path.clone(), preview.clone()));
                 preview

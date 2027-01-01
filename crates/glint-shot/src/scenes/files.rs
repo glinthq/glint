@@ -11,6 +11,7 @@ use crate::scene::{Scene, Step, files, pump_run_loop, right_click_at, scene, ste
 /// The scenes of this file drawn in the light theme too.
 pub(crate) const LIGHT: &[&str] = &[
     "md-preview-side",
+    "md-preview-each",
     "md-preview-tab",
     "md-preview-entry",
     "md-preview-states",
@@ -180,6 +181,22 @@ pub(crate) fn scenes(demo: &Demo) -> Vec<Scene> {
                 open_markdown("README.md", 12),
                 markdown_preview(glint_app::workspace::markdown_preview::Placement::ToSide),
                 step(|_, _, _| {}),
+            ],
+        ),
+        // Two files, each with its own preview beside. The second one's follows the editors, and
+        // has the crosshair for it.
+        scene(
+            "md-preview-each",
+            vec![
+                open_markdown("README.md", 12),
+                markdown_preview(glint_app::workspace::markdown_preview::Placement::ToSide),
+                open_markdown("docs/RELEASING.md", 0),
+                markdown_preview(glint_app::workspace::markdown_preview::Placement::ToSide),
+                step(|ws, _, cx| {
+                    if let Some(preview) = ws.markdown_previews(cx).pop() {
+                        preview.update(cx, |preview, cx| preview.set_follows(true, cx));
+                    }
+                }),
             ],
         ),
         // ⇧⌘V: the preview as a tab of the editor's island, its column centered.

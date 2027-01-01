@@ -166,9 +166,10 @@ pub enum SerializedItem {
     MarkdownPreview {
         /// Path (root-relative or absolute).
         path: String,
-        /// Kept to its file rather than following the active Markdown editor.
-        #[serde(default)]
-        locked: bool,
+        /// It follows the active Markdown editor rather than keeping its file. Up to 0.13 every
+        /// preview followed unless it was `locked`; nobody had chosen that, so it is not read.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        follows: bool,
     },
 }
 
@@ -503,9 +504,6 @@ pub enum KeptTab {
     Preview {
         /// The file it shows.
         preview: PathBuf,
-        /// Locked to that file.
-        #[serde(default)]
-        locked: bool,
         /// The folder whose host it opens on (`None`: the window's own).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<PathBuf>,
@@ -629,11 +627,9 @@ pub fn agents_window_layout(state: &AgentsWindowState) -> WorkspaceLayout {
                 tool: tool.clone(),
                 state: None,
             },
-            KeptTab::Preview {
-                preview, locked, ..
-            } => SerializedItem::MarkdownPreview {
+            KeptTab::Preview { preview, .. } => SerializedItem::MarkdownPreview {
                 path: preview.display().to_string(),
-                locked: *locked,
+                follows: false,
             },
             KeptTab::File { file, .. } => SerializedItem::File {
                 path: file.display().to_string(),
