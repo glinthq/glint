@@ -77,6 +77,10 @@ gpui_kit::assets::icon_assets!(
         Target,
         // New Chat, at the top of Chats.
         SquarePen,
+        // A question in an extension's panel, and what can be done with its row.
+        Archive,
+        Circle,
+        SquareCheck,
     ]
 );
 

@@ -22,7 +22,7 @@ use glint_extensions::glint::{
 };
 use glint_l10n::{Locale, tr};
 use glint_project_host::extension_host;
-use glint_tabs::items::extension_panel::{Content, Gesture, Interaction};
+use glint_tabs::items::extension_panel::{Content, Gesture, Interaction, Sending};
 use glint_tasks::schedule::{LocalZone, Zone as _};
 use glint_work::host::work_asks::{WorkRunner as _, WorkTasks as _};
 use gpui_kit::{
@@ -36,6 +36,7 @@ use super::{
     sources::{ChatChanges, Owner, Sources, milliseconds},
 };
 
+/// A reply that waits for its time to go.
 struct SendLater {
     window: AnyWindowHandle,
     host: u64,
@@ -75,7 +76,8 @@ pub(super) struct Session {
     memory: Value,
     file: Option<StateFile>,
     wake: Option<Task<()>>,
-    send: Option<SendLater>,
+    /// The replies that can still be taken back, the latest at the end, one for a target.
+    sends: Vec<SendLater>,
     notified: Option<Instant>,
     announced_failure: bool,
     refusal: Option<Refusal>,
@@ -126,7 +128,7 @@ impl Session {
             memory: Value::Null,
             file,
             wake: None,
-            send: None,
+            sends: Vec::new(),
             notified: None,
             announced_failure: false,
             refusal: None,
@@ -145,7 +147,7 @@ impl Session {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.stopped = true;
         self.snapshot = Arc::new(());
-        self.send = None;
+        self.sends.clear();
         self.wake = None;
         self.listening.clear();
         self._subscriptions.clear();
@@ -258,11 +260,13 @@ impl Session {
             .is_none_or(|prior| !prior.matches(&sources));
         if changed {
             self.snapshot = Arc::new(());
-            if let Some(pending) = &self.send
-                && (sources.windows.get(&pending.window) != Some(&pending.host)
-                    || !sources.may_answer(&pending.target, &pending.question))
-            {
-                self.clear_send(cx);
+            let gone = self.sends.iter().filter(|pending| {
+                sources.windows.get(&pending.window) != Some(&pending.host)
+                    || !sources.may_answer(&pending.target, &pending.question)
+            });
+            let gone: Vec<_> = gone.map(|pending| pending.target.clone()).collect();
+            for target in &gone {
+                self.take_back(target, cx);
                 self.unavailable(cx);
             }
             // A revision fences old controls, including a request replaced
@@ -632,8 +636,11 @@ impl Session {
         if !self.active {
             return;
         }
-        if matches!(gesture.action, Interaction::Undo) {
-            self.clear_send(cx);
+        if let Interaction::Undo(target) = &gesture.action {
+            let latest = || Some(self.sends.last()?.target.clone());
+            if let Some(target) = target.clone().or_else(latest) {
+                self.take_back(&target, cx);
+            }
             return;
         }
         if self.refusal == Some(Refusal::Gone) {
@@ -644,7 +651,7 @@ impl Session {
             return;
         }
         match &gesture.action {
-            Interaction::Grant | Interaction::Undo => {}
+            Interaction::Grant | Interaction::Undo(_) => {}
             Interaction::Event(event) => {
                 if event["type"] == "refresh" {
                     self.forget_refusal(cx);
@@ -718,8 +725,11 @@ impl Session {
                             && row.reply.as_ref().is_some_and(|r| r.undo_ms == *undo_ms)
                     })
                 });
+                // One reply to a question at a time, from whichever window: also one that went and
+                // that the agent has not read yet.
+                let answered = self.display.read(cx).reply_to(target).is_some();
                 if !visible
-                    || self.send.is_some()
+                    || answered
                     || !fresh.may_answer(target, question)
                     || !self.panel.access.contains(&PanelAccess::Reply)
                     || *undo_ms > 60_000
@@ -727,17 +737,15 @@ impl Session {
                     self.unavailable(cx);
                     return;
                 }
-                let Some(source) = fresh.targets.get(target) else {
-                    return;
-                };
                 let wait = Duration::from_millis(*undo_ms);
+                let to = target.clone();
                 let timer = cx.spawn(async move |this, cx| {
                     if !wait.is_zero() {
                         cx.background_executor().timer(wait).await;
                     }
-                    this.update(cx, |this, cx| this.deliver(cx)).ok();
+                    this.update(cx, |this, cx| this.deliver(&to, cx)).ok();
                 });
-                self.send = Some(SendLater {
+                self.sends.push(SendLater {
                     window: gesture.window,
                     host,
                     target: target.clone(),
@@ -746,51 +754,55 @@ impl Session {
                     _timer: timer,
                 });
                 self.display.update(cx, |display, cx| {
-                    display.sent = Some((gesture.window, target.clone()));
-                    if !wait.is_zero() {
-                        display.undo = Some(tr!(
-                            glint_ui::locale(cx),
-                            "Reply to {name} pending",
-                            name = source.target.title.clone()
-                        ));
-                    }
+                    // Those that went and whose question is gone with them.
+                    let targets = &display.targets;
+                    display
+                        .replies
+                        .retain(|reply| reply.undo || targets.contains_key(&reply.target));
+                    display.replies.push(Sending {
+                        window: gesture.window,
+                        target: target.clone(),
+                        answer: question.said(answers),
+                        undo: !wait.is_zero(),
+                    });
                     cx.notify();
                 });
             }
         }
     }
 
-    /// The pending reply does not go: the person took it back, or it has no one to go to.
-    fn clear_send(&mut self, cx: &mut App) {
-        self.send = None;
+    /// The pending reply to `target` does not go: the person took it back, or it has no one to go
+    /// to.
+    fn take_back(&mut self, target: &str, cx: &mut App) {
+        let count = self.sends.len();
+        self.sends.retain(|send| send.target != target);
+        // One that is being written already cannot be taken back.
+        if self.sends.len() < count {
+            self.not_sent(target, cx);
+        }
+    }
+
+    /// The reply to `target` did not go after all.
+    fn not_sent(&self, target: &str, cx: &mut App) {
         self.display.update(cx, |display, cx| {
-            display.undo = None;
-            display.sent = None;
+            display.replies.retain(|reply| reply.target != target);
             cx.notify()
         })
     }
 
-    /// The reply to `target` did not go after all. Another one can be pending by now.
-    fn not_sent(&self, target: &str, cx: &mut App) {
-        self.display.update(cx, |display, cx| {
-            if display
-                .sent
-                .as_ref()
-                .is_some_and(|(_, sent)| sent == target)
-            {
-                display.sent = None;
-                cx.notify()
-            }
-        })
-    }
-
-    fn deliver(&mut self, cx: &mut Context<Self>) {
+    fn deliver(&mut self, target: &str, cx: &mut Context<Self>) {
         if self.runtime_stopped(cx) {
             return;
         }
-        let Some(send) = self.send.take() else { return };
+        let Some(at) = self.sends.iter().position(|send| send.target == target) else {
+            return;
+        };
+        let send = self.sends.remove(at);
         self.display.update(cx, |display, cx| {
-            display.undo = None;
+            let mut replies = display.replies.iter_mut();
+            if let Some(reply) = replies.find(|reply| reply.target == target) {
+                reply.undo = false;
+            }
             cx.notify()
         });
         let current = Sources::collect(&self.extension, &self.panel, cx);

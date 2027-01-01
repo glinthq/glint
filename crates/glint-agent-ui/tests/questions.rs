@@ -39,22 +39,34 @@ fn questions() -> Value {
 
 /// A chat whose agent asked `questions` and waits.
 fn asked(cx: &mut TestAppContext, questions: &Value) -> Chat {
+    asked_after(cx, None, questions)
+}
+
+/// The same, after the agent wrote `words`.
+fn asked_after(cx: &mut TestAppContext, words: Option<&str>, questions: &Value) -> Chat {
     cx.executor().allow_parking();
     let dir = TempDir::new("questions").expect("a folder");
     let request = json!({"type": "control_request", "request_id": "ask-1", "request": {
         "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "tool_use_id": "q1",
         "input": {"questions": questions}}});
-    let steps = [
+    let mut steps = vec![
         Step::Read,
         fake::initialized(),
         fake::session_started("questions"),
         Step::Read,
+    ];
+    steps.extend(words.map(|text| {
+        let content = json!([{"type": "text", "text": text}]);
+        let said = json!({"type": "assistant", "message": {"id": "m1", "content": content}});
+        Step::Say(said.to_string())
+    }));
+    steps.extend([
         Step::Say(request.to_string()),
         Step::ReadFor("ask-1".into()),
         Step::Say(
             r#"{"type":"result","subtype":"success","is_error":false,"duration_ms":5}"#.into(),
         ),
-    ];
+    ]);
     let program = fake::write(&dir.path().join("bin"), &steps).expect("the stand-in");
     let (root, program) = (dir.path().to_path_buf(), program.display().to_string());
     let (window, view) = open(cx, move |window, cx| {
@@ -300,6 +312,65 @@ fn panel_honours_skip(cx: &mut TestAppContext) {
         cx
     ))));
     assert_eq!(chat.answer(cx)["behavior"], "deny");
+}
+
+/// Claude writes its advice into the label. A panel shows it as a star, and the agent gets back
+/// the label it knows.
+#[gpui_kit::test]
+fn a_label_that_ends_in_recommended_is_starred_and_sent_whole(cx: &mut TestAppContext) {
+    use glint_agent_ui::agent::panel::Answer;
+    let options = |labels: &[&str]| -> Vec<Value> {
+        labels.iter().map(|label| json!({"label": label})).collect()
+    };
+    let mut marked = options(&["One (Recommended)", "Two"]);
+    marked[1]["recommended"] = json!(true);
+    let chat = asked(
+        cx,
+        &json!([
+            {"question": "Which name?", "options": options(&["Short", "Long (Recommended)"])},
+            {"question": "Which mark?", "options": marked},
+            {"question": "Which word?", "options": options(&["(Recommended)", "Recommended"])}
+        ]),
+    );
+    let question = cx.update(|cx| chat.view.read(cx).panel_questions().remove(0));
+    let recommended: Vec<_> = question.items.iter().map(|q| q.recommended).collect();
+    assert_eq!(recommended, [Some(1), Some(1), None]);
+    let shown = |at: usize| [0, 1].map(|choice| question.items[at].shown(choice));
+    assert_eq!(shown(0), ["Short", "Long"]);
+    // The agent's own mark comes first, and the other label keeps its words.
+    assert_eq!(shown(1), ["One (Recommended)", "Two"]);
+    assert_eq!(shown(2), ["(Recommended)", "Recommended"]);
+    let answer = Answer::Choice(vec![1]);
+    assert_eq!(question.items[0].said(&answer).as_deref(), Some("Long"));
+    let answers = [answer, Answer::Skip, Answer::Skip];
+    assert_eq!(question.said(&answers), "Long");
+    assert!(cx.update(|cx| {
+        chat.view
+            .update(cx, |v, cx| v.answer_panel(&question, &answers, cx))
+    }));
+    let given = chat.answer(cx);
+    assert_eq!(
+        given["updatedInput"]["answers"]["Which name?"],
+        "Long (Recommended)"
+    );
+}
+
+#[gpui_kit::test]
+fn a_panel_shows_what_the_agent_wrote_before_it_asked(cx: &mut TestAppContext) {
+    let words = |chat: &Chat, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let view = chat.view.read(cx);
+            view.words_before(&view.panel_questions()[0])
+        })
+    };
+    let chat = asked_after(cx, Some("The caret **glides** in `edit.rs`."), &questions());
+    assert_eq!(
+        words(&chat, cx).as_deref(),
+        Some("The caret glides in edit.rs.")
+    );
+    // The person's own message is not the agent's, and what is above it is about something else.
+    let chat = asked(cx, &questions());
+    assert_eq!(words(&chat, cx), None);
 }
 
 #[gpui_kit::test]

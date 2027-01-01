@@ -6,7 +6,7 @@
   "description": "Show the chats and tasks of open projects in a native panel.",
   "license": "Apache-2.0",
   "repository": "https://github.com/glinthq/extensions",
-  "glint": ">=0.12.0",
+  "glint": ">=0.13.0",
   "code": { "wasm": "extension.wasm", "api": "0.2" },
   "contributes": {
     "panels": [{

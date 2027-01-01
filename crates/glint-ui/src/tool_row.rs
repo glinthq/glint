@@ -17,7 +17,7 @@
 use gpui_kit::{
     AnyElement, App, Div, ElementId, InteractiveElement, Interactivity, IntoElement, ParentElement,
     Pixels, RenderOnce, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    prelude::FluentBuilder as _, px, relative,
 };
 use smallvec::SmallVec;
 
@@ -38,6 +38,8 @@ const TWO_LINES: Pixels = px(46.);
 /// they are taller than the row, and the lower one lost its descenders.
 const FIRST_LINE: Pixels = px(18.);
 const SECOND_LINE: Pixels = px(16.);
+/// How much of the second line what ends it can take: in a narrow panel the words need the rest.
+const SECOND_END: f32 = 0.6;
 
 /// A row of a tool's list. See the [module docs](self).
 ///
@@ -54,7 +56,9 @@ pub struct ToolRow {
     title: SmallVec<[AnyElement; 3]>,
     end: SmallVec<[AnyElement; 3]>,
     second: Option<AnyElement>,
+    second_end: Option<AnyElement>,
     selected: bool,
+    flat: bool,
     children: SmallVec<[AnyElement; 2]>,
 }
 
@@ -75,7 +79,9 @@ impl ToolRow {
             title: SmallVec::new(),
             end: SmallVec::new(),
             second: None,
+            second_end: None,
             selected: false,
+            flat: false,
             children: SmallVec::new(),
         }
     }
@@ -110,9 +116,24 @@ impl ToolRow {
         self
     }
 
+    /// Something at the end of the second line: a state, a button, up to 20 px high. It takes its
+    /// room from the second line, up to [`SECOND_END`] of it, so the name above keeps the whole
+    /// first one.
+    pub fn second_end(mut self, part: impl IntoElement) -> Self {
+        self.second_end = Some(part.into_any_element());
+        self
+    }
+
     /// The row the person is on.
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+
+    /// It is the head of something open under it, on one surface with it: whoever draws that
+    /// surface gives it its fill, and the row has none of its own, under the pointer either.
+    pub fn flat(mut self, flat: bool) -> Self {
+        self.flat = flat;
         self
     }
 }
@@ -170,16 +191,30 @@ impl RenderOnce for ToolRow {
                         .children(self.end),
                 )
             });
+        let second_end = self.second_end;
         let second = self.second.map(|second| {
-            div()
-                .flex_none()
-                .w_full()
+            let words = div()
                 .min_w_0()
                 .truncate()
                 .line_height(SECOND_LINE)
                 .text_size(t.font.ui_size_sm)
                 .text_color(t.text.muted)
-                .child(second)
+                .child(second);
+            // Without the height of its own the part at the end would make the line higher, and
+            // the words would move as it comes and goes.
+            div()
+                .flex_none()
+                .w_full()
+                .h(SECOND_LINE)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(words.flex_1())
+                .children(second_end.map(|end| {
+                    // Laid out as a row: what is in it gives way when it is wider than its room.
+                    let room = div().flex().flex_none().max_w(relative(SECOND_END));
+                    room.child(end)
+                }))
         });
         // A test finds each row's mark and words by the row's id.
         let (mark_id, words_id) = (self.id.clone(), self.id);
@@ -202,8 +237,10 @@ impl RenderOnce for ToolRow {
                     row.items_center()
                 }
             })
-            .when(self.selected, |row| row.bg(t.surface.selected))
-            .hover(move |style| style.bg(hover))
+            .when(!self.flat, |row| {
+                row.when(self.selected, |row| row.bg(t.surface.selected))
+                    .hover(move |style| style.bg(hover))
+            })
             .children(self.mark.map(|mark| {
                 div()
                     .debug_selector(move || format!("{mark_id}-mark"))

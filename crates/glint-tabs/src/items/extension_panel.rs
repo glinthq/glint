@@ -3,28 +3,27 @@
 //! a command named by the guest.
 
 mod question;
+mod row;
+mod top;
 
 use glint_agent::Agent;
+use glint_agent_ui::agent::AgentView;
 use glint_agent_ui::agent::panel::{Answer, Question};
 use glint_base::item::{ItemEvent, TabIcon, TabItem};
 use glint_extensions::glint::manifest::{PanelAccess, PanelContribution};
-use glint_extensions::glint::panel::{Action, Row, Tag, Tone, View};
+use glint_extensions::glint::panel::{Action, Row, View};
 use glint_extensions::glint::permissions::{Said, Sentence};
-use glint_kit::badge::Badge;
 use glint_kit::button::Button;
-use glint_kit::dropdown_menu::DropdownMenu as _;
-use glint_kit::menu::PopupMenuItem;
-use glint_kit::toggle_group::{ToggleGroup, ToggleGroupItem};
 use glint_l10n::{Locale, tr};
 use glint_tools::{list, ui::SectionHeader};
-use glint_ui::{Card, EmptyState, IconButton, IconName, Says as _, ToolHeader, ToolRow};
+use glint_ui::{Card, EmptyState, IconName};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyWindowHandle, App, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseDownEvent, ParentElement, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, WeakEntity,
+    Window, div, prelude::FluentBuilder as _, px,
 };
-use question::Form;
+use question::{Form, Press};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -65,6 +64,20 @@ pub struct Target {
     pub agent: Option<Agent>,
     /// A live, typed question, when the person permitted replies.
     pub question: Option<Question>,
+    /// The chat itself, for what Glint draws of it on an open row. The extension gets none of it.
+    pub chat: Option<WeakEntity<AgentView>>,
+}
+
+/// A reply that was given in a panel and is on its way to the agent.
+pub struct Sending {
+    /// The window it was given in.
+    pub window: AnyWindowHandle,
+    /// Whose question it answers.
+    pub target: String,
+    /// The answers in the words the person sees. Empty when every question was skipped.
+    pub answer: String,
+    /// Whether there is still time to take it back.
+    pub undo: bool,
 }
 
 /// Data shared by the views of one panel in the open windows.
@@ -80,13 +93,32 @@ pub struct Content {
     pub targets: HashMap<String, Target>,
     /// An error when the guest fails or an action is no longer possible.
     pub error: Option<String>,
-    /// A send that can still be cancelled, with the real source name.
-    pub undo: Option<String>,
-    /// The last reply on its way, by the window it was given in and its target. Undo and a
-    /// refusal take it back.
-    pub sent: Option<(AnyWindowHandle, String)>,
+    /// The replies on their way, the latest at the end, one for a target. Undo and a refusal take
+    /// theirs out. One that went stays until another is given: its question can be on the screen a
+    /// little longer.
+    pub replies: Vec<Sending>,
     /// Increases when targets change. A gesture made in the old view is refused.
     pub revision: u64,
+}
+
+impl Content {
+    /// The reply on its way to `target`.
+    pub fn reply_to(&self, target: &str) -> Option<&Sending> {
+        self.replies.iter().find(|reply| reply.target == target)
+    }
+
+    /// Whether a reply can still be taken back.
+    pub fn can_undo(&self) -> bool {
+        self.replies.iter().any(|reply| reply.undo)
+    }
+
+    /// The question of a row that the person can answer in the panel, with its target and the
+    /// time for Undo.
+    fn question<'a>(&'a self, row: &'a Row) -> Option<(&'a str, &'a Question, u64)> {
+        let (options, target) = (row.reply.as_ref()?, row.target.as_deref()?);
+        let question = self.targets.get(target)?.question.as_ref()?;
+        Some((target, question, options.undo_ms))
+    }
 }
 
 impl EventEmitter<Gesture> for Content {}
@@ -120,8 +152,8 @@ pub enum Interaction {
         /// The requested time to allow Undo.
         undo_ms: u64,
     },
-    /// Withdraw a send before it is delivered.
-    Undo,
+    /// Withdraw a reply before it is delivered: the one to this target, or the latest.
+    Undo(Option<String>),
 }
 
 /// A panel can be opened like any tool tab. Each window keeps its own fold
@@ -133,14 +165,28 @@ pub struct PanelItem {
     /// Has the keyboard while the field the person writes in is off the screen. What they type
     /// until it is back runs nothing here.
     aside: FocusHandle,
-    undo_button: FocusHandle,
+    /// The Undo button of each reply that can be taken back, by its target.
+    undo_buttons: HashMap<String, FocusHandle>,
     scroll: ScrollHandle,
     follow_cursor: bool,
     expanded: Option<String>,
     cursor: Option<String>,
+    /// The row under the pointer.
+    hovered: Option<String>,
+    /// The row with a menu of its corner open: the pointer is on the menu, not on the row.
+    menu_of: Option<String>,
+    /// The rows as they were drawn last, for the cursor when its own row leaves.
+    order: Vec<String>,
     folded: HashMap<String, bool>,
     details: HashSet<(String, usize)>,
-    form: Option<Form>,
+    /// What the person has begun to answer, by target, each as long as its request lives.
+    forms: HashMap<String, Form>,
+    shortcuts_open: bool,
+    /// Enter ran the list's command, and the key itself is still to be looked at.
+    entering: bool,
+    /// The last press did something, so that something else can be under the pointer now. The
+    /// second click of a double click was not meant for it.
+    settled: bool,
     _watch: Subscription,
 }
 
@@ -184,45 +230,11 @@ impl PanelItem {
             if !this.focus.contains_focused(window, cx) {
                 return false;
             }
-            this.collapse(window, cx)
+            this.step_back(window, cx)
         });
         let watch = cx.observe_in(&content, window, |this, data, window, cx| {
             let typing = this.typing(window, cx);
-            let shown = data.read(cx);
-            if let Some(view) = &shown.view {
-                let has = |id: &str| {
-                    view.sections
-                        .iter()
-                        .flat_map(|s| &s.rows)
-                        .any(|r| r.id == id)
-                };
-                this.expanded = this.expanded.take().filter(|id| has(id));
-                this.cursor = this.cursor.take().filter(|id| has(id));
-                // Keep a draft only as long as the same reply form exists.
-                // A filter or a different question may reuse a row id.
-                this.form = this.form.take().filter(|form| {
-                    view.sections.iter().flat_map(|s| &s.rows).any(|row| {
-                        let (Some(options), Some(id)) = (&row.reply, &row.target) else {
-                            return false;
-                        };
-                        this.expanded.as_ref() == Some(&row.id)
-                            && shown
-                                .targets
-                                .get(id)
-                                .and_then(|t| t.question.as_ref())
-                                .is_some_and(|q| form.matches(id, q, options.undo_ms))
-                    })
-                });
-                this.folded
-                    .retain(|id, _| view.sections.iter().any(|s| s.id == *id));
-                this.details.retain(|(id, _)| has(id));
-            } else if shown.targets.is_empty() {
-                this.form = None;
-                this.expanded = None;
-                this.cursor = None;
-            } else {
-                this.form = this.form.take().filter(|f| f.still_current(&shown.targets));
-            }
+            this.keep_what_is_there(&data, cx);
             this.keep_keyboard(typing, window, cx);
             cx.notify();
         });
@@ -231,15 +243,62 @@ impl PanelItem {
             content,
             focus: cx.focus_handle(),
             aside: cx.focus_handle(),
-            undo_button: cx.focus_handle(),
+            undo_buttons: HashMap::new(),
             scroll: ScrollHandle::new(),
             follow_cursor: false,
             expanded: None,
             cursor: None,
+            hovered: None,
+            menu_of: None,
+            order: Vec::new(),
             folded: HashMap::new(),
             details: HashSet::new(),
-            form: None,
+            forms: HashMap::new(),
+            shortcuts_open: false,
+            entering: false,
+            settled: false,
             _watch: watch,
+        }
+    }
+
+    /// Forgets what this window kept for rows and questions that are gone.
+    fn keep_what_is_there(&mut self, data: &Entity<Content>, cx: &mut Context<Self>) {
+        let shown = data.read(cx);
+        // A draft lives as long as its request, also while the extension shows other rows: a row
+        // id can be used again for a different question, a target cannot.
+        self.forms.retain(|id, form| {
+            let target = shown.targets.get(id);
+            let question = target.and_then(|target| target.question.as_ref());
+            question.is_some_and(|question| form.answers(question))
+        });
+        if let Some(view) = &shown.view {
+            let rows = || view.sections.iter().flat_map(|section| &section.rows);
+            let has = |id: &str| rows().any(|row| row.id == id);
+            for (target, question, undo_ms) in rows().filter_map(|row| shown.question(row)) {
+                let form = self.forms.get_mut(target);
+                if let Some(form) = form.filter(|form| form.answers(question)) {
+                    form.set_undo_ms(undo_ms)
+                }
+            }
+            self.expanded = self.expanded.take().filter(|id| has(id));
+            self.cursor = self.cursor.take().and_then(|id| {
+                if has(&id) {
+                    return Some(id);
+                }
+                // The row that took its place, or the last one when it was the last.
+                let at = self.order.iter().position(|row| *row == id)?;
+                let mut near = self.order[at..].iter().chain(self.order[..at].iter().rev());
+                near.find(|row| has(row)).cloned()
+            });
+            // A row that leaves takes the pointer's leaving with it.
+            self.hovered = self.hovered.take().filter(|id| has(id));
+            self.menu_of = self.menu_of.take().filter(|id| has(id));
+            self.folded
+                .retain(|id, _| view.sections.iter().any(|section| section.id == *id));
+            self.details.retain(|(id, _)| has(id));
+        } else if shown.targets.is_empty() {
+            self.expanded = None;
+            self.cursor = None;
         }
     }
 
@@ -261,13 +320,21 @@ impl PanelItem {
     }
 
     fn current_source(&self, cx: &App) -> Option<String> {
-        let view = self.view(cx)?;
+        self.current_row(&*self.view(cx)?)?.target.clone()
+    }
+
+    /// The row under the cursor, unless its section is folded.
+    fn current_row<'a>(&self, view: &'a View) -> Option<&'a Row> {
         let selected = self.cursor.as_ref()?;
-        self.visible_rows(&view)
-            .into_iter()
-            .find(|row| row.id == *selected)?
-            .target
-            .clone()
+        let mut rows = self.visible_rows(view).into_iter();
+        rows.find(|row| row.id == *selected)
+    }
+
+    /// The row that is open and on the screen.
+    fn open_row<'a>(&self, view: &'a View) -> Option<&'a Row> {
+        let open = self.expanded.as_ref()?;
+        let mut rows = self.visible_rows(view).into_iter();
+        rows.find(|row| row.id == *open)
     }
 
     /// Only offer the focused panel's commands that can run now.
@@ -278,13 +345,14 @@ impl PanelItem {
         }
         match id {
             "glint.extensions.refreshPanel" => true,
-            "glint.extensions.undoPanelReply" => data.undo.is_some(),
+            "glint.extensions.undoPanelReply" => data.can_undo(),
             "glint.extensions.openPanelSource" => self.current_source(cx).is_some(),
             _ => false,
         }
     }
 
-    fn send(&self, action: Interaction, window: &Window, cx: &mut App) {
+    fn send(&mut self, action: Interaction, window: &Window, cx: &mut App) {
+        self.settled = true;
         let window = window.window_handle();
         self.content.update(cx, |content, cx| {
             cx.emit(Gesture {
@@ -294,15 +362,30 @@ impl PanelItem {
             })
         });
     }
-    fn event(&self, event: Value, window: &Window, cx: &mut App) {
+    fn event(&mut self, event: Value, window: &Window, cx: &mut App) {
         self.send(Interaction::Event(event), window, cx)
+    }
+
+    /// The target of the form that is on the screen: of the open row, while its reply is not on
+    /// its way.
+    fn drawn_form(&self, cx: &App) -> Option<String> {
+        let content = self.content.read(cx);
+        let row = self.open_row(content.view.as_ref()?)?;
+        let (target, ..) = content.question(row)?;
+        let answered = content.reply_to(target).is_some();
+        (!answered).then(|| target.to_owned())
     }
 
     /// The target of the question the person answers with the keyboard now.
     fn typing(&self, window: &Window, cx: &App) -> Option<String> {
-        let form = self.form.as_ref()?;
-        form.has_keyboard(window, cx)
-            .then(|| form.target().to_owned())
+        let mut forms = self.forms.iter();
+        let (target, _) = forms.find(|(_, form)| form.has_keyboard(window, cx))?;
+        Some(target.clone())
+    }
+
+    /// Whether the keys are the list's: neither a field nor a button of the panel has them.
+    fn at_list(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) || self.forms.values().any(|form| form.is_focused(window))
     }
 
     /// Looks after the keyboard when the field that had it (`typing`) leaves the screen, and when
@@ -314,35 +397,47 @@ impl PanelItem {
         cx: &mut Context<Self>,
     ) {
         let here = window.window_handle();
+        let content = self.content.read(cx);
+        let can_undo = |target: &str| content.reply_to(target).is_some_and(|reply| reply.undo);
         // The button goes with the time for Undo, also when it was pressed from the keyboard.
-        if self.content.read(cx).undo.is_none() && self.undo_button.is_focused(window) {
+        let mut left_button = false;
+        self.undo_buttons.retain(|target, button| {
+            let stays = can_undo(target);
+            left_button |= !stays && button.is_focused(window);
+            stays
+        });
+        for reply in content.replies.iter().filter(|reply| reply.undo) {
+            let button = self.undo_buttons.entry(reply.target.clone());
+            button.or_insert_with(|| cx.focus_handle());
+        }
+        if left_button {
             window.focus(&self.focus, cx);
         }
+        let drawn = self.drawn_form(cx);
         let content = self.content.read(cx);
-        let sent = content.sent.clone().filter(|(window, _)| *window == here);
-        let sent_here = |target: &str| sent.as_ref().is_some_and(|(_, sent)| sent == target);
-        let drawn = content.undo.is_none()
-            && content.view.as_ref().is_some_and(|view| {
-                let mut rows = self.visible_rows(view).into_iter();
-                rows.any(|row| self.expanded.as_ref() == Some(&row.id))
-            });
-        let Some(form) = &mut self.form else {
+        if let Some(target) = typing.filter(|target| drawn.as_ref() != Some(target)) {
             // The person's own answer went, and the panel's keys go on with the list. After one
             // from elsewhere the rest of their sentence would run the actions of its rows.
-            if typing.is_some_and(|target| sent_here(&target)) {
-                window.focus(&self.focus, cx);
+            let reply = content.reply_to(&target);
+            let own = reply.is_some_and(|reply| reply.window == here);
+            if let Some(form) = self.forms.get_mut(&target) {
+                form.leave();
             }
+            window.focus(if own { &self.focus } else { &self.aside }, cx);
+            return;
+        }
+        let Some(form) = drawn.and_then(|target| self.forms.get_mut(&target)) else {
             return;
         };
-        let own = sent_here(form.target());
-        if !drawn {
-            if typing.is_some() {
-                form.leave(window, cx);
-                window.focus(if own { &self.focus } else { &self.aside }, cx);
+        if form.is_away() {
+            let field = form.come_back();
+            if !self.focus.is_focused(window) && !self.aside.is_focused(window) {
+                return;
             }
-        } else if !own && form.is_away() {
-            let waits = self.focus.is_focused(window) || self.aside.is_focused(window);
-            form.come_back(waits, window, cx);
+            match field {
+                Some(field) => field.update(cx, |field, cx| field.focus(window, cx)),
+                None => window.focus(&self.focus, cx),
+            }
         }
     }
 
@@ -352,212 +447,16 @@ impl PanelItem {
         self.cursor = Some(id.clone());
         let show = self.expanded.as_ref() != Some(&id);
         self.expanded = show.then_some(id.clone());
-        self.form = None;
+        // The person is somewhere else now: a form that comes back leaves them there.
+        for form in self.forms.values_mut() {
+            form.let_go()
+        }
         self.event(
             json!({"type":if show{"expand"}else{"collapse"},"id":id}),
             window,
             cx,
         );
         cx.notify();
-    }
-
-    fn action(&self, action: &Action, owner: &str, cx: &mut Context<Self>) -> AnyElement {
-        let name = if owner.is_empty() {
-            SharedString::from(format!("extension-action--{}", action.id))
-        } else {
-            SharedString::from(format!(
-                "extension-action-{}-{owner}-{}",
-                owner.len(),
-                action.id
-            ))
-        };
-        let send = json!({"type":"action","owner":owner,"id":action.id});
-        let button = Button::new(name)
-            .small()
-            .outline()
-            .label(action.label.clone());
-        if action.options.is_empty() {
-            button
-                .on_click(
-                    cx.listener(move |this, _, window, cx| this.event(send.clone(), window, cx)),
-                )
-                .into_any_element()
-        } else {
-            let options = action.options.clone();
-            let view = cx.weak_entity();
-            button
-                .dropdown_menu(move |mut menu, _, _| {
-                    for option in &options {
-                        let mut payload = send.clone();
-                        payload["option"] = json!(option.id);
-                        let target = view.clone();
-                        menu = menu.item(PopupMenuItem::new(option.label.clone()).on_click(
-                            move |_, window, cx| {
-                                target
-                                    .update(cx, |item, cx| item.event(payload.clone(), window, cx))
-                                    .ok();
-                            },
-                        ));
-                    }
-                    menu
-                })
-                .into_any_element()
-        }
-    }
-
-    fn actions(&self, list: &[Action], owner: &str, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .p_1()
-            .children(list.iter().map(|a| self.action(a, owner, cx)))
-            .into_any_element()
-    }
-
-    fn badge(label: &Tag, cx: &App) -> Badge {
-        let t = glint_theme::theme(cx);
-        let badge = Badge::new();
-        let badge = match label.tone {
-            Tone::Neutral => badge.secondary(),
-            Tone::Warning => badge.tint(t.status.warning),
-            Tone::Danger => badge.danger(),
-            Tone::Success => badge.tint(t.status.success),
-        };
-        badge.child(SharedString::from(label.text.clone()))
-    }
-
-    fn row(&self, row: &Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = glint_theme::theme(cx);
-        let agent = row
-            .target
-            .as_ref()
-            .and_then(|id| self.content.read(cx).targets.get(id))
-            .and_then(|target| target.agent);
-        let mark = match agent {
-            Some(agent) => glint_tools::agents::mark(agent, px(18.), cx),
-            None => {
-                glint_ui::icon(IconName::ListTodo, px(14.), t.text.secondary).into_any_element()
-            }
-        };
-        let id = row.id.clone();
-        let selector = format!("extension-row-{id}");
-        ToolRow::new(SharedString::from(selector.clone()))
-            .debug_selector(move || selector)
-            .mark(mark)
-            .selected(self.expanded.as_ref() == Some(&id) || self.cursor.as_ref() == Some(&id))
-            .title(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(SharedString::from(row.title.clone())),
-            )
-            .when(!row.detail.is_empty(), |it| {
-                it.second(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .child(SharedString::from(row.detail.clone())),
-                )
-            })
-            .when_some(row.badge.as_ref(), |it, tag| {
-                let badge = Self::badge(tag, cx);
-                if tag.tooltip.is_empty() {
-                    it.end(badge)
-                } else {
-                    it.end(
-                        div()
-                            .id(SharedString::from(format!("panel-badge-{}", row.id)))
-                            .says(tag.tooltip.clone())
-                            .child(badge),
-                    )
-                }
-            })
-            .when(!row.meta.is_empty(), |it| {
-                it.end(
-                    div()
-                        .text_size(t.font.ui_size_sm)
-                        .text_color(t.text.muted)
-                        .child(SharedString::from(row.meta.clone())),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| this.reveal(id.clone(), window, cx)))
-    }
-    fn card(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let locale = glint_ui::locale(cx);
-        let mut card = Card::new(SharedString::from(format!("extension-details-{}", row.id)));
-        if !row.body.is_empty() {
-            card = card.child(SharedString::from(row.body.clone()));
-        }
-        let mut buttons = Vec::new();
-        if let Some(id) = row.target.as_ref()
-            && let Some(target) = self.content.read(cx).targets.get(id).cloned()
-        {
-            let open = id.clone();
-            card = card.title(
-                glint_ui::icon(
-                    IconName::Blocks,
-                    px(14.),
-                    glint_theme::theme(cx).text.secondary,
-                ),
-                SharedString::from(target.title),
-            );
-            let label = if target.agent.is_some() {
-                tr!(locale, "Open Chat")
-            } else {
-                tr!(locale, "Open Task")
-            };
-            buttons.push(
-                Button::new("extension-panel-open")
-                    .debug_selector(|| "extension-panel-open".into())
-                    .outline()
-                    .small()
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.send(Interaction::Open(open.clone()), window, cx)
-                    }))
-                    .into_any_element(),
-            );
-            if let Some(options) = &row.reply
-                && let Some(question) = target.question
-                && self.content.read(cx).undo.is_none()
-            {
-                if self
-                    .form
-                    .as_ref()
-                    .is_none_or(|form| !form.matches(id, &question, options.undo_ms))
-                {
-                    self.form = Form::new(id.clone(), question, options.undo_ms, window, cx);
-                }
-                if let Some(form) = &self.form {
-                    card = card.child(form.draw(cx));
-                }
-            }
-        }
-        for (i, detail) in row.details.iter().enumerate() {
-            let key = (row.id.clone(), i);
-            let shown = self.details.contains(&key);
-            card = card.child(
-                SectionHeader::new(("extension-detail", i), detail.title.clone())
-                    .collapsed(!shown)
-                    .on_toggle(cx.listener(move |this, _, _, cx| {
-                        if !this.details.remove(&key) {
-                            this.details.insert(key.clone());
-                        }
-                        cx.notify();
-                    })),
-            );
-            if shown {
-                card = card.child(SharedString::from(detail.text.clone()));
-            }
-        }
-        buttons.extend(row.actions.iter().map(|a| self.action(a, &row.id, cx)));
-        div()
-            .px_1()
-            .py_1()
-            .child(card.actions(buttons))
-            .into_any_element()
     }
 
     fn visible_rows<'a>(&self, view: &'a View) -> Vec<&'a Row> {
@@ -575,7 +474,7 @@ impl PanelItem {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.focus.is_focused(window) {
+        if !self.at_list(window) {
             cx.propagate();
             return;
         }
@@ -593,51 +492,113 @@ impl PanelItem {
         }
     }
 
+    /// Opens the row under the cursor, or with `toggle` closes it when it is open.
     fn expand(&mut self, toggle: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.focus.is_focused(window) {
+        if !self.at_list(window) {
             cx.propagate();
             return;
         }
-        // One Enter too many after an answer, or a held one, must not drop what Undo gives back.
-        let sent = self.content.read(cx).sent.as_ref();
-        let answered = self
-            .form
-            .as_ref()
-            .is_some_and(|form| sent.is_some_and(|(_, target)| target == form.target()));
-        if let Some(id) = self.cursor.clone()
-            && ((toggle && !answered) || self.expanded.as_ref() != Some(&id))
-            && self
-                .view(cx)
-                .is_some_and(|view| self.visible_rows(&view).iter().any(|row| row.id == id))
+        let Some(view) = self.view(cx) else { return };
+        if let Some(row) = self.current_row(&view)
+            && (toggle || self.expanded.as_ref() != Some(&row.id))
         {
             self.follow_cursor = true;
-            self.reveal(id, window, cx);
+            self.reveal(row.id.clone(), window, cx);
         }
+    }
+
+    /// The list's command for Enter. It does not say whether the key is held, and a held Enter
+    /// would answer one question after another: the key's own event, right after it, says that.
+    fn on_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.propagate();
+        if !self.at_list(window) {
+            return;
+        }
+        self.entering = true;
+        cx.defer_in(window, |this, window, cx| {
+            // Run from elsewhere than the keyboard, the command has no key after it.
+            if std::mem::take(&mut this.entering) {
+                this.enter(window, cx)
+            }
+        });
+    }
+
+    /// Enter on the row under the cursor: the answer it offers, or what a click does.
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.view(cx) else { return };
+        let Some(row) = self.current_row(&view) else {
+            return;
+        };
+        let content = self.content.read(cx);
+        // One Enter too many after an answer does nothing: it must not close what Undo gives back.
+        let target = row.target.as_deref();
+        if target.is_some_and(|target| content.reply_to(target).is_some()) {
+            return;
+        }
+        if self.expanded.as_ref() != Some(&row.id) {
+            match self.quick_reply(row, cx) {
+                Some(reply) => self.send(reply.interaction(), window, cx),
+                None => self.expand(true, window, cx),
+            }
+            return;
+        }
+        let target = self.drawn_form(cx);
+        let form = target.as_ref().and_then(|target| self.forms.get(target));
+        match (form.and_then(|form| form.enter(cx)), target) {
+            (Some(press), Some(target)) => self.press(&target, press, window, cx),
+            _ => self.expand(true, window, cx),
+        }
+    }
+
+    /// Escape: from the field to the choices, and then out of the open row.
+    fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let mut forms = self.forms.values_mut();
+        if forms.any(|form| form.stop_writing(window, cx)) {
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return true;
+        }
+        self.collapse(window, cx)
     }
 
     fn collapse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(id) = self.expanded.take() else {
+        let Some(id) = self.expanded.clone() else {
             return false;
         };
-        self.form = None;
-        window.focus(&self.focus, cx);
-        self.event(json!({"type":"collapse","id":id}), window, cx);
-        cx.notify();
+        let cursor = self.cursor.clone();
+        self.reveal(id, window, cx);
+        self.cursor = cursor;
         true
     }
 
+    fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.content.read(cx).can_undo() {
+            self.send(Interaction::Undo(None), window, cx);
+        } else {
+            // Another ⌘Z further out can have something to take back.
+            cx.propagate()
+        }
+    }
+
+    fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.current_source(cx) {
+            self.send(Interaction::Open(id), window, cx);
+        }
+    }
+
     fn keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Keys of an input, menu or question belong to that control.
-        let modifiers = event.keystroke.modifiers;
-        if !self.focus.is_focused(window)
-            || modifiers.control
-            || modifiers.alt
-            || modifiers.platform
-            || modifiers.function
-        {
+        if std::mem::take(&mut self.entering) {
+            cx.stop_propagation();
+            if !event.is_held {
+                self.enter(window, cx)
+            }
             return;
         }
-        let Some(view) = self.view(cx) else { return };
+        // Keys of an input, menu or question belong to that control.
+        let modifiers = event.keystroke.modifiers;
+        if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+            return;
+        }
         let key = match event.keystroke.key.as_str() {
             "/" if modifiers.shift => "?",
             key => key,
@@ -645,32 +606,90 @@ impl PanelItem {
         if (modifiers.shift && key != "?") || (event.is_held && !matches!(key, "j" | "k")) {
             return;
         }
+        if let Ok(number @ 1..=9) = key.parse::<usize>() {
+            if self.choose(number - 1, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if !self.at_list(window) {
+            return;
+        }
+        let Some(view) = self.view(cx) else { return };
         match key {
             "j" => self.move_cursor(1, false, window, cx),
             "k" => self.move_cursor(-1, false, window, cx),
             _ => {
-                let row = self
-                    .visible_rows(&view)
-                    .into_iter()
-                    .find(|r| self.cursor.as_ref() == Some(&r.id));
-                let matched = |a: &&Action| {
-                    a.options.is_empty()
-                        && a.key
-                            .is_some_and(|ch| key.eq_ignore_ascii_case(&ch.to_string()))
-                };
-                let hit = row
-                    .and_then(|r| r.actions.iter().find(matched).map(|a| (r.id.as_str(), a)))
-                    .or_else(|| view.actions.iter().find(matched).map(|a| ("", a)));
-                let Some((owner, action)) = hit else { return };
-                self.event(
-                    json!({"type":"action","owner":owner,"id":action.id}),
-                    window,
-                    cx,
-                )
+                if let Some(event) = self.extension_key(&view, key) {
+                    self.event(event, window, cx)
+                } else if has_key(&view, key) {
+                    // The letter is another row's. It does not mean something else on this one.
+                    return;
+                } else {
+                    match key {
+                        "c" => self.open_source(window, cx),
+                        "?" => self.show_shortcuts(!self.shortcuts_open, cx),
+                        _ => return,
+                    }
+                }
             }
         }
         cx.stop_propagation();
     }
+
+    /// The number of a choice, on the open row that the cursor is on.
+    fn choose(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(target) = self.drawn_form(cx) else {
+            return false;
+        };
+        let form = self.forms.get(&target);
+        let in_form = form.is_some_and(|form| form.takes_numbers(window, cx));
+        let on_row = self.at_list(window) && self.cursor == self.expanded;
+        if !in_form && !on_row {
+            return false;
+        }
+        self.press(&target, Press::Choice(index), window, cx);
+        true
+    }
+
+    /// What the extension gets for `key`: of the row under the cursor first, then of the panel.
+    fn extension_key(&self, view: &View, key: &str) -> Option<Value> {
+        let row = self.current_row(view);
+        let of_row = row.and_then(|row| pressed(&row.actions, &row.id, key));
+        of_row.or_else(|| pressed(&view.actions, "", key))
+    }
+}
+
+/// Whether `key` is the letter an extension gave to something.
+fn is(letter: Option<char>, key: &str) -> bool {
+    letter.is_some_and(|letter| key.eq_ignore_ascii_case(letter.encode_utf8(&mut [0; 4])))
+}
+
+/// The event of the action, or of the choice in an action's menu, that has `key`.
+fn pressed(actions: &[Action], owner: &str, key: &str) -> Option<Value> {
+    actions.iter().find_map(|action| {
+        let event = json!({"type":"action","owner":owner,"id":action.id});
+        if action.options.is_empty() {
+            return is(action.key, key).then_some(event);
+        }
+        let mut options = action.options.iter();
+        let option = options.find(|option| is(option.key, key))?;
+        Some(with_option(event, &option.id))
+    })
+}
+
+/// The event of an action's menu, with what was chosen in it.
+fn with_option(mut event: Value, option: &str) -> Value {
+    event["option"] = json!(option);
+    event
+}
+
+/// Whether the extension uses `key` anywhere in this view.
+fn has_key(view: &View, key: &str) -> bool {
+    let rows = view.sections.iter().flat_map(|section| &section.rows);
+    rows.map(|row| &row.actions)
+        .chain([&view.actions])
+        .any(|actions| pressed(actions, "", key).is_some())
 }
 
 impl Render for PanelItem {
@@ -685,21 +704,13 @@ impl Render for PanelItem {
             .min_h_0()
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
-            .on_action(cx.listener(|this, _: &OpenSource, window, cx| {
-                if let Some(id) = this.current_source(cx) {
-                    this.send(Interaction::Open(id), window, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &OpenSource, window, cx| this.open_source(window, cx)))
             .on_action(cx.listener(|this, _: &Refresh, window, cx| {
                 if this.offers("glint.extensions.refreshPanel", cx) {
                     this.event(json!({"type":"refresh"}), window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &UndoReply, window, cx| {
-                if this.content.read(cx).undo.is_some() {
-                    this.send(Interaction::Undo, window, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &UndoReply, window, cx| this.undo(window, cx)))
             .on_action(
                 cx.listener(|this, _: &list::SelectNext, w, cx| this.move_cursor(1, false, w, cx)),
             )
@@ -718,7 +729,7 @@ impl Render for PanelItem {
             .on_action(
                 cx.listener(|this, _: &list::SelectLast, w, cx| this.move_cursor(-1, true, w, cx)),
             )
-            .on_action(cx.listener(|this, _: &list::OpenSelected, w, cx| this.expand(true, w, cx)))
+            .on_action(cx.listener(|this, _: &list::OpenSelected, w, cx| this.on_enter(w, cx)))
             .on_action(
                 cx.listener(|this, _: &list::PreviewSelected, w, cx| this.expand(true, w, cx)),
             )
@@ -726,22 +737,29 @@ impl Render for PanelItem {
                 cx.listener(|this, _: &list::ExpandSelected, w, cx| this.expand(false, w, cx)),
             )
             .on_action(cx.listener(|this, _: &list::CollapseSelected, w, cx| {
-                if !this.focus.is_focused(w) || !this.collapse(w, cx) {
+                if !this.at_list(w) || !this.collapse(w, cx) {
                     cx.propagate();
                 }
             }))
             .on_action(cx.listener(|this, _: &list::Cancel, w, cx| {
-                if !this.collapse(w, cx) {
+                if !this.step_back(w, cx) {
                     cx.propagate();
                 }
             }))
             .on_key_down(cx.listener(Self::keys))
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                if event.click_count > 1 && this.settled {
+                    cx.stop_propagation();
+                } else {
+                    this.settled = false;
+                }
+            }))
             .child(div().track_focus(&self.aside))
             .flex()
             .flex_col()
             .text_size(t.font.ui_size)
             .text_color(t.text.primary);
-        let mut body = div()
+        let body = div()
             .id("extension-panel-body")
             .track_scroll(&self.scroll)
             .flex_1()
@@ -786,120 +804,46 @@ impl Render for PanelItem {
                     }))]);
             return root.child(body.pt_2().child(grant)).into_any_element();
         }
-        let view = content.view.clone();
-        let retry =
-            IconButton::new("extension-panel-refresh", IconName::RefreshCw)
-                .tooltip(tr!(locale, "Refresh"))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.event(json!({"type":"refresh"}), window, cx)
-                }));
-        let header = view
-            .as_ref()
-            .map(|v| v.title.as_str())
-            .filter(|s| !s.is_empty() && *s != name);
-        root = root.child(
-            ToolHeader::top("extension-panel-top")
-                .when_some(header, |bar, title| bar.title(title.to_owned()))
-                .when(!content.stopped, |bar| bar.action(retry)),
-        );
-        if let Some(text) = &content.undo {
-            root = root.child(
-                div().p_2().child(
-                    Card::new("panel-undo")
-                        .child(SharedString::from(text.clone()))
-                        .actions([Button::new("extension-panel-undo")
-                            .debug_selector(|| "extension-panel-undo".into())
-                            .track_focus(&self.undo_button)
-                            .small()
-                            .outline()
-                            .label(tr!(locale, "Undo"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.send(Interaction::Undo, window, cx)
-                            }))]),
-                ),
-            );
-        }
-        let has_error = content.error.is_some();
-        if let Some(error) = &content.error {
-            body = body.child(
-                div().p_2().child(
-                    Card::new("panel-error")
-                        .tinted(t.status.error)
-                        .child(SharedString::from(error.clone())),
-                ),
+        let (view, error) = (content.view.clone(), content.error.clone());
+        root = root.child(self.header(view.as_deref(), &name, cx));
+        let has_error = error.is_some();
+        let mut before = Vec::new();
+        if let Some(error) = error {
+            before.push(
+                div()
+                    .p_2()
+                    .child(
+                        Card::new("panel-error")
+                            .tinted(t.status.error)
+                            .child(SharedString::from(error)),
+                    )
+                    .into_any_element(),
             );
         }
         let Some(view) = view else {
-            if content.error.is_none() {
-                body = body.child(
-                    EmptyState::new(tr!(locale, "Loading…")).content(
-                        div()
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .child(glint_ui::spinner(px(16.), t.text.secondary, cx)),
-                    ),
+            if !has_error {
+                before.push(
+                    EmptyState::new(tr!(locale, "Loading…"))
+                        .content(
+                            div()
+                                .w_full()
+                                .flex()
+                                .justify_center()
+                                .child(glint_ui::spinner(px(16.), t.text.secondary, cx)),
+                        )
+                        .into_any_element(),
                 );
             }
-            return root.child(body).into_any_element();
+            return root.child(body.children(before)).into_any_element();
         };
-        if !view.description.is_empty() {
-            body = body.child(
-                div()
-                    .px_2()
-                    .py_1()
-                    .text_color(t.text.muted)
-                    .text_size(t.font.ui_size_sm)
-                    .child(SharedString::from(view.description.clone())),
-            )
-        }
+        let rows = self.visible_rows(&view);
+        self.order = rows.iter().map(|row| row.id.clone()).collect();
+        before.extend(self.replies_out_of_sight(&rows, cx));
         if !view.filters.is_empty() {
-            let here = cx.weak_entity();
-            let active = view
-                .filters
-                .iter()
-                .filter(|f| f.selected)
-                .map(|f| f.id.clone());
-            let filters = ToggleGroup::new("panel-filters")
-                .value(active)
-                .on_value_change(move |value, window, cx| {
-                    if let Some(id) = value.first() {
-                        here.update(cx, |this, cx| {
-                            this.event(json!({"type":"filter","id":id.as_ref()}), window, cx)
-                        })
-                        .ok();
-                    }
-                })
-                .children(view.filters.iter().map(|filter| {
-                    let item = ToggleGroupItem::new(filter.id.clone())
-                        .accessibility_label(filter.label.clone());
-                    let agent = filter
-                        .target
-                        .as_ref()
-                        .and_then(|id| content.targets.get(id))
-                        .and_then(|target| target.agent);
-                    if let Some(agent) = agent {
-                        item.child(
-                            div()
-                                .id(SharedString::from(format!("panel-filter-{}", filter.id)))
-                                .says(filter.label.clone())
-                                .child(glint_tools::agents::mark(agent, px(16.), cx)),
-                        )
-                    } else {
-                        item.child(SharedString::from(filter.label.clone()))
-                    }
-                }));
-            body = body.child(
-                div()
-                    .id("panel-filters-scroll")
-                    .flex_none()
-                    .overflow_x_scroll()
-                    .py_1()
-                    .child(filters),
-            );
+            before.push(self.filters(&view.filters, cx));
         }
         if !view.actions.is_empty() {
-            body = body.child(self.actions(&view.actions, "", cx));
+            before.push(self.actions(&view.actions, "", cx));
         }
         if view.sections.is_empty() {
             let text = if view.empty.is_empty() {
@@ -907,19 +851,16 @@ impl Render for PanelItem {
             } else {
                 view.empty.clone()
             };
-            body = body.child(
+            before.push(
                 EmptyState::new(text)
-                    .description(tr!(locale, "Refresh the panel or change its filters.")),
+                    .description(tr!(locale, "Refresh the panel or change its filters."))
+                    .into_any_element(),
             );
         }
         // Track the actual children, including headers and expanded cards.
         // Row numbers alone do not describe a scroll position in this list.
         let follow = std::mem::take(&mut self.follow_cursor);
-        let before = usize::from(has_error)
-            + usize::from(!view.description.is_empty())
-            + usize::from(!view.filters.is_empty())
-            + usize::from(!view.actions.is_empty());
-        let mut list = Vec::new();
+        let mut list = before;
         for section in &view.sections {
             let key = section.id.clone();
             let folded = self.folded.get(&key).copied().unwrap_or(section.collapsed);
@@ -932,6 +873,9 @@ impl Render for PanelItem {
                     SharedString::from(format!("panel-section-{key}")),
                     section.title.clone(),
                 )
+                .when_some(section.tone, |header, tone| {
+                    header.leading(row::dot(tone, cx))
+                })
                 .count(count)
                 .collapsed(folded)
                 .on_toggle(cx.listener(move |this, _, window, cx| {
@@ -948,16 +892,17 @@ impl Render for PanelItem {
             }
             for row in &section.rows {
                 let selected = follow && self.cursor.as_ref() == Some(&row.id);
-                let index = before + list.len();
-                list.push(self.row(row, cx).into_any_element());
-                if self.expanded.as_ref() == Some(&row.id) {
-                    list.push(self.card(row, window, cx));
-                    if selected {
-                        self.scroll.scroll_to_top_of_item(index);
-                    }
+                let open = self.expanded.as_ref() == Some(&row.id);
+                if selected && open {
+                    self.scroll.scroll_to_top_of_item(list.len());
                 } else if selected {
-                    self.scroll.scroll_to_item(index);
+                    self.scroll.scroll_to_item(list.len());
                 }
+                list.push(if open {
+                    self.open(row, window, cx)
+                } else {
+                    self.row(row, window, cx).into_any_element()
+                });
             }
             if !section.actions.is_empty() {
                 list.push(self.actions(&section.actions, &section.id, cx));

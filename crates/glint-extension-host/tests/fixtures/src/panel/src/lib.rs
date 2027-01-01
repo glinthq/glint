@@ -31,6 +31,9 @@ impl Extension for Panel {
                 json!({"sections":[{"id":"now","title":"Questions","rows":rows}]}).to_string(),
             );
         }
+        if id == "probe.inbox" {
+            return Ok(inbox(&request).to_string());
+        }
         if id == "probe.clock" {
             let mut count = request["state"]["count"].as_u64().unwrap_or(0);
             let mut next = request["memory"]["next"].as_u64();
@@ -85,6 +88,59 @@ impl Extension for Panel {
         }
         Ok(request.to_string())
     }
+}
+
+/// One row for each chat with a question, with everything a row can have. Its own keys say what
+/// the next view is like: L gives the letters C and ? to the extension, N takes the time for Undo
+/// away.
+fn inbox(request: &Value) -> Value {
+    let (event, memory) = (&request["event"], &request["memory"]);
+    let pressed = |id: &str| event["type"] == "action" && event["id"] == id;
+    let letters = memory["letters"] == true || pressed("letters");
+    let hurry = memory["hurry"] == true || pressed("hurry");
+    let scope = match event["type"].as_str() {
+        Some("filter") => &event["id"],
+        _ => &memory["scope"],
+    };
+    let scope = scope.as_str().unwrap_or("all");
+    let undo = if hurry { 0 } else { 60_000 };
+    let mut rows = Vec::new();
+    for chat in request["chats"].as_array().into_iter().flatten() {
+        let mut row = json!({
+            "id":chat["id"], "title":chat["title"], "target":chat["id"], "meta":"1 min",
+            "detail":chat["project"],
+            "actions":[
+                {"id":"snooze","label":"Snooze","icon":"clock","options":[
+                    {"id":"hour","label":"One hour","key":"h"},
+                    {"id":"day","label":"One day","key":"d"}
+                ]},
+                {"id":"note","label":"Note"}
+            ]
+        });
+        if let Some(question) = chat["questions"][0]["id"].as_str() {
+            row["target"] = question.into();
+            row["reply"] = json!({"undoMs":undo});
+        }
+        rows.push(row);
+    }
+    let own = |label: &str, id: &str, key: &str| json!({"id":id,"label":label,"key":key});
+    let mut actions = vec![own("Letters", "letters", "l"), own("No Undo", "hurry", "n")];
+    if letters {
+        actions.extend([own("Copy", "copy", "c"), own("Help", "help", "?")]);
+    }
+    let filter = |id: &str| {
+        json!({"id":id,"label":id,"selected":scope==id,"count":rows.len()})
+    };
+    json!({
+        "title":"Inbox", "description":format!("{} in {scope}", rows.len()),
+        "filters":[filter("all"), filter("mine")],
+        "actions":actions,
+        "sections":[{"id":"now","title":"Now","tone":"warning","rows":rows}],
+        "memory":{
+            "letters":letters, "hurry":hurry, "scope":scope,
+            "event":event, "chats":request["chats"]
+        }
+    })
 }
 
 glint_extension_api::register!(Panel);

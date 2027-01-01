@@ -1008,7 +1008,8 @@ the tools is built from shared pieces that carry no sizes of their own:
 - **The top of a tool in a panel** is `ToolHeader::top`, the same in Work, Chats, Extensions,
   Structure, Search, Problems, Git and GitHub Actions (the owner, 2026-12-30, "variant 1"): one row
   2px higher than a header (38px in Nova), over a line from side to side, 14px on the left. It has no
-  title, as the tab says the name. The tool's search stands on that line with its icon actions after
+  title, as the tab says the name (an extension's panel says there what it shows, with a second muted line
+  if it has one). The tool's search stands on that line with its icon actions after
   it, a loupe and a field with no box (the owner: "I like the underline search"; an exception to
   shadcn's field, as ⌘P's is). With text in it a × empties it, and so does
   Esc, except in Search, where Esc stops a running search and keeps the query as before. The board's own row
@@ -1017,6 +1018,12 @@ the tools is built from shared pieces that carry no sizes of their own:
   of 46px, never three; a mark in a square of 18px, 8px before the words, so the words of every row
   stand on one vertical; a state, an age or a button at the end of the first line. Trees and code
   (Files, Search, Structure, Problems) keep their rows of 24px.
+- **A row that opens in place** (an extension's panel) keeps its title and its line. What it holds follows on the
+  same surface, half as strong as a selected row and in line with the title: no card in a card, and
+  nothing is said twice: a question that waits stands in the second line of a closed row, before the
+  extension's words, and over its choices once the row is open. Icons of a row stand in its corner, in place of the age, on an open row, under
+  the pointer and under the cursor. An answer that waits to go stands in the second line with **Undo** at its end,
+  where the button that sent it was.
 - **A group's heading** in a tool is `glint_tools::ui::SectionHeader`: a chevron, the name, and at the
   right end how many it has. A click folds it, and that is remembered.
 - **Tooltips** are `glint_ui::tooltip()` (or `tooltip_element()` for content of their

@@ -547,7 +547,9 @@ A panel is a tool tab. The extension chooses the sections, rows, labels and acti
 Glint builds the controls with Glint Kit and handles focus, navigation and replies.
 A panel needs Glint 0.12, API 0.2 and the SDK feature `panels`. The feature adds the
 optional export in [panel.wit](../crates/glint-extension-host/wit/panels/panel.wit).
-Existing commands, hooks and file views need no changes.
+Existing commands, hooks and file views need no changes. A filter's `count`, an action's
+`icon`, the `key` of a menu choice and a section's `tone` need Glint 0.13. Glint 0.12
+refuses a view that has any of them, so ask for `>=0.13.0` when you use them.
 
 ```jsonc
 "glint": ">=0.12.0",
@@ -580,9 +582,10 @@ scripts/build-extension-fixtures.sh
 The script builds the examples and checks them against the store rules offline.
 In a build of this checkout, use **Extensions: Install Extension from Location…** on
 `target/extension-fixtures/panel`. Open a trusted project with Smart Mode on, then
-click **Activity** in the status bar. Review the access, try the filters, expand a
-task and open it. The local copy uses the checkout's version so it also works before
-release day. Keep the 0.12 minimum in the source you submit.
+click **Activity** in the status bar. Review the access, try the filters, open a
+task and hide a row until it changes. The local copy uses the checkout's version so it
+also works before release day. Keep the 0.13 minimum in the source you submit: the
+example uses `count` and `icon`.
 
 To make your own, use `features = ["panels"]` on `glint-extension-api`, add
 `serde_json` and implement `Extension::update_panel`. For the manifest above the
@@ -705,11 +708,11 @@ the [view and its limits](../crates/glint-extensions/src/glint/panel.rs) before 
 
 | Optional key | Value |
 | --- | --- |
-| `title`, `description`, `empty` | Header, subtitle and label when there are no sections |
+| `title`, `description`, `empty` | The header's two lines and the label when there are no sections |
 | `status` | With `statusBar`, a tag with `text`, optional `tooltip` and `tone` of `neutral`, `warning`, `danger` or `success` |
-| `filters` | Up to 64 objects with `id`, `label`, optional `selected` (at most one) and optional `target` to use a chat's mark |
-| `actions` | Buttons with `id`, `label` and an optional letter `key` or menu `options` with `id` and `label` |
-| `sections` | Up to 32 objects with `id`, `title`, optional `collapsed`, `count`, `actions` and `rows` |
+| `filters` | Up to 64 objects with `id`, `label`, optional `selected` (at most one), optional `target` to use a chat's mark and optional `count` |
+| `actions` | Buttons with `id`, `label`, an optional `icon` and an optional letter `key` or menu `options` with `id`, `label` and an optional letter `key` |
+| `sections` | Up to 32 objects with `id`, `title`, optional `collapsed`, `count`, `tone`, `actions` and `rows` |
 | `memory`, `state` | JSON of up to 64 KiB each. Omission resets the value. Only `state` needs `storage`. |
 | `wakeAt` | Request a `timer` event at a Unix millisecond timestamp. The interval is clamped to one second through one day. Return a later deadline again if needed. |
 | `notify` | With `notifications`, a short message for Glint's notification list |
@@ -720,18 +723,55 @@ Section and row ids share a namespace. Each row has a unique `id` and a `title`.
 of 1–128 ASCII letters, digits, dots, underscores, colons or hyphens. A target must
 come from this snapshot. It lets the person open the corresponding chat or task.
 
-While the list has focus, the arrows or J and K move between rows. Enter opens a row
-and Escape collapses it. Only panel and row buttons without a menu take a shortcut.
-Use an ASCII letter other than J or K, or `?`. A row shortcut takes precedence over
-a panel shortcut. No key typed in a question input is forwarded to the extension.
-Bind `glint.extensions.refreshPanel` and `glint.extensions.undoPanelReply` in
-`keymap.json` to refresh the focused panel or cancel a pending reply.
+- A filter's `count` stands after its label, zero too, or on the corner of a chat's mark, where
+  zero is not drawn and more than nine is "9+". A press on the selected filter sends the `id` of the first one, so put the
+  filter that shows everything first.
+- An action's `icon` is `clock`, `check`, `undo` or `archive`. A row's action with an icon
+  stands in the row's corner, seen on an open row, under the pointer and under the cursor.
+  An action without one is a button at the bottom of an open row.
+- A section's `tone` is a tag's, drawn as a dot before the heading.
+
+Glint draws an open row in place, with the icon that opens its `target` and your icons in
+its corner. While the list has focus these keys work, and `?` lists the ones that do
+something at that moment, yours after Glint's.
+
+| Key | What it does |
+| --- | --- |
+| J, K, arrows up and down | Move between rows |
+| Enter | Sends what the person marked or wrote in the open row, or else the recommended answer, which it only marks where several can be given. Opens or closes a row that has neither |
+| Space, arrows left and right, Escape | Open and close a row |
+| 1–9 | Choose an answer of the open row by its number |
+| C | Opens the row's chat or task |
+| ? | Shows the shortcuts |
+| ⌘Z (Ctrl+Z on Windows and Linux) | Takes back the latest reply that has not gone yet |
+
+A `key` is an ASCII letter other than J or K, or `?`. An extension that takes C or `?` for
+one of its own actions keeps it. An action with a menu has no `key` of its own. Each choice
+of the menu can have one, which works with the menu closed. A row's keys must differ from
+each other. A row shortcut takes precedence over a panel shortcut. No key typed in a
+question input is forwarded to the extension.
+Bind `glint.extensions.refreshPanel` in `keymap.json` to refresh the focused panel, and
+`glint.extensions.undoPanelReply` to take back a pending reply with another key.
 Use `glint.extensions.openPanelSource` to open the selected chat or task.
 
 With `reply` access, set `"reply": {"undoMs": 3000}` on a question row to allow
 three seconds for Undo. The default is zero and the maximum is one minute. Glint
-draws the chat's actual question, choices and text input. It checks the project,
-permissions, live chat and original request again before sending. The extension
+draws the chat's actual question, choices and text input.
+
+- With time to undo, one press on a choice answers. The row then says what is being sent
+  and has Undo. Several rows can wait at once, each with its own Undo. A closed row with a
+  single question offers its recommended answer under the pointer and the cursor.
+- The second line of a closed row is the question and then `detail`, "Where should it stop? ·
+  glint". An open row has the question over its choices, so its second line is `detail` alone.
+  Leave the question out of `detail`, or it stands there twice.
+- With `undoMs` at zero nothing could be taken back, so a press only marks a choice, a
+  button sends it, and a closed row offers nothing.
+- Several questions are asked one after the other, and the reply goes after the last one.
+- Under the choices Glint shows the agent's last words before it asked, or what a waiting
+  permission is for. They come from the chat and are not in the panel's input.
+
+Glint checks the project, permissions, live chat and original request again before
+sending. The extension
 cannot supply a reply. The host limits each typed answer to 4096 UTF-8 bytes and
 keeps checked options alongside extra text on multiple-choice questions. A reply
 counts as sent only after the agent's input accepts the complete line. A failed

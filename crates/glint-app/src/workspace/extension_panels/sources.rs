@@ -269,6 +269,7 @@ impl Sources {
                                 title,
                                 agent: None,
                                 question: None,
+                                chat: None,
                             },
                         },
                     );
@@ -318,14 +319,14 @@ impl Sources {
                     .map(label)
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| agent.label().to_string());
-                let title = format!("{} / {name}", agent.label());
                 let endpoint = Endpoint {
                     owner: Owner::Chat(chat.downgrade()),
                     project: root.clone(),
                     target: Target {
-                        title,
+                        title: name.clone(),
                         agent: Some(agent),
                         question: None,
+                        chat: Some(chat.downgrade()),
                     },
                 };
                 let id = chat_id(chat.entity_id());

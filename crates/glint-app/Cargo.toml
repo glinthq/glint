@@ -93,10 +93,10 @@ raw-window-handle = "0.6"
 
 # The launcher entry's count for chats that need the person
 # (src/attention/system.rs): the D-Bus client GPUI's notifications already build,
-# with the features they already have. 6.10 is the first zbus 6 without
-# RUSTSEC-2026-0740; GPUI's portal still brings zbus 5, which has its own fix.
+# with the features they already have. 6.12 is the first zbus 6 without
+# RUSTSEC-2026-0752; GPUI's portal still brings zbus 5, which has its own fix.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "6.10", default-features = false, features = ["default-rt"] }
+zbus = { version = "6.12", default-features = false, features = ["default-rt"] }
 
 # Tests look the bundled font up the way GPUI's macOS text system does (the same
 # crate and features GPUI builds, so nothing extra is compiled).
