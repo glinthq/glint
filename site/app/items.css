@@ -15,6 +15,9 @@
   width: calc(var(--btn-h) - 8px);
   padding: 0;
 }
+.page .icon:hover {
+  background: var(--muted);
+}
 button.chip:hover {
   border-color: var(--input);
 }

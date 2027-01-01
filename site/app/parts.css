@@ -1,5 +1,7 @@
 /* What every page is made of, drawn once: the landing page is the model (components/parts.tsx, components/ui/). A page's own
-   sheet says where a part stands and how wide it is, never how it looks: test_one_set_of_parts compares them. */
+   sheet says where a part stands and how wide it is, never how it looks: test_one_set_of_parts compares them. The landing
+   page's sheets have a limit, so what it has no use for is beside them: a page's title and its facts in pages.css, a button
+   with a sign for a name in items.css. */
 
 /* ------------------------------------------------------------------ headings and text */
 
@@ -42,6 +44,11 @@
 /* What is said aside. */
 .note {
   color: var(--muted-foreground);
+  font-size: 14px;
+}
+/* What to know before the click, right under its button. */
+.download-warning {
+  margin-top: 8px;
   font-size: 14px;
 }
 
@@ -148,7 +155,8 @@
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: calc(var(--r-btn) + min(var(--r-btn), 4px));
+  /* Round for one row, and the same where the choices go on two. */
+  border-radius: min(var(--r-btn) + min(var(--r-btn), 4px), var(--btn-h) / 2 + 1px);
   background: var(--card);
   box-shadow: var(--elev);
 }
@@ -230,6 +238,9 @@
   font-family: var(--font-mono), ui-monospace, monospace;
 }
 @container (max-width: 560px) {
+  .lede {
+    line-height: 1.4;
+  }
   .chips > li {
     padding: 0 8px;
   }

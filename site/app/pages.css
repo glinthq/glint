@@ -236,9 +236,6 @@
 .dl-block > .pill {
   margin-top: 24px;
 }
-.download-warning {
-  margin-top: 8px;
-}
 .what,
 .first {
   margin-top: var(--under);

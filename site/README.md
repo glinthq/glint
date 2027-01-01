@@ -34,7 +34,8 @@ by itself: the server reads the release and its notes from the update worker whi
 
 The landing page is the model: what it has, the other pages take from the same place. A page's own stylesheet says where a
 part stands and how wide it is, never how it looks. `test_one_set_of_parts` compares the parts on a page of each kind, on a
-large screen, on a phone and in another picked style.
+large screen, on a phone and in another picked style. The landing page's stylesheets have a limit of 12,000 bytes, so the
+parts it has no use for are outside `parts.css`: `.title` and `.facts` in `pages.css`, `.icon` in `items.css`.
 
 | Part | Component | Class |
 | --- | --- | --- |

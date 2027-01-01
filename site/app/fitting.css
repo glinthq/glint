@@ -291,6 +291,11 @@
     font-size: 18px;
     line-height: 18px;
   }
+  /* In each style no larger than the row leaves for them beside the longest name. */
+  .page .x-turn .icon {
+    width: 32px;
+    height: 32px;
+  }
   .x-chips {
     margin: 4px 0;
   }

@@ -117,7 +117,7 @@ export function InstallPage({ lang, system, release }: { lang: Lang; system: Sys
                     <a className={buttonVariants()} href={button.href} rel="nofollow" aria-describedby={`warning-${key}`}>
                       {button.label}
                     </a>
-                    <p className="note download-warning" id={`warning-${key}`}>{s[`dl_warn_${key}`]}</p>
+                    <p className="download-warning" id={`warning-${key}`}>{s[`dl_warn_${key}`]}</p>
                   </>
                 )}
                 <FirstLaunch system={key} lang={lang} file={file} ctx={ctx} />

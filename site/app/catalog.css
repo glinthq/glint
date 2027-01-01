@@ -61,7 +61,7 @@
   color: var(--muted-foreground);
   opacity: 1;
 }
-/* One row that slides where the screen is too narrow for it. The space around it is for the focus ring. */
+/* On a phone it is one row that slides under the finger. The space around it is for the focus ring. */
 .x-kinds {
   position: relative;
   inset-inline-start: 4px;
@@ -70,6 +70,9 @@
   padding: 4px;
   overflow: auto hidden;
   scrollbar-width: none;
+}
+.x-kinds .seg {
+  flex-wrap: wrap;
 }
 .x-kinds small {
   font-size: 13px;
@@ -152,5 +155,8 @@
 @container (max-width: 560px) {
   .x-cards {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .x-kinds .seg {
+    flex-wrap: nowrap;
   }
 }

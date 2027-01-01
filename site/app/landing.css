@@ -867,6 +867,7 @@
 }
 .blk > .seg,
 .showcase,
+.osbox,
 .twocol .numbered {
   margin-top: var(--under);
 }
@@ -1112,7 +1113,6 @@
   --foreground: light-dark(var(--g50), var(--g950));
   --muted-foreground: light-dark(var(--g400), var(--g600));
   --border: light-dark(var(--g800), var(--g200));
-  --input: var(--border);
   --primary: var(--foreground);
   --primary-foreground: var(--background);
   --brand-text: var(--ok-tx);
@@ -1120,6 +1120,9 @@
   margin-top: var(--section);
   background: var(--background);
   color: var(--muted-foreground);
+}
+.page .band .line {
+  border-color: var(--border);
 }
 .band-in {
   padding-top: var(--section);
@@ -1138,9 +1141,6 @@
   gap: 8px;
   min-height: 144px;
   padding: var(--card-pad);
-  background: var(--background);
-  /* Hairlines between the cells; the frame's own line hides the outer ones. */
-  box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border);
 }
 .cell > b {
   color: var(--foreground);
@@ -1176,9 +1176,6 @@
 }
 .inst {
   padding: var(--section) 0;
-}
-.osbox {
-  margin-top: var(--under);
 }
 .page .osbox:not(:has(.ospanel:target)) .ostabs a.def,
 .page .osbox:has(#install-mac:target) a.t-mac,

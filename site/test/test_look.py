@@ -235,10 +235,11 @@ class Look(SiteTest):
             ".pill:not(.line, .sm, .xs)": [*text, *frame, *room], ".pill.sm:not(.line)": [*text, *frame, *room],
             ".pill.xs": [*text, *frame, *room], ".seg": [*frame, "height", "paddingLeft"],
             f".seg > {picked}": ["fontSize", *frame, *room], f".seg > :not({picked})": ["fontSize", *frame, *room],
-            ".chip:not([aria-pressed=true])": ["fontSize", *frame, "height", "paddingRight"],
+            ":is(.chip, .opt):not([aria-pressed=true], :has(:checked))": ["fontSize", *frame, "height", "paddingRight"],
+            ":is(.chip, .opt):is([aria-pressed=true], :has(:checked))": ["fontSize", *frame, "height", "paddingRight"],
             ".chips > li": ["fontSize", *frame, "height", "paddingRight"],
             ".badge:not(.latest)": [*text, *frame, *room], ".box": frame, ".box.pad": ["paddingTop", "paddingLeft"],
-            ".mk": [*frame, "height", "width"], ".cmd": [*text, *frame, "paddingLeft"],
+            ".mk": [*frame, "height", "width"], ".cmd": [*text, *frame, "paddingLeft"], ".download-warning": [*text, "marginTop"],
             ".win": ["borderTopWidth", "borderTopLeftRadius", "boxShadow", "fontFamily"], ".win > .w-title": ["height"],
         }
         inside = {".title", ".facts .label", ".badge:not(.latest)"}
@@ -259,8 +260,10 @@ class Look(SiteTest):
             for width, look in ((1440, None), (390, None), (1440, "light.violet.slate.lyra")):
                 found = {part: ({}, {}) for part in parts}
                 without = ", ".join([*own, *phone] if width < 600 else own)
-                for path in KINDS:
-                    tab = self.open(browser, path, width=width, cookies={"glint-look": look} if look else {})
+                for path in [*KINDS, "/nope/"]:
+                    # A variant to pick needs a script, and a warning before a download has a Mac or Windows.
+                    tab = self.open(browser, path, scripts="/themes/" in path, width=width, user_agent=UA["mac"],
+                                    cookies={"glint-look": look} if look else {})
                     for part, both in tab.eval(f"{measure}({json.dumps(parts)}, {json.dumps(without)})").items():
                         for drawn, at in zip(both, found[part]):
                             for one in drawn:
@@ -345,13 +348,14 @@ class Look(SiteTest):
                     self.assertLessEqual(max(menu, choices), width)
                     self.assertEqual(bool(sections), width > 880, "the menu shows its links")
                     self.assertLess(max(languages, *numbers, *sections), 30, "one line each")
-            for width in (320, 390, 768, 1024, 1440, 1920):
+            for width in (320, 390, 600, 768, 1024, 1440, 1920):
                 # The catalog lays itself out anew at each of these widths, the other pages at the ends.
                 others = [*PAGES[1:], *GUIDE_PAGES, *(LONG if width == 320 else [])] if width in (320, 1920) else []
                 for path in [*others, *CATALOG_PAGES, *KIND_PAGES, *PACK_PAGES]:
                     tab = self.open(browser, path, width=width)
-                    wide, out, pictures = tab.eval("""[
+                    wide, kinds, out, pictures = tab.eval("""[
                         document.documentElement.scrollWidth,
+                        seen('.x-kinds').every(el => el.scrollWidth <= el.clientWidth),
                         [...document.querySelectorAll('main *')].filter(el => el.getClientRects().length
                             && !el.closest('.scroll, .cmd, .x-code, .x-win') && el.getBoundingClientRect().right > innerWidth + 1)
                             .map(el => `${el.tagName} ${el.className}`),
@@ -359,6 +363,8 @@ class Look(SiteTest):
                     # Left open, these pages took gigabytes, and the server's Chrome stopped answering.
                     tab.leave()
                     self.assertEqual((wide, out), (width, []), f"{path} at {width} px")
+                    if width > 560:
+                        self.assertTrue(kinds, f"{path} at {width} px: only a finger can slide the kinds")
                     if path in GUIDE_PAGES:
                         self.assertEqual(pictures, ["l-only"], f"{path}: one picture of the two")
             # Each pack's name fits above the window, what is under it is inside the screen, in as many rows for each pack,
@@ -384,12 +390,13 @@ class Look(SiteTest):
                 }
                 return [...names];
             })()"""
-            # The names of Windows' keys are the longer.
-            for width in (320, 360, 375, 390, 861, 1024, 1181, 1440):
+            # The names of Windows' keys are the longer. Sera has the widest buttons and capitals.
+            sera = {"glint-look": "light.emerald.neutral.sera"}
+            for width, cookies in (*((width, {}) for width in (320, 360, 375, 390, 861, 1024, 1181, 1440)), (390, sera)):
                 for path in KIND_PAGES[:4]:
-                    tab = self.open(browser, path, scripts=True, width=width, user_agent=UA["windows"])
+                    tab = self.open(browser, path, scripts=True, width=width, user_agent=UA["windows"], cookies=cookies)
                     self.until("the colors", lambda: tab.eval("document.adoptedStyleSheets.at(-1).cssRules.length > 0"))
-                    self.assertEqual(tab.eval(cut, wait=True), [], f"{path} at {width} px")
+                    self.assertEqual(tab.eval(cut, wait=True), [], f"{path} at {width} px {cookies}")
                     tab.leave()
 
     def test_the_window_narrows_to_the_editor(self):
