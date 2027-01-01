@@ -417,8 +417,8 @@ pub struct MarkdownSettings {
     /// Double-click in the Markdown preview to go to that line in the editor.
     #[serde(rename = "markdown.preview.doubleClickToSwitchToEditor")]
     pub double_click_to_switch_to_editor: bool,
-    /// Where a link to another Markdown file opens: `inPreview` shows it in the same
-    /// preview, `inEditor` opens it in an editor.
+    /// Where a link to another Markdown file opens: `inPreview` shows it in a preview,
+    /// `inEditor` opens it in an editor.
     #[serde(rename = "markdown.preview.openMarkdownLinks")]
     pub open_markdown_links: OpenMarkdownLinks,
 }
@@ -441,7 +441,7 @@ impl Default for MarkdownSettings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum OpenMarkdownLinks {
-    /// In the same preview.
+    /// In that file's preview.
     #[default]
     InPreview,
     /// In an editor.

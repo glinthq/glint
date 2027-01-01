@@ -754,10 +754,14 @@ VS Code's "Markdown: Open Preview" (`crates/glint-tabs/src/items/markdown_previe
   (VS Code's editor title action) at its right; a preview's header shows Show Source
   (`markdown.showSource`) there instead. These header icons are the active item's
   `TabItem::header_actions`, drawn as `IconButton`s in an `action_group()`.
-- **Following and locked.** A window has one following preview: it shows the Markdown
-  file whose editor was active last. `markdown.showLockedPreviewToSide` opens one fixed to
-  its file (`[Preview] README.md`); `markdown.preview.toggleLock` switches. Previews come
-  back after a restart.
+- **One for each file** (the owner, 2027-01-01; VS Code has one that follows). A preview keeps
+  its file, and asking for the preview of a file shows its own: the tab that is open, or a new
+  one. Coming to another Markdown editor brings its preview to the front of an island where
+  another file's preview covers it; one picked by hand stays beside the same editor.
+  `markdown.preview.toggleLock` lets the preview in front follow the Markdown editor active last
+  (a crosshair in place of the book; one in a window) or locks it again, in place of an earlier
+  preview of that file. While one follows, `markdown.showLockedPreviewToSide` opens the file's
+  own. Previews come back after a restart, with the same ones in front.
 - **The page.** The file through gpui-kit's `TextView` in JetBrains Mono,
   `markdown.preview.fontSize` (14) at `markdown.preview.lineHeight` (1.6); a column 32px from
   the island's sides, at most 860px and centered in a wide island. H1 and H2 have a hairline
@@ -774,8 +778,9 @@ VS Code's "Markdown: Open Preview" (`crates/glint-tabs/src/items/markdown_previe
   (`markdown.preview.doubleClickToSwitchToEditor`).
 - **Links and images.** `https://` links open in the browser, other schemes do nothing; a
   `#heading` scrolls to it; a path (relative to the file's folder, `/` for the workspace
-  root) to another Markdown file shows it in the preview (`markdown.preview.openMarkdownLinks`:
-  `inPreview`, or `inEditor`), to any other file opens it in Glint (`#L42` at the line).
+  root) to another Markdown file opens its own preview after this tab, or shows it in a preview
+  that follows (`markdown.preview.openMarkdownLinks`: `inPreview`, or `inEditor`), to any other
+  file opens it in Glint (`#L42` at the line).
   Images: files by the same paths, `https://` downloaded, `data:` decoded; an image on its
   own line that cannot be shown is a dashed box with its alt text and why ("…was not
   found", "Only https images are loaded").

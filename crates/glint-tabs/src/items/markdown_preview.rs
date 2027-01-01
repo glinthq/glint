@@ -4,8 +4,8 @@
 //! The tab holds the file's [`Document`], the same one its editors show, and hands
 //! its text to gpui-kit's `TextView` at most once every [`THROTTLE`] while it is
 //! being edited; `TextView` parses in the background. The workspace decides which
-//! file a preview shows (a following preview switches to the Markdown editor that
-//! was active last, a locked one keeps its file) and which editor it scrolls with.
+//! file a preview shows (it keeps its own, unless it follows the Markdown editor that
+//! was active last) and which editor it scrolls with.
 //! The design is `docs/design/mockups/MarkdownPreview*.dc.html`.
 
 pub use glint_project_host::markdown::{links, source};
@@ -98,7 +98,7 @@ fn lone_image(node: &mdast::Node) -> Option<(String, String)> {
 /// The Markdown preview tab.
 pub struct MarkdownPreview {
     document: Entity<Document>,
-    locked: bool,
+    follows: bool,
     root: Option<PathBuf>,
     state: Entity<TextViewState>,
     prepared: Arc<Prepared>,
@@ -150,19 +150,14 @@ impl Focusable for MarkdownPreview {
 }
 
 impl MarkdownPreview {
-    /// A preview of `document`; `root` is the workspace root (`/` paths).
-    pub fn new(
-        document: Entity<Document>,
-        locked: bool,
-        root: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    /// A preview of `document`, which it keeps; `root` is the workspace root (`/` paths).
+    pub fn new(document: Entity<Document>, root: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|cx| TextViewState::markdown("", cx).selectable(true));
         let subscription = Self::subscribe(&document, cx);
         let dark = is_dark(cx);
         let mut preview = Self {
             document,
-            locked,
+            follows: false,
             root,
             state,
             prepared: Arc::default(),
@@ -213,16 +208,16 @@ impl MarkdownPreview {
         self.document.read(cx).path().map(Path::to_path_buf)
     }
 
-    /// Whether the preview keeps its file (otherwise it follows the Markdown editor
-    /// that was active last).
-    pub fn is_locked(&self) -> bool {
-        self.locked
+    /// Whether the preview follows the Markdown editor that was active last (otherwise it
+    /// keeps its file).
+    pub fn follows(&self) -> bool {
+        self.follows
     }
 
-    /// Locks the preview to its file, or lets it follow.
-    pub fn set_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
-        if self.locked != locked {
-            self.locked = locked;
+    /// Lets the preview follow, or locks it to its file.
+    pub fn set_follows(&mut self, follows: bool, cx: &mut Context<Self>) {
+        if self.follows != follows {
+            self.follows = follows;
             cx.emit(ItemEvent::Changed);
             cx.notify();
         }
@@ -1010,15 +1005,17 @@ impl TabItem for MarkdownPreview {
             .path(cx)
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "Untitled".into());
-        if self.locked {
-            format!("[Preview] {name}").into()
-        } else {
-            format!("Preview {name}").into()
-        }
+        format!("Preview {name}").into()
     }
 
     fn tab_icon(&self, _: &App) -> TabIcon {
-        TabIcon::LucideAs(IconName::BookOpenText, "preview.md".into())
+        // The crosshair is what following looks like in Glint: the agent's button has it too.
+        let name = if self.follows {
+            IconName::Crosshair
+        } else {
+            IconName::BookOpenText
+        };
+        TabIcon::LucideAs(name, "preview.md".into())
     }
 
     fn status_path(&self, cx: &App) -> Option<PathBuf> {
@@ -1063,7 +1060,7 @@ impl TabItem for MarkdownPreview {
         };
         Some(SerializedItem::MarkdownPreview {
             path,
-            locked: self.locked,
+            follows: self.follows,
         })
     }
 }
@@ -1092,7 +1089,7 @@ mod tests {
         let text = text.to_string();
         let document = cx.new(|cx| Document::new(&text, None, cx));
         let doc = document.clone();
-        let preview = cx.new(|cx| MarkdownPreview::new(doc, false, None, cx));
+        let preview = cx.new(|cx| MarkdownPreview::new(doc, None, cx));
         cx.run_until_parked();
         (document, preview)
     }
@@ -1208,7 +1205,7 @@ mod tests {
 
         let text = format!("# Notes\n\n```rust\n{code}\n```\n");
         let document = cx.new(|cx| Document::new(&text, None, cx));
-        let (_, cx) = cx.add_window_view(|_, cx| MarkdownPreview::new(document, false, None, cx));
+        let (_, cx) = cx.add_window_view(|_, cx| MarkdownPreview::new(document, None, cx));
         cx.run_until_parked();
         cx.update(|window, cx| window.click("markdown-preview-copy-code", cx));
         let copied = cx.read_from_clipboard().and_then(|item| item.text());
@@ -1252,7 +1249,7 @@ mod tests {
         let open = path;
         let document = cx.new(|cx| Document::open(open, cx));
         let doc = document.clone();
-        let preview = cx.new(|cx| MarkdownPreview::new(doc, false, None, cx));
+        let preview = cx.new(|cx| MarkdownPreview::new(doc, None, cx));
         // Until the file is read nothing goes to the view (no "empty" page).
         let mut steps = 0;
         while document.read_with(cx, |d, _| d.is_loading()) && steps < 10_000 {

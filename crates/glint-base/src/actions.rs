@@ -107,11 +107,11 @@ gpui_kit::actions!(
         FocusEditor,
         /// ⌘\\: split the editor area to the right.
         SplitRight,
-        /// ⇧⌘V: the Markdown preview in the editor's own island.
+        /// ⇧⌘V: the file's Markdown preview in the editor's own island.
         ShowMarkdownPreview,
-        /// ⌘K V: the Markdown preview in the island to the right.
+        /// ⌘K V: the file's Markdown preview in the island to the right.
         ShowMarkdownPreviewToSide,
-        /// A Markdown preview locked to its file, to the right.
+        /// The same, also while a preview that follows shows the file.
         ShowLockedMarkdownPreviewToSide,
         /// The editor of the active Markdown preview's file.
         ShowMarkdownSource,
@@ -121,7 +121,7 @@ gpui_kit::actions!(
         ToggleEditorType,
         /// Try Again on a view whose extension was stopped.
         RetryFileView,
-        /// Locks the active Markdown preview to its file, or lets it follow.
+        /// Lets the active Markdown preview follow the Markdown editors, or locks it to its file.
         ToggleMarkdownPreviewLock,
         /// Split the editor area downwards.
         SplitDown,

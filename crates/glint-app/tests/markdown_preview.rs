@@ -1,11 +1,14 @@
-//! The Markdown preview in a window: where ⇧⌘V and ⌘K V put it, the one that follows the Markdown
-//! editor in front and the locked ones, Show Source, links, and scrolling together with the editor.
+//! The Markdown preview in a window: where ⇧⌘V and ⌘K V put it, that each file has its own, the one
+//! that follows the Markdown editor in front, Show Source, links, and scrolling together with the editor.
 //! What is drawn of a text is tested in `src/items/markdown_preview.rs`.
 
 extern crate gpui_kit as gpui;
 
-use glint_app::workspace::Workspace;
-use glint_base::item::OpenMode;
+use glint_app::workspace::pane::DropTarget;
+use glint_app::workspace::{IslandRef, Workspace};
+use glint_base::item::{OpenMode, TabItem as _};
+use glint_base::persistence::WorkspaceLayout;
+use glint_base::tools::Dock;
 use glint_editor::Editor;
 use glint_tabs::items::markdown_preview::MarkdownPreview;
 use gpui_kit::test::TestWindowExt as _;
@@ -58,7 +61,7 @@ fn side_by_side(
     let editor = opened("README.md", project, workspace, cx);
     keys("cmd-k v", cx);
     laid_out(cx);
-    (editor, following(workspace, cx))
+    (editor, only_preview(workspace, cx))
 }
 
 /// Lets the preview parse its text, lay it out and find its place.
@@ -70,10 +73,35 @@ fn laid_out(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// The preview that is not locked.
-fn following(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<MarkdownPreview> {
-    let preview = cx.update(|_, cx| workspace.read(cx).following_preview(cx));
-    preview.expect("a preview")
+/// The window's preview, when it has one.
+fn only_preview(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Entity<MarkdownPreview> {
+    let mut previews = cx.update(|_, cx| workspace.read(cx).markdown_previews(cx));
+    assert_eq!(previews.len(), 1);
+    previews.remove(0)
+}
+
+/// The preview with the keyboard.
+fn preview_in_front(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Entity<MarkdownPreview> {
+    let preview = cx.update(|_, cx| workspace.read(cx).active_markdown_preview(cx));
+    preview.expect("a preview in front")
+}
+
+/// Lets the preview follow the Markdown editor in front.
+fn unlocked(
+    preview: &Entity<MarkdownPreview>,
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) {
+    let text = middle(preview, cx);
+    cx.simulate_click(text, Modifiers::none());
+    run("markdown.preview.toggleLock", workspace, cx);
+    assert!(preview.read_with(cx, |preview, _| preview.follows()));
 }
 
 /// The tabs of each island, from left to right. The one with the keyboard has an arrow, another
@@ -208,7 +236,7 @@ fn a_preview_opens_beside_the_editor_or_in_its_island(cx: &mut TestAppContext) {
         let beside = ["main.rs | >README.md", "*Preview README.md"];
         assert_eq!(islands(&workspace, cx), beside);
     }
-    let preview = following(&workspace, cx);
+    let preview = only_preview(&workspace, cx);
     typed("Unsaved. ", cx);
     assert!(shown(&preview, cx).starts_with("Unsaved. # Demo"));
 
@@ -227,37 +255,166 @@ fn a_preview_opens_beside_the_editor_or_in_its_island(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn one_preview_follows_and_a_locked_one_keeps_its_file(cx: &mut TestAppContext) {
+fn each_file_has_a_preview_of_its_own(cx: &mut TestAppContext) {
+    let button = "pane-action-markdown.showPreviewToSide";
+    let project = project();
+    let (workspace, cx) = window(Some(project.root()), options(), cx);
+    opened("README.md", &project, &workspace, cx);
+    click(button, cx);
+    opened("CHANGELOG.md", &project, &workspace, cx);
+    let left = "README.md | >CHANGELOG.md";
+    assert_eq!(islands(&workspace, cx), [left, "*Preview README.md"]);
+    // However often, and by either name, it is asked for.
+    for _ in 0..2 {
+        click(button, cx);
+        let right = "Preview README.md | *Preview CHANGELOG.md";
+        assert_eq!(islands(&workspace, cx), [left, right]);
+        run("markdown.showLockedPreviewToSide", &workspace, cx);
+        assert_eq!(islands(&workspace, cx), [left, right]);
+    }
+
+    // In the editor's island, each right after its editor.
+    keys("shift-cmd-v", cx);
+    let left = "README.md | CHANGELOG.md | >Preview CHANGELOG.md";
+    assert_eq!(islands(&workspace, cx), [left, "*Preview README.md"]);
+    opened("README.md", &project, &workspace, cx);
+    keys("shift-cmd-v", cx);
+    let here = "README.md | >Preview README.md | CHANGELOG.md | Preview CHANGELOG.md";
+    assert_eq!(islands(&workspace, cx), [here]);
+    opened("docs/NOTES.md", &project, &workspace, cx);
+    let here = "README.md | Preview README.md | >NOTES.md | CHANGELOG.md | Preview CHANGELOG.md";
+    assert_eq!(islands(&workspace, cx), [here]);
+}
+
+/// A preview the person dragged into a panel is the file's preview too.
+#[gpui_kit::test]
+fn a_preview_in_a_panel_is_shown_there(cx: &mut TestAppContext) {
+    let project = project();
+    let (workspace, cx) = window(Some(project.root()), options(), cx);
+    let (_, preview) = side_by_side(&project, &workspace, cx);
+    let (id, panel) = (preview.entity_id(), IslandRef::Dock(Dock::Right));
+    cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| {
+            let from = ws.center().panes()[1];
+            ws.move_item(id, from, panel, DropTarget::Center, window, cx);
+            ws.toggle_dock(Dock::Right, window, cx);
+        })
+    });
+    opened("README.md", &project, &workspace, cx);
+    keys("cmd-k v", cx);
+    assert_eq!(islands(&workspace, cx), [">README.md"]);
+    only_preview(&workspace, cx);
+    assert!(cx.update(|_, cx| workspace.read(cx).is_in_sight(id, cx)));
+    keys("shift-cmd-v", cx);
+    let here = "README.md | >Preview README.md";
+    assert_eq!(islands(&workspace, cx), [here]);
+    only_preview(&workspace, cx);
+}
+
+/// The preview beside goes with the editor the person comes to. One they picked by hand stays while
+/// they stay with the same editor.
+#[gpui_kit::test]
+fn the_preview_beside_goes_with_the_editor(cx: &mut TestAppContext) {
+    let project = project();
+    let (workspace, cx) = window(Some(project.root()), options(), cx);
+    let readme = opened("README.md", &project, &workspace, cx);
+    keys("cmd-k v", cx);
+    opened("docs/NOTES.md", &project, &workspace, cx);
+    keys("cmd-k v", cx);
+    let of_readme = "*Preview README.md | Preview NOTES.md";
+    let of_notes = "Preview README.md | *Preview NOTES.md";
+    assert_eq!(islands(&workspace, cx), ["README.md | >NOTES.md", of_notes]);
+
+    opened("README.md", &project, &workspace, cx);
+    assert_eq!(
+        islands(&workspace, cx),
+        [">README.md | NOTES.md", of_readme]
+    );
+    let preview = cx.update(|_, cx| workspace.read(cx).markdown_previews(cx).remove(0));
+    scroll(&readme, 42., cx);
+    let (row, top) = tops(&readme, &preview, cx);
+    assert!((row - 42.).abs() < 1. && (top - row).abs() < 1.);
+
+    // Code, and a file with no preview.
+    opened("src/main.rs", &project, &workspace, cx);
+    let left = "README.md | >main.rs | NOTES.md";
+    assert_eq!(islands(&workspace, cx), [left, of_readme]);
+    opened("CHANGELOG.md", &project, &workspace, cx);
+    let left = "README.md | main.rs | >CHANGELOG.md | NOTES.md";
+    assert_eq!(islands(&workspace, cx), [left, of_readme]);
+    opened("README.md", &project, &workspace, cx);
+
+    // The other preview, picked by hand, stays beside the same editor, also while it is typed in.
+    let text = middle(&preview, cx);
+    cx.simulate_click(text, Modifiers::none());
+    keys("ctrl-2", cx);
+    opened("README.md", &project, &workspace, cx);
+    typed("Words. ", cx);
+    let left = ">README.md | main.rs | CHANGELOG.md | NOTES.md";
+    assert_eq!(islands(&workspace, cx), [left, of_notes]);
+    // And after a restart.
+    keys("cmd-s", cx);
+    let layout = cx.update(|_, cx| workspace.read(cx).serialize_layout(cx));
+    let left = left.replace('>', "*");
+    let after = restarted(&layout, &project, &workspace, cx);
+    assert_eq!(after, [left.as_str(), of_notes]);
+}
+
+/// The layout as a new window, or this one on its folder again, brings it back.
+fn restarted(
+    layout: &WorkspaceLayout,
+    project: &Project,
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Vec<String> {
+    cx.update(|window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.open_project(project.root(), window, cx);
+            ws.apply_layout(layout, project.root(), window, cx);
+        });
+    });
+    islands(workspace, cx)
+}
+
+/// A click into another island comes to its editor too.
+#[gpui_kit::test]
+fn an_unlocked_preview_follows_a_click_into_another_island(cx: &mut TestAppContext) {
     let project = project();
     let (workspace, cx) = window(Some(project.root()), options(), cx);
     let readme = opened("README.md", &project, &workspace, cx);
     run("workbench.action.splitEditor", &workspace, cx);
     opened("CHANGELOG.md", &project, &workspace, cx);
     keys("shift-cmd-v", cx);
+    run("markdown.preview.toggleLock", &workspace, cx);
     let right = "README.md | CHANGELOG.md | >Preview CHANGELOG.md";
     assert_eq!(islands(&workspace, cx), ["*README.md", right]);
-
-    // A click into the other island: it shows that file and scrolls with that editor.
     let text = readme.read_with(cx, |editor, cx| editor.position_for_offset(0, cx));
     let text = text.expect("the first line is in sight") + point(px(2.), px(5.));
     cx.simulate_click(text, Modifiers::none());
     let right = "README.md | CHANGELOG.md | *Preview README.md";
     assert_eq!(islands(&workspace, cx), [">README.md", right]);
-    let preview = following(&workspace, cx);
-    scroll(&readme, 42., cx);
-    let (row, top) = tops(&readme, &preview, cx);
-    assert!((row - 42.).abs() < 1. && (top - row).abs() < 1.);
+}
 
-    // One locked preview for a file, however often it is asked for.
-    for _ in 0..2 {
-        run("markdown.showLockedPreviewToSide", &workspace, cx);
-        let right = "README.md | CHANGELOG.md | Preview README.md | *[Preview] README.md";
-        assert_eq!(islands(&workspace, cx), [">README.md", right]);
-    }
-    // Another Markdown file, code, and the terminal.
-    let right = "README.md | CHANGELOG.md | Preview NOTES.md | *[Preview] README.md";
-    opened("docs/NOTES.md", &project, &workspace, cx);
+#[gpui_kit::test]
+fn an_unlocked_preview_follows_the_markdown_editor(cx: &mut TestAppContext) {
+    let project = project();
+    let (workspace, cx) = window(Some(project.root()), options(), cx);
+    let (_, preview) = side_by_side(&project, &workspace, cx);
+    let icon = |preview: &Entity<MarkdownPreview>, cx: &mut VisualTestContext| {
+        preview.read_with(cx, |preview, cx| preview.tab_icon(cx))
+    };
+    let book = icon(&preview, cx);
+    unlocked(&preview, &workspace, cx);
+    assert_ne!(icon(&preview, cx), book);
+
+    // Another Markdown file, its own scroll too, then code and the terminal.
+    opened("README.md", &project, &workspace, cx);
+    let notes = opened("docs/NOTES.md", &project, &workspace, cx);
+    let right = "*Preview NOTES.md";
     assert_eq!(islands(&workspace, cx), ["README.md | >NOTES.md", right]);
+    scroll(&notes, 42., cx);
+    let (row, top) = tops(&notes, &preview, cx);
+    assert!((row - 42.).abs() < 1. && (top - row).abs() < 1.);
     opened("src/main.rs", &project, &workspace, cx);
     let left = "README.md | NOTES.md | >main.rs";
     assert_eq!(islands(&workspace, cx), [left, right]);
@@ -266,32 +423,47 @@ fn one_preview_follows_and_a_locked_one_keeps_its_file(cx: &mut TestAppContext) 
     assert_eq!(islands(&workspace, cx), [left, right]);
     keys("ctrl-`", cx);
 
-    // The one that follows is locked, another takes its place, and goes when it follows again.
-    let mut previews = cx.update(|_, cx| workspace.read(cx).markdown_previews(cx));
-    previews.retain(|preview| preview.read_with(cx, |preview, _| preview.is_locked()));
-    assert_eq!(previews.len(), 1);
-    let locked = middle(&previews[0], cx);
-    cx.simulate_click(locked, Modifiers::none());
-    keys("ctrl-3", cx);
-    run("markdown.preview.toggleLock", &workspace, cx);
-    let right = "README.md | CHANGELOG.md | >[Preview] NOTES.md | [Preview] README.md";
-    assert_eq!(islands(&workspace, cx), [left, right]);
-    keys("ctrl-2", cx);
+    // It is the preview of the file it shows. The file gets one of its own when that is asked for.
+    opened("README.md", &project, &workspace, cx);
     keys("cmd-k v", cx);
-    let right = "README.md | >CHANGELOG.md | [Preview] NOTES.md | [Preview] README.md";
-    let third = "*Preview CHANGELOG.md";
-    assert_eq!(islands(&workspace, cx), [left, right, third]);
-    keys("ctrl-3", cx);
-    run("markdown.preview.toggleLock", &workspace, cx);
-    let right = "README.md | CHANGELOG.md | >Preview NOTES.md | [Preview] README.md";
+    let left = ">README.md | NOTES.md | main.rs";
+    assert_eq!(islands(&workspace, cx), [left, "*Preview README.md"]);
+    run("markdown.showLockedPreviewToSide", &workspace, cx);
+    let right = "Preview README.md | *Preview README.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
+    opened("docs/NOTES.md", &project, &workspace, cx);
+    let left = "README.md | >NOTES.md | main.rs";
+    let right = "*Preview NOTES.md | Preview README.md";
     assert_eq!(islands(&workspace, cx), [left, right]);
 
-    // Another file gets a locked preview of its own.
-    keys("ctrl-2", cx);
+    // Another one follows: the first goes. Locked again, it keeps its file.
+    let own = cx.update(|_, cx| workspace.read(cx).markdown_previews(cx).remove(1));
+    opened("README.md", &project, &workspace, cx);
     run("markdown.showLockedPreviewToSide", &workspace, cx);
-    let right = "README.md | >CHANGELOG.md | Preview CHANGELOG.md | [Preview] README.md";
-    let third = "*[Preview] CHANGELOG.md";
-    assert_eq!(islands(&workspace, cx), [left, right, third]);
+    unlocked(&own, &workspace, cx);
+    let left = "*README.md | NOTES.md | main.rs";
+    assert_eq!(islands(&workspace, cx), [left, ">Preview README.md"]);
+    run("markdown.preview.toggleLock", &workspace, cx);
+    assert_eq!(icon(&own, cx), book);
+    opened("docs/NOTES.md", &project, &workspace, cx);
+    let left = "README.md | >NOTES.md | main.rs";
+    assert_eq!(islands(&workspace, cx), [left, "*Preview README.md"]);
+
+    // One that is locked on a file with a preview of its own takes its place.
+    keys("cmd-k v", cx);
+    let notes = cx.update(|_, cx| workspace.read(cx).markdown_previews(cx).remove(1));
+    laid_out(cx);
+    unlocked(&notes, &workspace, cx);
+    opened("README.md", &project, &workspace, cx);
+    let left = ">README.md | NOTES.md | main.rs";
+    let right = "Preview README.md | *Preview README.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
+    let text = middle(&notes, cx);
+    cx.simulate_click(text, Modifiers::none());
+    run("markdown.preview.toggleLock", &workspace, cx);
+    let left = "*README.md | NOTES.md | main.rs";
+    assert_eq!(islands(&workspace, cx), [left, ">Preview README.md"]);
+    assert_eq!(only_preview(&workspace, cx), notes);
 }
 
 #[gpui_kit::test]
@@ -319,8 +491,11 @@ fn show_source_finds_the_files_editor_or_opens_it(cx: &mut TestAppContext) {
 
     // A file that a preview's link opened first has git's change bars in its editor too.
     click_block(0, 1, &preview, cx);
+    let preview = preview_in_front(&workspace, cx);
+    run("markdown.showSource", &workspace, cx);
     let left = "main.rs | README.md | >NOTES.md";
-    assert_eq!(source(cx), [left, "*Preview NOTES.md"]);
+    let right = "Preview README.md | *Preview NOTES.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
     let editor = active_editor(&workspace, cx);
     assert!(editor.read_with(cx, |item, _| item.gutter().is_some()));
     typed("Unsaved. ", cx);
@@ -368,7 +543,7 @@ fn the_editor_and_its_preview_scroll_together(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_preview_follows_its_links(cx: &mut TestAppContext) {
+fn a_preview_opens_its_links(cx: &mut TestAppContext) {
     let project = project();
     project.write(
         "README.md",
@@ -380,7 +555,9 @@ fn a_preview_follows_its_links(cx: &mut TestAppContext) {
     let (workspace, cx) = window(Some(project.root()), options(), cx);
     let (_, preview) = side_by_side(&project, &workspace, cx);
     let same = ["*README.md", ">Preview README.md"];
-    let notes = ["*README.md", ">Preview NOTES.md"];
+    // The notes' own preview, the same one the second time.
+    let notes = ["*README.md", "Preview README.md | >Preview NOTES.md"];
+    let code = "Preview README.md | >main.rs | Preview NOTES.md";
     let site = Some("https://tryglint.dev");
     for (link, after, web) in [
         (0, same, None),
@@ -389,9 +566,11 @@ fn a_preview_follows_its_links(cx: &mut TestAppContext) {
         (3, same, site),
         (4, notes, site),
         (5, notes, site),
-        (6, ["*README.md", "Preview README.md | >main.rs"], site),
+        (6, ["*README.md", code], site),
     ] {
         opened("README.md", &project, &workspace, cx);
+        keys("cmd-k v", cx);
+        laid_out(cx);
         click_block(link, 1, &preview, cx);
         assert_eq!(islands(&workspace, cx), after, "link {link}");
         assert_eq!(cx.opened_url().as_deref(), web, "link {link}");
@@ -400,11 +579,26 @@ fn a_preview_follows_its_links(cx: &mut TestAppContext) {
     let line = code.read_with(cx, |editor, cx| editor.cursor_position(cx).0);
     assert_eq!(line, 2);
 
-    settings(r#"{"markdown.preview.openMarkdownLinks": "inEditor"}"#, cx);
+    // One that follows shows the notes itself.
     opened("README.md", &project, &workspace, cx);
     keys("cmd-k v", cx);
+    laid_out(cx);
+    unlocked(&preview, &workspace, cx);
     click_block(4, 1, &preview, cx);
-    let after = ["README.md | >NOTES.md", "*Preview NOTES.md | main.rs"];
+    let after = [
+        "*README.md",
+        ">Preview NOTES.md | main.rs | Preview NOTES.md",
+    ];
+    assert_eq!(islands(&workspace, cx), after);
+
+    settings(r#"{"markdown.preview.openMarkdownLinks": "inEditor"}"#, cx);
+    opened("README.md", &project, &workspace, cx);
+    laid_out(cx);
+    click_block(4, 1, &preview, cx);
+    let after = [
+        "README.md | >NOTES.md",
+        "*Preview NOTES.md | main.rs | Preview NOTES.md",
+    ];
     assert_eq!(islands(&workspace, cx), after);
 }
 
@@ -418,8 +612,9 @@ fn a_link_to_a_heading_shows_it_in_a_file_open_or_not(cx: &mut TestAppContext) {
     let notes = format!("{}## Second\n\n{}", long("Notes"), long("More"));
     project.write("docs/NOTES.md", notes);
     let (workspace, cx) = window(Some(project.root()), options(), cx);
-    let (_, preview) = side_by_side(&project, &workspace, cx);
+    let (_, readme) = side_by_side(&project, &workspace, cx);
     let at_the_top = |heading: usize, cx: &mut VisualTestContext| {
+        let preview = preview_in_front(&workspace, cx);
         let bounds = block(heading, &preview, cx);
         let view = preview.read_with(cx, |preview, cx| {
             let list = preview.text_state().read(cx).list_state();
@@ -427,16 +622,21 @@ fn a_link_to_a_heading_shows_it_in_a_file_open_or_not(cx: &mut TestAppContext) {
         });
         bounds.top() == view.top()
     };
-    for open_too in [false, true] {
-        if open_too {
+    // The notes' preview is opened by the link, is there already, and has its file open too.
+    for time in 0..3 {
+        if time == 2 {
             opened("docs/NOTES.md", &project, &workspace, cx);
             opened("README.md", &project, &workspace, cx);
         }
-        click_block(0, 1, &preview, cx);
-        assert!(at_the_top(61, cx), "Second, its file open: {open_too}");
+        keys("cmd-k v", cx);
+        laid_out(cx);
+        click_block(0, 1, &readme, cx);
+        assert!(at_the_top(61, cx), "Second, time {time}");
         opened("README.md", &project, &workspace, cx);
     }
-    click_block(1, 1, &preview, cx);
+    keys("cmd-k v", cx);
+    laid_out(cx);
+    click_block(1, 1, &readme, cx);
     assert!(at_the_top(63, cx), "Later");
 }
 
@@ -451,7 +651,7 @@ fn a_new_text_in_the_preview_never_moves_the_editor(cx: &mut TestAppContext) {
     scroll(&readme, 42., cx);
     keys("cmd-k v", cx);
     laid_out(cx);
-    let preview = following(&workspace, cx);
+    let preview = only_preview(&workspace, cx);
     let (row, top) = tops(&readme, &preview, cx);
     assert!(
         close(row, 42.) && close(top, 42.),
@@ -467,7 +667,9 @@ fn a_new_text_in_the_preview_never_moves_the_editor(cx: &mut TestAppContext) {
     scroll(&readme, 110., cx);
     let (row, top) = tops(&readme, &preview, cx);
     assert!(close(row, 110.) && top > 60., "at the end: {row} and {top}");
-    // Another file, and back.
+    // Another file, and back, in a preview that follows.
+    unlocked(&preview, &workspace, cx);
+    opened("README.md", &project, &workspace, cx);
     let notes = opened("docs/NOTES.md", &project, &workspace, cx);
     scroll(&notes, 100., cx);
     opened("README.md", &project, &workspace, cx);
@@ -524,30 +726,49 @@ fn double_click_goes_to_source(cx: &mut TestAppContext) {
 fn previews_survive_a_restart(cx: &mut TestAppContext) {
     let project = project();
     let (workspace, cx) = window(Some(project.root()), options(), cx);
+    let (_, preview) = side_by_side(&project, &workspace, cx);
+    unlocked(&preview, &workspace, cx);
     opened("README.md", &project, &workspace, cx);
     run("markdown.showLockedPreviewToSide", &workspace, cx);
     opened("CHANGELOG.md", &project, &workspace, cx);
-    keys("cmd-k v", cx);
     let layout = cx.update(|_, cx| workspace.read(cx).serialize_layout(cx));
-    let restart = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| {
-            workspace.update(cx, |ws, cx| {
-                ws.open_project(project.root(), window, cx);
-                ws.apply_layout(&layout, project.root(), window, cx);
-            });
-        });
-        islands(&workspace, cx)
+    let restart = |layout: &WorkspaceLayout, cx: &mut VisualTestContext| {
+        restarted(layout, &project, &workspace, cx)
     };
-    let before = [
-        "README.md | >CHANGELOG.md",
-        "[Preview] README.md | *Preview CHANGELOG.md",
-    ];
-    assert_eq!(islands(&workspace, cx), before);
+    let left = "README.md | >CHANGELOG.md";
+    let right = "*Preview CHANGELOG.md | Preview README.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
     // Nothing gave the keyboard to a tab yet.
-    let before = before.map(|tabs| tabs.replace('>', "*"));
-    assert_eq!(restart(cx), before);
+    let left = "README.md | *CHANGELOG.md";
+    assert_eq!(restart(&layout, cx), [left, right]);
+    // The first one follows still, the other keeps its file.
+    opened("docs/NOTES.md", &project, &workspace, cx);
+    let left = "README.md | CHANGELOG.md | >NOTES.md";
+    let right = "*Preview NOTES.md | Preview README.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
     std::fs::remove_file(project.path("CHANGELOG.md")).expect("the file goes");
-    assert_eq!(restart(cx), ["*README.md", "*[Preview] README.md"]);
+    let gone = ["*README.md", "*Preview README.md"];
+    assert_eq!(restart(&layout, cx), gone);
+
+    // Up to 0.13 every preview followed, unless it was locked: what such a version kept belongs to
+    // its file now.
+    let text = serde_json::to_string(&layout).expect("a layout");
+    assert_eq!(text.matches(r#""follows":true"#).count(), 1);
+    let text = text.replace(r#""follows":true"#, r#""locked":false"#);
+    // One that followed on a file that had a locked one is the same preview twice.
+    let twice = text.replace("CHANGELOG.md", "README.md");
+    let layout = serde_json::from_str(&twice).expect("a layout");
+    restart(&layout, cx);
+    only_preview(&workspace, cx);
+    let text = text.replace("CHANGELOG.md", "docs/NOTES.md");
+    let layout = serde_json::from_str(&text).expect("a layout");
+    let right = "*Preview NOTES.md | Preview README.md";
+    assert_eq!(restart(&layout, cx), ["README.md | *NOTES.md", right]);
+    opened("src/main.rs", &project, &workspace, cx);
+    opened("README.md", &project, &workspace, cx);
+    let left = ">README.md | NOTES.md | main.rs";
+    let right = "Preview NOTES.md | *Preview README.md";
+    assert_eq!(islands(&workspace, cx), [left, right]);
 }
 
 /// Edit's Select All and Copy act on the preview in front.
@@ -575,7 +796,7 @@ fn dont_save_discards_edits_a_preview_shows(cx: &mut TestAppContext) {
     let (workspace, cx) = window(Some(project.root()), options(), cx);
     opened("CHANGELOG.md", &project, &workspace, cx);
     keys("cmd-k v", cx);
-    let preview = following(&workspace, cx);
+    let preview = only_preview(&workspace, cx);
     typed("Unsaved. ", cx);
     assert!(shown(&preview, cx).starts_with("Unsaved. "));
     keys("cmd-w", cx);

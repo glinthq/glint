@@ -939,8 +939,8 @@ fn files_follows_the_file_in_front_and_saves_it(cx: &mut TestAppContext) {
 }
 
 /// The menu of a guest Markdown file opens its preview beside it, in this window, and the keyboard
-/// stays in the text. The preview follows to a file of another folder, and a link from the root is
-/// of that folder then.
+/// stays in the text. A preview let to follow goes to a file of another folder, and a link from the
+/// root is of that folder then.
 #[gpui_kit::test]
 fn a_guests_markdown_preview_opens_from_the_menu_and_resolves_in_its_folder(
     cx: &mut TestAppContext,
@@ -974,6 +974,8 @@ fn a_guests_markdown_preview_opens_from_the_menu_and_resolves_in_its_folder(
     assert!(here.has_keyboard(&editor));
     assert_eq!(cx.windows().len(), 1);
 
+    here.cx
+        .update(|_, cx| preview.update(cx, |preview, cx| preview.set_follows(true, cx)));
     here.chat_of(second.root());
     here.open(&second.path("b.md"));
     shows("# Beta", &second, &mut here);

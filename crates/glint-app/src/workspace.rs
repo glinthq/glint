@@ -5003,6 +5003,10 @@ impl Workspace {
         if let Some(active) = panes_in_order.get(layout.active_pane).copied() {
             self.active_pane = active;
         }
+        // The previews stay as they were kept: the editor in front is no other one than before.
+        if let Some(editor) = self.active_markdown_editor(cx) {
+            self.note_markdown_editor(&editor);
+        }
         // Restore recency for the finder.
         if let Some(project) = &self.project {
             let files = layout.recent_files.clone();
@@ -5183,13 +5187,13 @@ impl Workspace {
                     let item = self.new_board_item(window, cx);
                     (Box::new(item) as Box<dyn ItemHandle>, false)
                 }
-                SerializedItem::MarkdownPreview { path, locked } => {
+                SerializedItem::MarkdownPreview { path, follows } => {
                     let path = if Path::new(path).is_absolute() {
                         PathBuf::from(path)
                     } else {
                         root.join(path)
                     };
-                    match self.restore_markdown_preview(&path, *locked, window, cx) {
+                    match self.restore_markdown_preview(&path, *follows, window, cx) {
                         Some(item) => (item, false),
                         None => continue,
                     }
