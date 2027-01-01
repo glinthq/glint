@@ -75,6 +75,8 @@ pub struct GlintExtensions {
     dir: Option<PathBuf>,
     /// What the record lists, read or not.
     listed: Arc<Vec<glint_extensions::glint::Listed>>,
+    /// One shared, lazily compiled language per selectable grammar.
+    grammars: Vec<Grammar>,
     /// The number of the [`Reading`] that `listed` is from.
     taken: u64,
     /// Given by [`set_glint_extensions`]: never read from disk.
@@ -145,6 +147,7 @@ pub fn set_glint_extensions(
         .map_or(0, |state| state.generation);
     cx.set_global(GlintExtensions {
         dir: None,
+        grammars: pack_languages(&listed),
         listed: Arc::new(listed),
         taken: 0,
         fixed: true,
@@ -175,6 +178,80 @@ pub fn glint_extensions(cx: &App) -> Arc<Vec<glint_extensions::glint::Listed>> {
     cx.try_global::<GlintExtensions>()
         .map(|state| state.listed.clone())
         .unwrap_or_default()
+}
+
+/// A selectable language and the literal file names and suffixes it claims.
+pub struct Grammar {
+    extension: String,
+    /// The shared grammar. Its patterns are compiled only on a worker's first parse.
+    pub language: Arc<glint_syntax::textmate::Language>,
+    /// The file association rules from the manifest.
+    pub files: glint_extensions::glint::manifest::GrammarLanguage,
+}
+
+fn pack_languages(listed: &[Listed]) -> Vec<Grammar> {
+    let mut out = Vec::new();
+    for extension in listed
+        .iter()
+        .filter_map(|entry| entry.extension.as_ref().ok())
+    {
+        let manifest = &extension.manifest;
+        if manifest.grammars.is_empty() {
+            continue;
+        }
+        // An index lists the declarations only. All sources come from the checked folder
+        // in this one scan, including embedded grammars that never get a picker row.
+        let Some(sources) = manifest
+            .grammars
+            .iter()
+            .map(|g| g.source.clone())
+            .collect::<Option<Arc<[_]>>>()
+        else {
+            continue;
+        };
+        for grammar in &manifest.grammars {
+            let Some(files) = &grammar.language else {
+                continue;
+            };
+            out.push(Grammar {
+                extension: manifest.id.clone(),
+                language: glint_syntax::textmate::Language::new(
+                    files.id.clone(),
+                    files.label.clone(),
+                    glint_syntax::textmate::Comments {
+                        line: files.comments.line.clone(),
+                        block: files.comments.block.clone(),
+                    },
+                    grammar.scope_name.clone(),
+                    sources.clone(),
+                ),
+                files: files.clone(),
+            });
+        }
+    }
+    out
+}
+
+/// Grammars installed and enabled for this folder, in installation order.
+pub fn grammars<'a>(root: Option<&Path>, cx: &'a App) -> Vec<&'a Grammar> {
+    enabled_grammars(&disabled_for(root, cx), cx)
+}
+
+/// The grammars available in a folder whose exclusions the caller already holds.
+pub fn enabled_grammars<'a>(disabled: &Disabled, cx: &'a App) -> Vec<&'a Grammar> {
+    let Some(state) = cx
+        .try_global::<GlintExtensions>()
+        .filter(|s| !s.grammars.is_empty())
+    else {
+        return Vec::new();
+    };
+    state
+        .grammars
+        .iter()
+        .filter(|item| {
+            !disabled.contains(&item.extension) && !state.removing.contains(&item.extension)
+        })
+        .collect()
 }
 
 /// One reading of the extensions on disk ([`read_installed`]).
@@ -220,6 +297,7 @@ pub fn glint_extensions_read(reading: Reading, cx: &mut App) {
     let state = cx.global_mut::<GlintExtensions>();
     state.pending = false;
     state.taken = number;
+    state.grammars = pack_languages(&listed);
     state.listed = Arc::new(listed);
     state
         .removing

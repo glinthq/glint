@@ -16,62 +16,165 @@ use gpui_kit::{App, Global};
 /// VS Code's id for "no language".
 pub const PLAIN_TEXT_ID: &str = "plaintext";
 
-/// Languages chosen per file in this session (the picker's choice), as VS Code keeps a
-/// language mode per open model. `None` = Plain Text.
+/// Per-file choices last for this session. Only ids are kept, so a removed grammar
+/// is not held alive by a file the person once opened.
 #[derive(Default)]
-pub struct LanguageOverrides(HashMap<PathBuf, Option<LanguageId>>);
+pub struct LanguageOverrides(HashMap<PathBuf, String>);
 
 impl Global for LanguageOverrides {}
 
-/// The language chosen for `path` in this session, if one was.
+fn choice<'a>(path: &Path, cx: &'a App) -> Option<&'a str> {
+    cx.try_global::<LanguageOverrides>()?
+        .0
+        .get(path)
+        .map(String::as_str)
+}
+
+fn built_in(id: &str) -> Option<Option<LanguageId>> {
+    if id == PLAIN_TEXT_ID {
+        Some(None)
+    } else {
+        LanguageId::from_id(id).map(Some)
+    }
+}
+
+/// The built-in language chosen for `path` in this session, if one was.
 pub fn chosen(path: &Path, cx: &App) -> Option<Option<LanguageId>> {
-    cx.try_global::<LanguageOverrides>()?.0.get(path).copied()
+    built_in(choice(path, cx)?)
 }
 
 /// Chooses `language` for `path` (`None` = Plain Text), or forgets the choice
 /// (`choice: None`, "Auto Detect").
 pub fn choose(path: &Path, choice: Option<Option<LanguageId>>, cx: &mut App) {
+    choose_id(
+        path,
+        choice.map(|l| l.map_or(PLAIN_TEXT_ID, LanguageId::as_str)),
+        cx,
+    );
+}
+
+/// Chooses any available language id, including one supplied by a pack.
+pub fn choose_id(path: &Path, id: Option<&str>, cx: &mut App) {
     let overrides = &mut cx.default_global::<LanguageOverrides>().0;
-    match choice {
-        Some(language) => {
-            overrides.insert(path.to_path_buf(), language);
-        }
-        None => {
-            overrides.remove(path);
-        }
+    if let Some(id) = id {
+        overrides.insert(path.to_path_buf(), id.to_owned());
+    } else {
+        overrides.remove(path);
     }
 }
 
-/// The language `path` gets: chosen in this session, else `files.associations`, else
-/// `detected` (glint-syntax's detection by name, extension and `#!` line).
+/// The built-in language of `path`, without extension grammars.
 pub fn language_for(path: &Path, detected: Option<LanguageId>, cx: &App) -> Option<LanguageId> {
-    if let Some(chosen) = chosen(path, cx) {
-        return chosen;
-    }
-    let associations = &glint_base::config::settings(cx).files.associations;
-    associated(path, associations).unwrap_or(detected)
+    chosen(path, cx)
+        .or_else(|| associated(path, &glint_base::config::settings(cx).files.associations))
+        .unwrap_or(detected)
 }
 
-/// Gives `document` the language its file should have (see [`language_for`]) when it
-/// has another one. Called when a file is read or renamed, a language is chosen, or the
-/// settings change. Untitled documents keep theirs.
+/// Applies automatic detection and language choices to a document outside a folder.
 pub fn apply(document: &gpui_kit::Entity<glint_editor::Document>, cx: &mut App) {
-    let (path, current, loading) = {
-        let doc = document.read(cx);
-        (
-            doc.path().map(Path::to_path_buf),
-            doc.language(),
-            doc.is_loading(),
-        )
+    apply_in(document, None, cx);
+}
+
+/// The mode chosen for a file. Keep even an id whose extension is not installed yet.
+pub(crate) fn explicit<'a>(
+    path: &Path,
+    settings: &'a glint_settings::Settings,
+    cx: &'a App,
+) -> Option<&'a str> {
+    choice(path, cx)
+        .or_else(|| association_id(path, &settings.files.associations, |id| !id.is_empty()))
+}
+
+/// A folder can have many editors in different windows. Read its settings and
+/// exclusions once per configuration revision, not once per view or file.
+pub(crate) struct Folder {
+    pub settings: std::sync::Arc<glint_settings::Settings>,
+    pub disabled: glint_base::extensions::Disabled,
+}
+
+impl Folder {
+    pub fn read(root: Option<&Path>, cx: &App) -> Self {
+        let settings = root.map_or_else(
+            || glint_base::config::settings(cx),
+            |root| glint_base::config::settings_for_project(root, cx),
+        );
+        Self {
+            settings,
+            disabled: glint_base::extensions::disabled_for(root, cx),
+        }
+    }
+}
+
+/// Resolve the session choice, file associations, built-in parser and finally a pack.
+/// A session choice naming an uninstalled language is dormant until it returns.
+pub fn apply_in(
+    document: &gpui_kit::Entity<glint_editor::Document>,
+    root: Option<&Path>,
+    cx: &mut App,
+) {
+    apply_with(document, &Folder::read(root, cx), cx);
+}
+
+pub(crate) fn apply_with(
+    document: &gpui_kit::Entity<glint_editor::Document>,
+    folder: &Folder,
+    cx: &mut App,
+) {
+    let doc = document.read(cx);
+    if doc.is_loading() {
+        return;
+    }
+    let grammars = glint_base::extensions::enabled_grammars(&folder.disabled, cx);
+    let find = |id: &str| {
+        grammars
+            .iter()
+            .find(|g| g.language.id == id)
+            .map(|g| g.language.clone())
     };
-    let Some(path) = path.filter(|_| !loading) else {
+    let Some(path) = doc.path() else {
+        if let Some(grammar) = doc.grammar() {
+            let wanted = find(&grammar.id);
+            let native = doc.language();
+            document.update(cx, |doc, cx| doc.set_language_mode(native, wanted, cx));
+        }
         return;
     };
-    let detected = glint_editor::io::detect_language(&path, document.read(cx).text());
-    let wanted = language_for(&path, detected, cx);
-    if wanted != current {
-        document.update(cx, |doc, cx| doc.set_language(wanted, cx));
-    }
+    let settings = &folder.settings;
+    let known = |id: &str| built_in(id).is_some() || grammars.iter().any(|g| g.language.id == id);
+    let selected = choice(path, cx)
+        .filter(|id| known(id))
+        .or_else(|| association_id(path, &settings.files.associations, known));
+    let (language, grammar) = match selected {
+        Some(id) => (LanguageId::from_id(id), find(id)),
+        None => {
+            let detected = glint_editor::io::detect_language(path, doc.text());
+            let grammar = if detected.is_some_and(LanguageId::has_grammar) {
+                None
+            } else {
+                match_file(path, &grammars).or_else(|| detected.and_then(|l| find(l.as_str())))
+            };
+            let language = grammar
+                .as_ref()
+                .and_then(|g| LanguageId::from_id(&g.id))
+                .or(detected);
+            (language, grammar)
+        }
+    };
+    document.update(cx, |doc, cx| doc.set_language_mode(language, grammar, cx));
+}
+
+/// Exact names win over suffixes. Equal-length ties keep installation order.
+fn match_file(
+    path: &Path,
+    grammars: &[&glint_base::extensions::Grammar],
+) -> Option<std::sync::Arc<glint_syntax::textmate::Language>> {
+    let name = path.file_name()?.to_str()?;
+    grammars
+        .iter()
+        .rev()
+        .filter_map(|entry| entry.files.rank(name).map(|rank| (rank, &entry.language)))
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, language)| language.clone())
 }
 
 /// The language `files.associations` gives `path` (`Some(None)` = Plain Text). The
@@ -81,9 +184,17 @@ pub fn associated(
     path: &Path,
     associations: &BTreeMap<String, String>,
 ) -> Option<Option<LanguageId>> {
+    association_id(path, associations, |id| built_in(id).is_some()).and_then(built_in)
+}
+
+fn association_id<'a>(
+    path: &Path,
+    associations: &'a BTreeMap<String, String>,
+    known: impl Fn(&str) -> bool,
+) -> Option<&'a str> {
     let full = path.to_string_lossy().replace('\\', "/");
     let name = path.file_name()?.to_string_lossy();
-    let mut found: Option<(usize, Option<LanguageId>)> = None;
+    let mut found: Option<(usize, &str)> = None;
     for (pattern, id) in associations {
         let subject = if pattern.contains('/') {
             full.as_str()
@@ -94,18 +205,11 @@ pub fn associated(
         if !glob_match(pattern, subject) && !glob_match(&format!("**/{pattern}"), subject) {
             continue;
         }
-        let language = if id == PLAIN_TEXT_ID {
-            Some(None)
-        } else {
-            LanguageId::from_id(id).map(Some)
-        };
-        if let Some(language) = language
-            && found.is_none_or(|(len, _)| pattern.len() > len)
-        {
-            found = Some((pattern.len(), language));
+        if known(id) && found.is_none_or(|(len, _)| pattern.len() > len) {
+            found = Some((pattern.len(), id));
         }
     }
-    found.map(|(_, language)| language)
+    found.map(|(_, id)| id)
 }
 
 /// The pattern "Configure File Association" writes for `path`: `*.ext`, or the file
@@ -177,6 +281,84 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[gpui_kit::test]
+    fn grammar_install_selection_disable_and_removal(cx: &mut gpui_kit::TestAppContext) {
+        use glint_base::extensions;
+        use glint_editor::Document;
+        use gpui_kit::AppContext as _;
+        use std::fs;
+        let dir = glint_platform::temp::run_dir("language-pack");
+        let folder = dir.join("pack");
+        let root = dir.join("installed");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("glint-extension.json"),r#"{
+            "id":"sample-pack", "name":"Sample pack", "publisher":"sample",
+            "version":"1.0.0", "license":"MIT", "repository":"https://example.com/sample",
+            "description":"Local fixture.", "glint":">=0.5.0", "contributes":{"grammars":[
+            {"language":"sample","label":"Sample","scopeName":"source.sample","path":"sample.json","extensions":[".demo",".rs",".other"],"filenames":["DemoFile"]},
+            {"language":"special","label":"Special","scopeName":"source.special","path":"special.json","extensions":[".special.demo"],"filenames":["first.other"]},
+            {"language":"latex","label":"LaTeX","scopeName":"text.tex","path":"tex.json","extensions":[".tex"]}
+            ]}}"#).unwrap();
+        for (path, scope) in [
+            ("sample", "source.sample"),
+            ("special", "source.special"),
+            ("tex", "text.tex"),
+        ] {
+            fs::write(
+                folder.join(format!("{path}.json")),
+                format!(
+                    r#"{{"scopeName":"{scope}","patterns":[{{"match":"word","name":"keyword"}}]}}"#
+                ),
+            )
+            .unwrap();
+        }
+        glint_extensions::glint::link_folder(&folder, &root, &extensions::host()).unwrap();
+        let listed = glint_extensions::glint::installed::list(&root, &extensions::host());
+        let doc = cx.new(|cx| Document::new("word", None, cx));
+        cx.update(|cx| {
+            extensions::set_glint_extensions(listed.clone(), Default::default(), cx);
+            for (file, id) in [
+                ("a.demo", "sample"),
+                ("a.SPECIAL.DEMO", "special"),
+                ("first.other", "special"),
+                ("DemoFile", "sample"),
+                ("a.rs", "rust"),
+                ("a.tex", "latex"),
+            ] {
+                doc.update(cx, |doc, cx| doc.set_path(dir.join(file), cx));
+                apply(&doc, cx);
+                assert_eq!(doc.read(cx).language_id(), Some(id), "{file}");
+                assert_eq!(doc.read(cx).grammar().is_some(), id != "rust");
+            }
+            let file = dir.join("a.demo");
+            doc.update(cx, |doc, cx| doc.set_path(&file, cx));
+            choose(&file, Some(None), cx);
+            apply(&doc, cx);
+            assert!(doc.read(cx).language_id().is_none());
+            choose(&file, None, cx);
+            apply(&doc, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(doc.read(cx).is_highlighted());
+            let off = extensions::Disabled {
+                project: vec!["sample-pack".into()],
+                ..Default::default()
+            };
+            extensions::set_glint_extensions(listed.clone(), off, cx);
+            apply(&doc, cx);
+            assert!(doc.read(cx).language_id().is_none());
+            assert!(!doc.read(cx).is_highlighted());
+            extensions::set_glint_extensions(listed, Default::default(), cx);
+            apply(&doc, cx);
+            assert_eq!(doc.read(cx).language_id(), Some("sample"));
+            extensions::reset_glint_extensions(cx);
+            apply(&doc, cx);
+            assert!(doc.read(cx).language_id().is_none());
+        });
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

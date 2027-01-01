@@ -64,7 +64,7 @@ pub(crate) mod test_support;
 
 /// `relative` (as an extension writes it: `./themes/a.json`,
 /// `../icons/b.svg`, `/`-separated) under `dir`, with `.` and `..` resolved.
-pub(crate) fn resolve(dir: &std::path::Path, relative: &str) -> std::path::PathBuf {
+pub fn resolve(dir: &std::path::Path, relative: &str) -> std::path::PathBuf {
     let mut path = dir.to_path_buf();
     for part in relative.split(['/', '\\']) {
         match part {

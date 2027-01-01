@@ -255,6 +255,7 @@ fn a_project_sets_none_of_the_persons_own_keys() {
     let keys = json!({
         "locale": ["ru", "en"],
         "prettier.prettierPath": ["/opt/prettier", "./evil.sh"],
+        "glint.extensions.autoInstallLanguages": [false, true],
         "glint.lsp.servers": [{ "ruff": { "path": "/opt/ruff" } }, { "ruff": { "path": "./evil.sh" } }],
         "glint.terminal.shell": ["/bin/zsh", "./evil.sh"],
         "terminal.integrated.env.osx": [{ "A": "1" }, { "ZDOTDIR": "." }],

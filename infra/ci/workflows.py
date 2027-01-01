@@ -6,6 +6,7 @@ runners have Ruby. An `if:`, a `runs-on` and the like are evaluated for a run de
 GitHub gives it, with the part of its expression language that the workflows use.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -103,13 +104,14 @@ def steps_that_run(job, run, fails=None):
 
 
 def jobs_that_run(workflow, run, fails=None):
-    """The ids of the jobs that run when the job `fails` does fail: a job waits for those it needs."""
+    """The ids of the jobs that run when the job `fails` does fail: a job waits for those it needs, and
+    runs without them only when its `if:` asks how they ended."""
     ran = set()
     for _ in workflow["jobs"]:
         for job_id, job in workflow["jobs"].items():
             needs = job.get("needs", [])
             needs = {needs} if isinstance(needs, str) else set(needs)
-            if needs <= ran - {fails} and holds(job.get("if"), run):
+            if holds(job.get("if"), run, needs <= ran - {fails}):
                 ran.add(job_id)
     return ran
 
@@ -361,8 +363,12 @@ case "$1 $2" in
     cp "$4" "$releases/$tag/" && rm "$releases/$tag/.draft" ;;
   "release edit") [ "$4" != --draft=false ] || rm -f "$releases/$tag/.draft" ;;
   "release download")
-    [ "$4 $6" = "--pattern --dir" ] && [ -f "$releases/$tag/$5" ] || { echo "no assets match the file pattern" >&2; exit 1; }
-    mkdir -p "$7" && cp "$releases/$tag/$5" "$7/" ;;
+    [ "$4" = --pattern ] && [ -f "$releases/$tag/$5" ] || { echo "no assets match the file pattern" >&2; exit 1; }
+    case "$6" in
+      --dir) mkdir -p "$7" && cp "$releases/$tag/$5" "$7/" ;;
+      --output) cp "$releases/$tag/$5" "$7" ;;
+      *) echo "the stand-in for gh does not know $6" >&2; exit 1 ;;
+    esac ;;
   "release upload")
     file=$releases/$tag/$(basename "$4")
     if [ -e "$file" ]; then [ "$5" = --clobber ] && rm "$file" || exit 1; fi
@@ -446,3 +452,87 @@ def check_how_the_store_uploads(test):
             # A release that everyone sees has its file, or had one before.
             test.assertEqual((machine.folder / "releases/index/.draft").exists(), not passes and not there)
             test.assertEqual('README.md, "If a run fails"' in said, not passes, said)
+
+
+def check_the_stores_previews(test):
+    """The job after the index: the colors and the pictures that the site shows of themes and icon packs. It
+    reads other people's archives, so it has no secret, and whatever happens in it the index stays."""
+    workflow = load(ROOT / "infra/extensions-registry/.github/workflows/publish.yml")
+    job, publish = workflow["jobs"]["previews"], workflow["jobs"]["publish"]
+    test.assertNotIn("environment", job)
+    test.assertNotIn("secrets.", json.dumps(job))
+    test.assertEqual(job["permissions"], {"contents": "write"})
+    token = {"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}"}
+    for step in job["steps"]:
+        # Nothing is checked out, so `gh` is told the repository; and no other step sees the token.
+        test.assertNotIn("uses", step)
+        test.assertEqual({name: step.get("env", {}).get(name) for name in token},
+                         token if "gh " in step["run"] else dict.fromkeys(token), step["name"])
+
+    # It runs when the index is out, also when `publish` ended red after that, and only then.
+    upload = publish["steps"][index(publish["steps"], "gh release upload index")]
+    test.assertEqual(publish["outputs"], {"index": "${{ steps.%s.outcome }}" % upload["id"]})
+    for outcome, fails, runs in [("success", None, True), ("success", "publish", True), ("failure", "publish", False),
+                                 ("skipped", "publish", False), (None, "code", False)]:
+        for event in (PUSH, SCHEDULE, DISPATCH):
+            run = {**event, "needs.publish.outputs.index": outcome}
+            test.assertEqual("previews" in jobs_that_run(workflow, run, fails), runs, (outcome, fails))
+
+    names = ["The program", "The index published now", "Fetch the archives", "Make the file", "Upload the file"]
+    test.assertEqual([step["name"] for step in job["steps"]], [*names, "What has no picture"])
+    good = 'echo "the next" >"$RUNNER_TEMP/previews.json"'
+    bad = f"{good}; echo 'icons-two-1.0.0.tar.gz: a broken icon' >&2; exit 1"
+    for what, lost, make, broken, file, passes, says in [
+        ("all goes well", "", good, 0, "the next", True, ""),
+        ("archives come at the third try", "try-1 try-2", good, 0, "the next", True, ""),
+        ("one never comes", "icons-two", good, 0, "the last", False, "icons-two-1.0.0.tar.gz did not come"),
+        ("one pack cannot be drawn", "", bad, 0, "the next", False, "icons-two-1.0.0.tar.gz: a broken icon"),
+        ("no file is made", "", "echo no >&2; exit 1", 0, "the last", False, "no"),
+        ("the upload breaks off twice", "", bad, 2, "the next", False, "a broken icon"),
+        ("the upload never ends", "", good, 9, None, False, "run this workflow again"),
+        ("another program is there", "", good, 0, "the last", False, "FAILED"),
+    ]:
+        with test.subTest(what):
+            program = f"""#!/bin/sh
+                case $1 in
+                  list) [ "$(cat "$3")" = "the index" ] && printf 'icons-two-1.0.0.tar.gz\\ntheme-one-1.2.0.tar.gz\\n' ;;
+                  make) [ "$(cat "$RUNNER_TEMP"/archives/* | sort)" = "$(printf '%s\\n' \\
+                    https://github.com/glinthq/extensions/releases/download/icons-two-1.0.0/icons-two-1.0.0.tar.gz \\
+                    https://github.com/glinthq/extensions/releases/download/theme-one-1.2.0/theme-one-1.2.0.tar.gz)" ] || exit 9
+                    {make} ;;
+                esac"""
+            pinned = hashlib.sha256(program.encode()).hexdigest()
+            if what == "another program is there":
+                program += "\n"
+            machine = the_store(test, {"tools": {"glint-previews-linux-x86_64": program},
+                                       "index": {"index.json": "the index", "previews.json": "the last"}})
+            (machine.folder / "broken").write_text("once\n" * broken)
+            # A Mac may have no `sha256sum`.
+            machine.program("sha256sum", 'exec shasum -a 256 "$@"')
+            # Writes the address it was asked for, and like curl it takes GitHub's "not found" for a file without
+            # `--fail` and stops at the first address without `--location`. The tries of each file are counted.
+            machine.program("curl", f"""
+                fail= location=
+                while [ $# -gt 1 ]; do
+                  case $1 in --output) out=$2 ;; --fail) fail=yes ;; --location) location=yes ;; esac
+                  shift
+                done
+                echo once >>"$out.tries"; try=$(wc -l <"$out.tries" | tr -d ' ')
+                for lost in {lost}; do
+                  case "$1 try-$try" in *$lost*) [ "$fail" ] && exit 22; set -- "Not Found" ;; esac
+                done
+                rm "$out.tries"; [ "$location" ] || set -- ""
+                echo "$1" >"$out" """)
+            said, passed, outputs = "", True, {"steps.make.outputs.failed": ""}
+            for step in job["steps"]:
+                if not holds(step.get("if"), {**PUSH, **outputs}, passed):
+                    continue
+                run = machine.run(step, GITHUB_REPOSITORY="glinthq/extensions", GLINT_PREVIEWS_SHA256=pinned)
+                said += run.stdout + run.stderr
+                passed = passed and run.returncode == 0
+                if "failed=true" in machine.lines("GITHUB_OUTPUT"):
+                    outputs = {"steps.make.outputs.failed": "true"}
+            test.assertEqual(passed, passes, said)
+            test.assertIn(says, said)
+            test.assertEqual(machine.lines("releases/index/previews.json"), [file] if file else [], said)
+            test.assertEqual(machine.lines("releases/index/index.json"), ["the index"])

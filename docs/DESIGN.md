@@ -591,9 +591,10 @@ connectors have them too, the MCP Registry's servers and Open VSX's extensions d
   one when first drawn); when a page's Reviews tab is shown, and on signing in, writing, deleting
   or reporting a review;
   when Open VSX's rows show and no list of the store was ever kept; on Install or Update; on the offer's
-  Install; and once a day while an extension from the store is installed
-  (`extensions.autoCheckUpdates`, VS Code's key; the first a minute after start when the
-  last look is a day old). With none installed, Glint never asks the store by itself.
+  Install; when a file opens that Glint has no highlighting or no language server for (Automatic
+  language extensions, below; at most once an hour); and once a day while an extension from the store is
+  installed (`extensions.autoCheckUpdates`, VS Code's key; the first a minute after start when the
+  last look is a day old).
 - **`extensions.autoUpdate`** (VS Code's key, `true` or `false`): a newer version Glint can
   run, whose permission sentences have no new identity, installs without a word, and the
   Installed row shows the new version. Off, the row says **Update to …**, and Extensions:
@@ -612,16 +613,32 @@ connectors have them too, the MCP Registry's servers and Open VSX's extensions d
   extension of the same id is the author's own and stays. Install never picks a withdrawn
   version.
 
-**The offer to install TypeScript**: a table of Glint's own, so it needs no network, gives
-TypeScript, TSX, JavaScript and JSX files the `typescript` extension. When such a file opens in a
-trusted folder (with `glint.smartMode` and `glint.lsp.enabled` on) and no server is found for it,
-the notification "The TypeScript extension gives TypeScript and JavaScript files completions,
-problems, go to definition and rename." with **Install** and **Don't Show Again** says so in place
-of "No TypeScript language server was found". Once per window and session: closed without an answer,
-it comes back next session. Don't Show Again writes `typescript` to
-`glint.extensions.ignoredRecommendations` in the user's settings; `extensions.ignoreRecommendations`
-(VS Code's key) turns every offer off. Not offered in an untrusted folder, when the project's own
-server is found, when the extension is installed, or when the person set the server's path.
+**Automatic language extensions** (`glint.extensions.autoInstallLanguages`, on; the user's settings
+only, so a project cannot turn it back on): opening a file in a trusted folder installs the language
+pack that colors it, or the extension that brings its language server, without a question.
+
+- **Only Glint's own extensions**, and only those with nothing but grammars or language servers in
+  them. The file is matched on this machine against the store's signed list: no name, path or text of
+  it is sent.
+- **Not installed** when Glint highlights the file and a server for it is found (the project's own or
+  the one on `PATH`), when the person set the server's path or turned the server off, when
+  `extensions.ignoreRecommendations` is on in the user's settings or the folder's, or when the extension is in
+  `glint.extensions.ignoredRecommendations`. Uninstalling a language extension puts it there.
+- **One notification says it**, after the installation: "You opened a .ts file. Glint automatically
+  installed the TypeScript extension." The file is open and editable all the while, and nothing is
+  said when the store cannot be reached.
+
+**The offer to install TypeScript**, when automatic installation is off: a table of Glint's own, so
+it needs no network, gives TypeScript, TSX, JavaScript and JSX files the `typescript` extension.
+When such a file opens in a trusted folder (with `glint.smartMode` and `glint.lsp.enabled` on) and
+no server is found for it, the notification "The TypeScript extension gives TypeScript and
+JavaScript files completions, problems, go to definition and rename." with **Install** and **Don't
+Show Again** says so in place of "No TypeScript language server was found". Once per window and
+session: closed without an answer, it comes back next session. Don't Show Again writes `typescript`
+to `glint.extensions.ignoredRecommendations` in the user's settings;
+`extensions.ignoreRecommendations` (VS Code's key) turns every offer off. Not offered in an
+untrusted folder, when the project's own server is found, when the extension is installed, or when
+the person set the server's path.
 
 **Commands**: Extensions: Show Extension Store (`glint.extensions.showStore`), Install Extension
 (`workbench.extensions.installExtension`), Update Extension (`glint.extensions.update`), each with

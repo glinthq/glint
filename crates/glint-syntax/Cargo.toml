@@ -12,6 +12,9 @@ autotests = false
 workspace = true
 
 [dependencies]
+# Only the engine. Every grammar comes from its own optional extension.
+syntactic = "=0.2.3"
+thiserror.workspace = true
 ropey.workspace = true
 tree-sitter.workspace = true
 tree-sitter-rust.workspace = true

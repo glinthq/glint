@@ -123,6 +123,12 @@ impl TreeRow {
         Self::with_entry(id, label, 0, Entry::Header)
     }
 
+    /// The fill of a selected row, to be laid over the panel.
+    pub fn selected_fill(t: &Theme) -> Hsla {
+        let fill = t.surface.active;
+        fill.alpha(fill.a.min(SELECTED))
+    }
+
     fn with_entry(
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
@@ -281,10 +287,7 @@ impl RenderOnce for TreeRow {
             // Always there: one that comes and goes would leave the old fill on a row that has
             // just been selected.
             .hover(move |row| if selected { row } else { row.bg(hover) })
-            .when(selected, |row| {
-                let fill = t.surface.active;
-                row.bg(fill.alpha(fill.a.min(SELECTED)))
-            })
+            .when(selected, |row| row.bg(Self::selected_fill(t)))
             .when_some(self.on_click, |this, handler| {
                 this.cursor_pointer()
                     .on_click(move |event, window, cx| handler(event, window, cx))

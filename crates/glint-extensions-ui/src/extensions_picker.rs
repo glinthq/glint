@@ -392,7 +392,7 @@ fn manifest_categories(manifest: &glint_extensions::glint::Manifest) -> Vec<Stri
     categories_of(
         !manifest.themes.is_empty() || !manifest.icon_themes.is_empty(),
         !manifest.snippets.is_empty(),
-        !manifest.language_servers.is_empty(),
+        !manifest.language_servers.is_empty() || !manifest.grammars.is_empty(),
         !manifest.formatters.is_empty() || !manifest.tools.is_empty(),
         manifest
             .tools
@@ -440,6 +440,16 @@ pub fn glint_rows_of(
     platform: glint_platform::Platform,
     dir: Option<&std::path::Path>,
 ) -> Vec<GlintRow> {
+    glint_rows_in(listed, disabled, platform, dir, Locale::En)
+}
+
+fn glint_rows_in(
+    listed: &[glint_extensions::glint::Listed],
+    disabled: &glint_base::extensions::Disabled,
+    platform: glint_platform::Platform,
+    dir: Option<&std::path::Path>,
+    locale: Locale,
+) -> Vec<GlintRow> {
     use glint_extensions::glint::{Origin, System, permissions};
     let host = glint_base::extensions::host();
     let system = glint_extensions::tools::Arch::native()
@@ -470,7 +480,7 @@ pub fn glint_rows_of(
                         name: manifest.name.clone(),
                         version: manifest.version.clone(),
                         publisher: manifest.publisher.clone(),
-                        gives: shop::gives(manifest),
+                        gives: shop::gives_in(manifest, locale),
                         from_folder,
                         earlier: listed.record.earlier,
                         disabled: off,
@@ -518,11 +528,12 @@ pub fn glint_rows(root: Option<&std::path::Path>, cx: &gpui_kit::App) -> Vec<Gli
     let dir = (platform == glint_platform::Platform::native())
         .then(|| glint_base::extensions::glint_extensions_dir(cx))
         .flatten();
-    glint_rows_of(
+    glint_rows_in(
         &glint_base::extensions::glint_extensions(cx),
         &glint_base::extensions::disabled_for(root, cx),
         platform,
         dir.as_deref(),
+        glint_ui::locale(cx),
     )
 }
 
@@ -1316,6 +1327,10 @@ impl ExtensionsPicker {
     /// The detail of the selected Glint tab row: what it says under the
     /// list (tests read it; the preview draws it).
     pub fn store_detail(&self) -> Option<shop::StoreDetail> {
+        self.store_detail_in(Locale::En)
+    }
+
+    fn store_detail_in(&self, locale: Locale) -> Option<shop::StoreDetail> {
         let row = self.selected_store()?;
         let index = self.store.index.as_ref()?;
         // Only an update that waits marks its new sentences, against what
@@ -1335,13 +1350,14 @@ impl ExtensionsPicker {
             }
             _ => system_extensions_folder(platform, &row.id),
         };
-        shop::store_detail(
+        shop::store_detail_in(
             index,
             &row.id,
             accepted.as_deref(),
             &glint_base::extensions::host(),
             self.store.system(),
             folder,
+            locale,
         )
     }
 
@@ -2584,7 +2600,7 @@ impl ExtensionsPicker {
         categories_of(
             has("themes") || has("iconThemes"),
             has("snippets"),
-            has("languageServers"),
+            has("languageServers") || has("grammars"),
             has("formatters") || !tools.is_empty(),
             tools.iter().any(|tool| matches!(*tool, "biome" | "ruff")),
             has("mcpServers"),
@@ -2917,7 +2933,7 @@ impl ExtensionsPicker {
         cx: &mut Context<V>,
     ) -> Option<AnyElement> {
         let row = self.selected_store()?;
-        let detail = self.store_detail()?;
+        let detail = self.store_detail_in(glint_ui::locale(cx))?;
         let t = glint_theme::theme(cx);
         let (small, muted, secondary) = (t.font.ui_size_sm, t.text.muted, t.text.secondary);
         let line = |text: String| div().truncate().child(text);
@@ -4361,6 +4377,27 @@ mod tests {
         assert_eq!(p.row_labels(), ["~ Glint has no @recommended filter."]);
         assert_eq!(p.outcome(false), None);
         assert_eq!(hints(&p), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn grammar_packs_belong_to_programming_languages() {
+        let manifest = glint_extensions::glint::Manifest::parse(
+            std::path::Path::new("pack"),
+            r#"{"id":"ada","name":"Ada","version":"1.0.0","publisher":"me",
+             "description":"A test pack.","license":"MIT","glint":">=0.5.0",
+             "repository":"https://example.com/ada","contributes":{"grammars":[
+             {"language":"ada","label":"Ada","scopeName":"source.ada","path":"ada.json","extensions":[".ada"]},
+             {"path":"inner.json","scopeName":"source.inner"}]}}"#,
+            &glint_base::extensions::host()).expect("language pack");
+        assert_eq!(manifest_categories(&manifest), ["programming languages"]);
+        assert_eq!(
+            crate::extensions_store::gives_in(&manifest, Locale::Ru),
+            "Подсветка синтаксиса для Ada"
+        );
+        assert_eq!(
+            crate::extensions_store::gives(&manifest),
+            "Syntax highlighting for Ada"
+        );
     }
 
     /// A category is what a Glint extension gives, what another's `package.json` says, and filters

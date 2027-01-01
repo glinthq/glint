@@ -25,19 +25,19 @@ use crate::language::PLAIN_TEXT_ID;
 /// What confirming the language picker does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LanguageOutcome {
-    /// Use `language` for this file in this session (`None` = Plain Text).
-    Choose(Option<LanguageId>),
+    /// Use the selected language id for this file in this session.
+    Choose(String),
     /// Forget the choice: detect again (and follow `files.associations`).
     AutoDetect,
-    /// Write `files.associations[pattern] = language` (VS Code's id; `None` = plaintext).
+    /// Write `files.associations[pattern] = language` (a language id, including `plaintext`).
     Associate {
         /// `*.ext` or a file name.
         pattern: String,
         /// The language.
-        language: Option<LanguageId>,
+        language: String,
     },
     /// Open the user settings.json at the `"[id]"` block (created when missing).
-    ConfigureSettings(LanguageId),
+    ConfigureSettings(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,13 +49,28 @@ enum Stage {
 }
 
 #[derive(Clone, Debug)]
+struct Mode {
+    id: String,
+    label: String,
+}
+
+impl Mode {
+    fn native(language: Option<LanguageId>) -> Self {
+        Self {
+            id: language_id(language).into(),
+            label: language_name(language).into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 enum Row {
     Heading(SharedString),
     AutoDetect,
     Associate(String),
-    Configure(LanguageId),
+    Configure(Mode),
     Language {
-        language: Option<LanguageId>,
+        language: Mode,
         ranges: Vec<Range<usize>>,
     },
 }
@@ -67,10 +82,10 @@ pub type ApplyLanguage = Rc<dyn Fn(LanguageOutcome, &mut Window, &mut App)>;
 pub struct LanguagePicker {
     apply: Option<ApplyLanguage>,
     path: Option<PathBuf>,
-    current: Option<LanguageId>,
+    current: String,
     stage: Stage,
     /// Plain Text first, then every language by name.
-    languages: Vec<Option<LanguageId>>,
+    languages: Vec<Mode>,
     rows: Vec<Row>,
     selected: usize,
 }
@@ -97,6 +112,28 @@ pub fn language_icon(language: Option<LanguageId>) -> FileType {
     sample.map_or(by_language, |sample| FileType::from_path(&sample))
 }
 
+/// Seti and file icon themes can recognize a file suffix even when the language
+/// id has no icon. An unrecognized pack uses the existing code glyph.
+fn pack_icon(id: &str, cx: &App) -> Option<FileType> {
+    let by_id = FileType::from_language(id);
+    if !by_id.is_default() {
+        return Some(by_id);
+    }
+    let listed = glint_base::extensions::glint_extensions(cx);
+    let language = listed
+        .iter()
+        .filter_map(|entry| entry.extension.as_ref().ok())
+        .flat_map(|item| item.manifest.grammar_languages())
+        .find(|language| language.id == id)?;
+    language
+        .extensions
+        .iter()
+        .map(|ext| format!("sample{ext}"))
+        .chain(language.filenames.iter().cloned())
+        .map(|name| FileType::from_path(&name))
+        .find(|kind| !kind.is_default())
+}
+
 /// The VS Code id of a language (`None` = `plaintext`).
 pub fn language_id(language: Option<LanguageId>) -> &'static str {
     language.map_or(PLAIN_TEXT_ID, LanguageId::as_str)
@@ -110,14 +147,16 @@ impl LanguagePicker {
         path: Option<PathBuf>,
         current: Option<LanguageId>,
     ) -> Self {
-        let mut languages: Vec<Option<LanguageId>> =
-            LanguageId::ALL.iter().copied().map(Some).collect();
-        languages.sort_by_key(|l| language_name(*l).to_lowercase());
-        languages.insert(0, None);
+        let mut languages: Vec<_> = LanguageId::ALL
+            .iter()
+            .map(|&l| Mode::native(Some(l)))
+            .collect();
+        languages.sort_by_key(|l| l.label.to_lowercase());
+        languages.insert(0, Mode::native(None));
         let mut picker = Self {
             apply,
             path,
-            current,
+            current: language_id(current).into(),
             stage: Stage::Choose,
             languages,
             rows: Vec::new(),
@@ -125,6 +164,25 @@ impl LanguagePicker {
         };
         picker.rebuild("");
         picker
+    }
+
+    /// Include installed language modes.
+    pub fn with_grammars(
+        mut self,
+        available: Vec<(String, String)>,
+        current: Option<&str>,
+    ) -> Self {
+        for (id, label) in available {
+            if !self.languages.iter().any(|mode| mode.id == id) {
+                self.languages.push(Mode { id, label });
+            }
+        }
+        self.languages[1..].sort_by_key(|mode| mode.label.to_lowercase());
+        if let Some(id) = current {
+            self.current = id.to_owned();
+        }
+        self.rebuild("");
+        self
     }
 
     /// The rows as drawn (tests).
@@ -135,9 +193,9 @@ impl LanguagePicker {
                 Row::Heading(h) => format!("# {h}"),
                 Row::AutoDetect => "Auto Detect".into(),
                 Row::Associate(pattern) => format!("Configure File Association for '{pattern}'…"),
-                Row::Configure(l) => format!("Configure '{}' Language Based Settings…", l.name()),
+                Row::Configure(l) => format!("Configure '{}' Language Based Settings…", l.label),
                 Row::Language { language, .. } => {
-                    format!("{} ({})", language_name(*language), language_id(*language))
+                    format!("{} ({})", language.label, language.id)
                 }
             })
             .collect()
@@ -155,8 +213,12 @@ impl LanguagePicker {
             {
                 rows.push(Row::Associate(pattern));
             }
-            if let Some(current) = self.current {
-                rows.push(Row::Configure(current));
+            if let Some(current) = self
+                .languages
+                .iter()
+                .find(|m| m.id == self.current && m.id != PLAIN_TEXT_ID)
+            {
+                rows.push(Row::Configure(current.clone()));
             }
         }
         let matched = self.matched(query);
@@ -179,24 +241,34 @@ impl LanguagePicker {
 
     /// Languages matching `query` (all for an empty one) with highlight ranges in their
     /// name: fuzzy on the name, then those whose id starts with the query.
-    fn matched(&self, query: &str) -> Vec<(Option<LanguageId>, Vec<Range<usize>>)> {
+    fn matched(&self, query: &str) -> Vec<(Mode, Vec<Range<usize>>)> {
         if query.is_empty() {
-            return self.languages.iter().map(|l| (*l, Vec::new())).collect();
-        }
-        let names: Vec<&str> = self.languages.iter().map(|l| language_name(*l)).collect();
-        let mut out: Vec<(Option<LanguageId>, Vec<Range<usize>>)> =
-            fuzzy_match_paths(names.iter().copied(), query, 100)
-                .into_iter()
-                .filter_map(|m| {
-                    let ix = names.iter().position(|n| *n == &*m.path)?;
-                    Some((self.languages[ix], m.highlight_ranges()))
-                })
+            return self
+                .languages
+                .iter()
+                .map(|l| (l.clone(), Vec::new()))
                 .collect();
+        }
+        // Two packs can use the same label. Match the label once, then return each
+        // distinct mode with that label, retaining installation order for ties.
+        let mut names = std::collections::BTreeMap::<&str, Vec<&Mode>>::new();
+        for mode in &self.languages {
+            names.entry(&mode.label).or_default().push(mode);
+        }
+        let mut out = Vec::new();
+        for m in fuzzy_match_paths(names.keys().copied(), query, 100) {
+            if let Some(modes) = names.get(m.path.as_ref()) {
+                for mode in modes {
+                    out.push(((*mode).clone(), m.highlight_ranges()));
+                }
+            }
+        }
         let lower = query.to_lowercase();
         for language in &self.languages {
-            if language_id(*language).starts_with(&lower) && !out.iter().any(|(l, _)| l == language)
+            if language.id.to_lowercase().starts_with(&lower)
+                && !out.iter().any(|(l, _)| l.id == language.id)
             {
-                out.push((*language, Vec::new()));
+                out.push((language.clone(), Vec::new()));
             }
         }
         out
@@ -278,17 +350,25 @@ impl PickerDelegate for LanguagePicker {
                 IconName::FileCode,
             ),
             Row::Configure(language) => plain(
-                format!("Configure '{}' Language Based Settings…", language.name()),
+                format!("Configure '{}' Language Based Settings…", language.label),
                 IconName::Settings,
             ),
             Row::Language { language, ranges } => {
                 let row = PickerRow::new(HighlightedLabel::new(
-                    language_name(*language),
+                    language.label.clone(),
                     ranges.clone(),
                 ))
-                .leading(FileIcon::file_type(language_icon(*language)))
-                .detail(format!("({})", language_id(*language)));
-                if *language == self.current && self.stage == Stage::Choose {
+                .leading(if let Some(native) = LanguageId::from_id(&language.id) {
+                    FileIcon::file_type(language_icon(Some(native))).into_any_element()
+                } else if language.id == PLAIN_TEXT_ID {
+                    FileIcon::file_type(language_icon(None)).into_any_element()
+                } else if let Some(kind) = pack_icon(&language.id, cx) {
+                    FileIcon::file_type(kind).into_any_element()
+                } else {
+                    icon(IconName::FileCode, px(14.), t.text.primary).into_any_element()
+                })
+                .detail(format!("({})", language.id));
+                if language.id == self.current && self.stage == Stage::Choose {
                     row.selected(selected)
                         .trailing_text("current")
                         .into_any_element()
@@ -313,13 +393,18 @@ impl PickerDelegate for LanguagePicker {
                 });
             }
             (Row::Configure(language), _) => {
-                self.finish(LanguageOutcome::ConfigureSettings(language), window, cx)
+                self.finish(LanguageOutcome::ConfigureSettings(language.id), window, cx)
             }
-            (Row::Language { language, .. }, Stage::Associate { pattern }) => {
-                self.finish(LanguageOutcome::Associate { pattern, language }, window, cx)
-            }
+            (Row::Language { language, .. }, Stage::Associate { pattern }) => self.finish(
+                LanguageOutcome::Associate {
+                    pattern,
+                    language: language.id,
+                },
+                window,
+                cx,
+            ),
             (Row::Language { language, .. }, Stage::Choose) => {
-                self.finish(LanguageOutcome::Choose(language), window, cx)
+                self.finish(LanguageOutcome::Choose(language.id), window, cx)
             }
         }
     }
@@ -367,6 +452,49 @@ mod tests {
             .map(LanguageId::as_str)
             .collect();
         assert_eq!(missing, ["plaintext"; 0], "languages without an icon");
+    }
+
+    #[test]
+    fn grammar_labels_can_coincide_without_hiding_an_id() {
+        let mut picker = LanguagePicker::new(None, None, None).with_grammars(
+            vec![
+                ("alpha".into(), "Sample".into()),
+                ("beta".into(), "Sample".into()),
+            ],
+            None,
+        );
+        picker.rebuild("sample");
+        assert_eq!(
+            picker.row_labels(),
+            ["# Languages", "Sample (alpha)", "Sample (beta)"]
+        );
+    }
+
+    #[test]
+    fn grammar_modes_share_the_picker_and_are_searchable_by_id() {
+        let mut picker = LanguagePicker::new(None, Some("a.demo".into()), None).with_grammars(
+            vec![
+                ("demo".into(), "Sample".into()),
+                ("rust".into(), "Rust".into()),
+            ],
+            Some("demo"),
+        );
+        assert_eq!(
+            picker
+                .row_labels()
+                .iter()
+                .filter(|s| *s == "Rust (rust)")
+                .count(),
+            1
+        );
+        assert!(picker.row_labels().iter().any(|s| s == "Sample (demo)"));
+        picker.rebuild("demo");
+        assert_eq!(picker.row_labels(), ["# Languages", "Sample (demo)"]);
+        picker.stage = Stage::Associate {
+            pattern: "*.txt".into(),
+        };
+        picker.rebuild("sample");
+        assert_eq!(picker.row_labels(), ["# Languages", "Sample (demo)"]);
     }
 
     #[test]

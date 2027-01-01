@@ -1345,6 +1345,21 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ),
     (
         "",
+        "You opened a {kind} file. Glint automatically installed the {name} extension.",
+        "Вы открыли файл {kind}. Glint автоматически установил расширение «{name}».",
+    ),
+    (
+        "",
+        "Syntax highlighting for {languages}",
+        "Подсветка синтаксиса для {languages}",
+    ),
+    (
+        "",
+        "Highlight syntax for {languages}",
+        "подсвечивать синтаксис для {languages}",
+    ),
+    (
+        "",
         "Snippets for {languages}",
         "Фрагменты кода для {languages}",
     ),

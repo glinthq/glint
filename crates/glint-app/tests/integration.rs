@@ -356,6 +356,65 @@ fn the_info_bar_menus_change_indentation_line_endings_and_encoding(cx: &mut Test
     assert_eq!(bar(cx)[2], "UTF-8");
 }
 
+/// Installation, the language picker and removal all affect the same open file.
+#[gpui_kit::test]
+fn grammar_pack_follows_the_open_editor(cx: &mut TestAppContext) {
+    use glint_base::extensions;
+    let project = Project::new(&[("test.demo", "word 23"), ("other.example", "word")]);
+    let source = Project::new(&[
+        (
+            "pack/glint-extension.json",
+            r#"{"id":"sample-pack","name":"Sample pack","publisher":"sample",
+          "version":"1.0.0","license":"MIT","repository":"https://example.com/sample","glint":">=0.5.0",
+          "description":"Test language.","contributes":{"grammars":[
+          {"language":"demo","label":"Demo language","path":"language.json","scopeName":"source.demo","extensions":[".demo"]}
+          ]}}"#,
+        ),
+        (
+            "pack/language.json",
+            r#"{"scopeName":"source.demo","patterns":[{"match":"word","name":"keyword"}]}"#,
+        ),
+    ]);
+    let (workspace, cx) = common::window(Some(project.root()), common::options(), cx);
+    let editor = open("test.demo", &project, &workspace, cx);
+    let doc = common::document(&editor, cx);
+    let current = |doc: &Entity<glint_editor::Document>, cx: &mut VisualTestContext| {
+        common::settle(cx);
+        doc.read_with(cx, |d, _| {
+            (d.language_name().to_owned(), d.is_highlighted())
+        })
+    };
+    let pick = |keys: &str, query: &str, cx: &mut VisualTestContext| {
+        click("info-language", cx);
+        common::keys(keys, cx);
+        common::typed(query, cx);
+        common::keys("enter", cx);
+        common::settle(cx);
+    };
+    let root = source.path("store");
+    assert_eq!(current(&doc, cx), ("Plain Text".into(), false));
+    glint_extensions::glint::link_folder(&source.path("pack"), &root, &extensions::host()).unwrap();
+    cx.update(|_, cx| extensions::set_glint_extensions_dir(root.clone(), cx));
+    assert_eq!(current(&doc, cx), ("Demo language".into(), true));
+    pick("", "plaintext", cx);
+    assert_eq!(current(&doc, cx), ("Plain Text".into(), false));
+    pick("", "demo", cx);
+    assert_eq!(current(&doc, cx), ("Demo language".into(), true));
+    let other = open("other.example", &project, &workspace, cx);
+    let linked = common::document(&other, cx);
+    pick("down enter", "demo", cx);
+    assert_eq!(current(&linked, cx), ("Demo language".into(), true));
+    assert!(
+        cx.update(|_, cx| glint_base::config::user_settings_text(cx).unwrap())
+            .contains(r#""*.example": "demo""#)
+    );
+    glint_extensions::glint::uninstall("sample-pack", &root).unwrap();
+    cx.update(|_, cx| extensions::reload_glint_extensions(cx));
+    for document in [&doc, &linked] {
+        assert_eq!(current(document, cx), ("Plain Text".into(), false));
+    }
+}
+
 /// The language picked for a file stays its own, also when the file is read again, until Auto
 /// Detect forgets it. An association is written to the settings and is for every file of the kind;
 /// the language's own settings open at their block.

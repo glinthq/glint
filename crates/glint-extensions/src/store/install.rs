@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use super::index::{Choice, Index};
+use super::languages::LanguageNeed;
 use crate::glint::download::{self, Cancel, Sources, System};
 use crate::glint::installed::{self, Installed};
 use crate::glint::manifest::Host;
@@ -49,6 +50,8 @@ pub enum Error {
         /// Why.
         error: download::Error,
     },
+    /// The archive or its declared files failed installation.
+    Archive(installed::Error),
     /// Putting it in place failed: why.
     Install(String),
     /// Stopped.
@@ -74,6 +77,7 @@ impl std::fmt::Display for Error {
                 version,
                 error,
             } => write!(f, "{name} {version}: {error}"),
+            Error::Archive(error) => error.fmt(f),
             Error::Install(why) => f.write_str(why),
             Error::Stopped => f.write_str("stopped"),
         }
@@ -83,6 +87,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Self::Archive(error) => Some(error),
             Self::Download { error, .. } => Some(error),
             _ => None,
         }
@@ -114,6 +119,30 @@ pub fn install(
     progress: &mut dyn FnMut(Progress),
     cancel: &Cancel,
 ) -> Result<Installed, Error> {
+    install_for(index, id, place, progress, cancel, None)
+}
+
+/// Like [`install`], but only for an absent first-party language extension. Recheck the
+/// exact signed index used for download after acquiring the extension's install lock.
+pub fn install_language(
+    index: &Index,
+    id: &str,
+    place: &Place<'_>,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+    need: &LanguageNeed,
+) -> Result<Installed, Error> {
+    install_for(index, id, place, progress, cancel, Some(need))
+}
+
+fn install_for(
+    index: &Index,
+    id: &str,
+    place: &Place<'_>,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &Cancel,
+    need: Option<&LanguageNeed>,
+) -> Result<Installed, Error> {
     let Place {
         root,
         host,
@@ -122,6 +151,14 @@ pub fn install(
     } = *place;
     let turn = install_turn(&root.join(id));
     let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(request) = need
+        && (index.automatic_language(request, host, system) != Some(id)
+            || installed::records(root)
+                .iter()
+                .any(|record| record.id == id))
+    {
+        return Err(Error::Unavailable(id.to_owned()));
+    }
     let (version, manifest) = match index.choose(id, host, system) {
         Choice::Install { version, manifest } => (version, manifest),
         Choice::NeedsGlint(minimum) => return Err(Error::NeedsGlint(minimum)),
@@ -216,8 +253,8 @@ pub fn install(
         if cancel.is_stopped() {
             return Err(Error::Stopped);
         }
-        installed::install_archive(&archive, root, host)
-            .map_err(|error| Error::Install(error.to_string()))
+        installed::install_archive_checked(&archive, root, host, need.is_some())
+            .map_err(Error::Archive)
     })();
     if result.is_err() {
         if first && !installed::records(root).iter().any(|r| r.id == manifest.id) {
@@ -314,6 +351,42 @@ mod tests {
                "downloads": {{ "ls": {{ "npm": "notes-ls-{{npm-os}}-{{npm-cpu}}", "version": "1.2.0", "program": "bin/notes-ls",
                  "integrity": {{ "macos-aarch64": "{integrity}" }} }} }} }}"#
         )
+    }
+
+    #[test]
+    fn grammar_install_keeps_the_file_error_through_the_store() {
+        let store = StoreStandIn::start().unwrap();
+        let manifest=br#"{"id":"sample","name":"Sample","version":"1.0.0","publisher":"glint",
+            "description":"Test language.","license":"MIT","repository":"https://github.com/glinthq/extensions",
+            "glint":">=0.5.0","contributes":{"grammars":[{"language":"demo","label":"Demo","path":"missing.json","scopeName":"source.demo","extensions":[".demo"]}]}}"#;
+        store
+            .publish(&[("glint-extension.json", manifest)])
+            .unwrap();
+        let tmp = TempDir::new("grammar-store-error");
+        let registry = GlintStandIn::start().unwrap();
+        let error = install_language(
+            &store.fresh_index(),
+            "sample",
+            &Place {
+                root: tmp.path(),
+                host: &test_host(),
+                system: system(),
+                sources: &registry.sources(),
+            },
+            &mut |_| {},
+            &Cancel::default(),
+            &LanguageNeed::Grammar("a.demo".into()),
+        )
+        .expect_err("missing grammar");
+        assert!(error.to_string().contains("missing.json"), "{error}");
+        let mut cause = std::error::Error::source(&error);
+        while let Some(e) = cause {
+            if e.is::<std::io::Error>() {
+                return;
+            }
+            cause = e.source();
+        }
+        panic!("error lost its filesystem cause");
     }
 
     /// The store's install: archive checked, unpacked, downloads fetched,

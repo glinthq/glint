@@ -605,6 +605,15 @@ pub(crate) trait ExtensionsWindow: Sized + 'static {
             return;
         };
         let name = extension_name(&id, cx);
+        // Removing an optional language is a choice, even when its files stay open.
+        let language = extensions::glint_extensions(cx).iter().any(|item| {
+            let record = &item.record;
+            record.id == id
+                && record.origin == glint_extensions::glint::Origin::Store
+                && record.accepted.iter().any(|permission| {
+                    permission == "grammars" || permission.ends_with(" as a language server")
+                })
+        });
         // Its servers stop first, in every window: Windows cannot delete a
         // running program. A server takes up to two seconds to leave, so
         // what is still in use is tried again for a few seconds; what is left
@@ -649,6 +658,13 @@ pub(crate) trait ExtensionsWindow: Sized + 'static {
             // The app's part, whether or not this window is still open.
             let removed = result.is_ok();
             cx.update(|cx| {
+                if removed
+                    && language
+                    && let Err(error) = write_ignored(&id, cx)
+                {
+                    shop::state(cx).notices.push(*error);
+                    shop::changed(cx);
+                }
                 extensions::unmark_removing(&id, cx);
                 if removed && let Some(connector) = &connector {
                     glint_extensions_ui::connectors::forget(connector, cx);
