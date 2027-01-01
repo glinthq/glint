@@ -218,8 +218,8 @@ impl Workspace {
             .update(cx, |host, _| host.lsp_mark_offered(id));
     }
 
-    /// What the servers of the active file are doing, for the title bar
-    /// ("rust-analyzer · Indexing 45%").
+    /// What the title bar says of the folder's servers: a download, or what one does while it
+    /// loads the project ("rust-analyzer · Indexing 45%").
     pub fn lsp_activity(&self) -> Option<String> {
         self.tooling.readout.borrow().activity.clone()
     }
@@ -294,7 +294,8 @@ impl Workspace {
 
     /// The ⚡ tooltip's line for the active file's language server: the server, the program that
     /// runs and where it comes from, and its state — "TypeScript · tsc 7.0.2 (TypeScript extension)
-    /// · Running", "TypeScript · waits for Trust Folder".
+    /// · Running", "rust-analyzer · … · Running · Indexing 45%", "TypeScript · waits for Trust
+    /// Folder".
     pub fn language_server_line(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let editor = self.active_editor(cx)?;
         let document = editor.read(cx).editor().read(cx).document().clone();

@@ -1396,13 +1396,20 @@ UI, `project_host/lsp.rs` decides when, the editor draws.
   rust-analyzer), …"), and is not tried again. One that crashes after it started is
   started again after 0.5 s, 1 s, 2 s, 4 s with every open file; the fifth crash in
   three minutes leaves it down. "Restart Language Servers" (`glint.lsp.restart`)
-  starts them all afresh. While a server works (rust-analyzer loads and indexes the
-  workspace), the title bar says so beside the index status
-  (`rust-analyzer · Indexing 45%`); the ⚡ button's tooltip names the file's server,
-  the program that runs and where it comes from, and its state ("TypeScript · tsc
-  7.0.2 (TypeScript and JavaScript extension) · Running", "TypeScript ·
-  typescript-language-server (project) · Running"), or why it does not run ("TypeScript ·
-  waits for Trust Folder", "TypeScript · Off (glint.lsp.enabled)").
+  starts them all afresh. The ⚡ button's tooltip names the file's server, the program
+  that runs and where it comes from, and its state ("TypeScript · tsc 7.0.2 (TypeScript
+  and JavaScript extension) · Running", "TypeScript · typescript-language-server
+  (project) · Running · Indexing 45%"), or why it does not run ("TypeScript · waits for
+  Trust Folder", "TypeScript · Off (glint.lsp.enabled)").
+- **Indexing in the title bar** is for the first time alone (product owner, 2027-01-01: "so that
+  it does not appear on every indexing, it appears very often and distracts"). A server's work
+  (`rust-analyzer · Indexing 45%`) shows while it loads the project: from its first work until it
+  has had nothing to do for 5 seconds. What it does later, such as indexing again when
+  `Cargo.lock` changes, is in the ⚡ tooltip. A server started again loads again. The project's own list of files
+  (`Indexing · 1200 files`) shows while it is first read, or read by other filters
+  (`files.exclude`), and only once that has taken a second. It is read again when the root's
+  `.gitignore` changes or the system lost changes: then nothing is said, and Go to File keeps the
+  old list until the new one is whole.
 - **Problems.** What a server reports joins the linters' findings: squiggles, gutter
   dots, the problems chip and Problems, written `message source(code)`
   (`mismatched types rustc(E0308)`). Each server's set for a file replaces its last

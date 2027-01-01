@@ -197,7 +197,7 @@ impl FilesItem {
                         this.tool
                             .update(cx, |t, cx| t.replace_project(replaced, cx));
                     }
-                    ProjectUpdate::Index(_) => {}
+                    ProjectUpdate::Index => {}
                 },
             ));
         }
@@ -362,7 +362,7 @@ impl GitItem {
                     }
                     // Git leaves ignored files out, whatever the tree lists.
                     ProjectUpdate::Git
-                    | ProjectUpdate::Index(_)
+                    | ProjectUpdate::Index
                     | ProjectUpdate::IgnoredFiles(_)
                     | ProjectUpdate::Options => {}
                 },
@@ -851,7 +851,7 @@ impl ChangesItem {
                     // A commit, a checkout, a fetch.
                     ProjectUpdate::Git => this.tool.update(cx, |t, cx| t.refresh(cx)),
                     // Ignored files are never a branch's changes, whatever the tree lists.
-                    ProjectUpdate::Index(_)
+                    ProjectUpdate::Index
                     | ProjectUpdate::IgnoredFiles(_)
                     | ProjectUpdate::Options => {}
                 },

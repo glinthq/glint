@@ -266,25 +266,23 @@ impl Workspace {
         if let Some(update) = self.render_update_status(cx) {
             bar = bar.right(update);
         }
-        if let Some(project) = &self.project {
-            let status = project.read(cx).index_status();
-            if let glint_project::IndexStatus::Indexing { files } = status {
-                bar = bar.right(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .mr(px(6.))
-                        .max_w(px(200.))
-                        .text_size(t.font.ui_size_sm)
-                        .text_color(t.text.muted)
-                        .child(glint_ui::spinner(px(14.), t.text.muted, cx))
-                        .child(format!("Indexing · {files} files")),
-                );
-            }
+        let project = self.project.as_ref();
+        if let Some(files) = project.and_then(|project| project.read(cx).indexing()) {
+            bar = bar.right(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .mr(px(6.))
+                    .max_w(px(200.))
+                    .text_size(t.font.ui_size_sm)
+                    .text_color(t.text.muted)
+                    .child(glint_ui::spinner(px(14.), t.text.muted, cx))
+                    .child(format!("Indexing · {files} files")),
+            );
         }
-        // What a language server is busy with (rust-analyzer loads and
-        // indexes the workspace for a while).
+        // What a language server is busy with while it loads the project (rust-analyzer
+        // indexes the workspace for a while), or an extension's download.
         if let Some(activity) = self.lsp_activity() {
             bar = bar.right(
                 div()
