@@ -9,7 +9,8 @@
       color 150ms,
       border-radius 150ms;
   }
-  html:not(:has(#hero-title)) {
+  /* Beside the catalog's window the keys go through a long list, and each card has to be there at once. */
+  html:not(:has(#hero-title, [data-stage])) {
     scroll-behavior: smooth;
   }
 }

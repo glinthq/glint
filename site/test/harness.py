@@ -50,8 +50,48 @@ GUIDES = {"/claude-code-gui/": ["en", "ru"], "/compare/conductor/": ["en"], "/co
 
 # The extension store's index as the tests serve it: the live one of 2026-12-28, its hashes made up.
 STORE = json.loads((SITE / "test" / "store.json").read_text(encoding="utf-8"))
+# What the store's publishing makes of the packs of themes and icons, for their pictures: the colors
+# are the packs' own, the drawings are made up.
+PREVIEWS = json.loads((SITE / "test" / "previews.json").read_text(encoding="utf-8"))
 CATALOG = "/extensions/"
 CATALOG_LANGS = ["en", "ru"]
+
+
+def entry_of(pack, says):
+    """The index's entry of a pack of themes or icons, made of what its picture has and what its manifest says."""
+    shown = PREVIEWS["extensions"][pack]
+    if "themes" in shown:
+        words = ["theme", "dark", "light"]
+        contributes = {"themes": [{"label": theme["label"], "uiTheme": "vs" if theme["light"] else "vs-dark",
+                                   "path": f"./themes/{at}.json"} for at, theme in enumerate(shown["themes"])]}
+    else:
+        words = ["icons", "files", "explorer", "folders"]
+        contributes = {"iconThemes": [{"id": icons["id"], "label": icons["label"], "path": f"./icons/{at}.json"}
+                                      for at, icons in enumerate(shown["icons"])]}
+    source = {"commit": "0" * 40, "path": f"glint/{pack}", "repository": "https://github.com/glinthq/extensions"}
+    manifest = {"contributes": contributes, "glint": ">=0.5.0", "id": pack, "keywords": words, "publisher": "glint",
+                "repository": source["repository"], "version": shown["version"], **says}
+    archive = {"sha256": "0" * 64, "size": 4096, "url": f"https://extensions.tryglint.dev/a/{pack}-1.0.0.tar.gz"}
+    return {"byGlint": True, "id": pack, "publisher": {"github": "glinthq", "name": "glint"}, "versions": [
+        {"archive": archive, "downloads": {}, "manifest": manifest, "published": "2026-12-30T12:00:00Z", "source": source}]}
+
+
+# The same store with the 94 packs of themes and the 29 of icons.
+PACKS = json.loads((SITE / "test" / "packs.json").read_text(encoding="utf-8"))
+FULL_STORE = {**STORE, "extensions": sorted(
+    [*STORE["extensions"], *(entry_of(pack, says) for pack, says in PACKS.items())], key=lambda entry: entry["id"])}
+
+
+CATALOG_TEXTS = {lang: json.loads((SITE / "content" / f"catalog.{lang}.json").read_text(encoding="utf-8"))
+                 for lang in CATALOG_LANGS}
+# The themes of Open VSX that the site knows by itself: the five that stay, and those that a pack of the store replaces.
+THEMES = json.loads((SITE / "content" / "themes.json").read_text(encoding="utf-8"))
+STAYS = [theme for theme in THEMES if "instead" not in theme]
+# What is picked by hand of the packs: their order, the sets and what goes with what.
+PICKED = json.loads((SITE / "content" / "catalog.json").read_text(encoding="utf-8"))
+# Every pack that can be tried on in the tests' store: its variants, as the store's publishing drew them.
+THEME_PACKS = {name: pack["themes"] for name, pack in PREVIEWS["extensions"].items() if "themes" in pack}
+ICON_PACKS = {name: pack["icons"] for name, pack in PREVIEWS["extensions"].items() if "icons" in pack}
 
 
 def prefix(lang):
@@ -76,8 +116,14 @@ def langs_of(base):
 
 GUIDE_PAGES = [prefix(lang) + base for base, langs in GUIDES.items() for lang in langs]
 CATALOG_PAGES = [prefix(lang) + CATALOG for lang in CATALOG_LANGS]
+KINDS = ["themes", "icons", "connectors", "languages"]
+KIND_PAGES = [prefix(lang) + f"{CATALOG}{kind}/" for kind in KINDS for lang in CATALOG_LANGS]
 EXTENSION_PAGES = [prefix(lang) + f"{CATALOG}{entry['id']}/" for entry in STORE["extensions"] for lang in CATALOG_LANGS]
-ALL_PAGES = [prefix(lang) + base for lang in LANGS for base in PAGES] + GUIDE_PAGES + CATALOG_PAGES + EXTENSION_PAGES
+# Packs of one, two and twenty-four themes, and of one set of icons and of two, stand for the pages of all.
+SOME_PACKS = ["theme-nord", "theme-flexoki", "theme-ascii-colors", "icons-intellij", "icons-ascii"]
+PACK_PAGES = [prefix(lang) + f"{CATALOG}{pack}/" for pack in SOME_PACKS for lang in CATALOG_LANGS]
+ALL_PAGES = [prefix(lang) + base for lang in LANGS for base in PAGES] + GUIDE_PAGES + CATALOG_PAGES + KIND_PAGES \
+    + EXTENSION_PAGES + PACK_PAGES
 MARKDOWN = [prefix(lang) + "/index.md" for lang in LANGS]
 # The file that proves to IndexNow that the site's key is the site's.
 INDEXNOW_KEY = json.loads((SITE / "site.json").read_text(encoding="utf-8"))["indexnow_key"]
@@ -108,12 +154,15 @@ def notes_at(version):
 CHANGELOG = notes_at("0.4.1")
 # What the site says once it has both.
 RELEASED = [("/index.md", "Glint-0.4.1.dmg"), ("/changelog/", "v0.4.1"), ("/sitemap.xml", "/extensions/figma/")]
+# And once it has the packs' pictures.
+DRESSED = [("/extensions/", "/a/wear/")]
 # The stats as the tests run them: a website id of their own, which stands in for site.json's, and
 # the server's key for the worker's events.
 STATS_ID = "00000000-0000-4000-8000-000000000007"
 STATS_KEY = "test-stats-key-" + "5" * 49
 # Umami's tracker stands in for itself in the browser tests: what the site relies on, and nothing
-# else. It reads its tag's two attributes, sends a page view on load, and gives `umami.track`, which
+# else. It reads its tag's attributes, sends a page view on load and for each new address that a script puts into
+# the history, with the address's query unless the tag forbids it, and gives `umami.track`, which
 # posts to the host's /api/send without holding the page (keepalive), as Umami's does. The dash is
 # there so "byte for byte" covers more than ASCII.
 TRACKER = """// A stand-in for Umami's tracker — site/test/harness.py.
@@ -121,13 +170,23 @@ TRACKER = """// A stand-in for Umami's tracker — site/test/harness.py.
   const tag = document.currentScript;
   const website = tag.getAttribute("data-website-id");
   const endpoint = `${(tag.getAttribute("data-host-url") || "").replace(/\\/$/, "")}/api/send`;
-  const base = () => ({ website, hostname: location.hostname, url: location.pathname, title: document.title,
-    language: navigator.language, screen: `${screen.width}x${screen.height}`, referrer: document.referrer });
+  const query = tag.getAttribute("data-exclude-search") !== "true";
+  const said = (address) => address && (query ? address : address.split("?")[0]);
+  const base = () => ({ website, hostname: location.hostname, url: said(location.pathname + location.search), title: document.title,
+    language: navigator.language, screen: `${screen.width}x${screen.height}`, referrer: said(document.referrer) });
   const send = (payload) => fetch(endpoint, { method: "POST", keepalive: true, credentials: "omit",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ type: "event", payload }) }).catch(() => {});
   window.umami = { track: (name, data) => send(name === undefined ? base() : { ...base(), name, data }) };
   window.umami.track();
+  for (const name of ["pushState", "replaceState"]) {
+    const change = history[name].bind(history);
+    history[name] = (...args) => {
+      const before = location.href;
+      change(...args);
+      if (location.href !== before) window.umami.track();
+    };
+  }
 })();
 """.encode()
 
@@ -198,11 +257,12 @@ createInterface({ input: process.stdin }).on("line", line => console.log(sign(nu
 
 
 class FakeStore(StandIn):
-    """The extension store, as the site sees it: /index.json, signed with the tests' key. A test changes `index`, or
-    takes it away with None."""
+    """The extension store, as the site sees it: /index.json, signed with the tests' key, and /previews.json. A test
+    changes `index` and `previews`, or takes one away with None. `asked` has the path of each request."""
 
-    def __init__(self, index=STORE):
-        self.index = copy.deepcopy(index)
+    def __init__(self, index=STORE, previews=None):
+        self.index, self.previews = copy.deepcopy(index), copy.deepcopy(previews)
+        self.asked = []
         self.signer = subprocess.Popen(["node", "-e", SIGNER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.key = self.signer.stdout.readline().strip()
         self.lock = threading.Lock()
@@ -210,8 +270,11 @@ class FakeStore(StandIn):
 
         class Handler(Quiet):
             def do_GET(self):
+                store.asked.append(self.path)
                 if self.path == "/index.json" and store.index:
                     self.answer(200, "application/json", store.signed())
+                elif self.path == "/previews.json" and store.previews:
+                    self.answer(200, "application/octet-stream", json.dumps(store.previews).encode())
                 else:
                     self.answer(503, "text/plain", b"nothing yet")
 
@@ -226,7 +289,8 @@ class FakeStore(StandIn):
 
     def env(self):
         """What points a server at this store."""
-        return {"GLINT_STORE_SOURCE": self.url, "GLINT_STORE_KEY": self.key}
+        return {"GLINT_STORE_SOURCE": self.url, "GLINT_STORE_KEY": self.key,
+                "GLINT_STORE_PREVIEWS": f"{self.url}/previews.json"}
 
     def close(self):
         super().close()
@@ -312,7 +376,8 @@ class Server:
         env = {name: value for name, value in os.environ.items()
                if name not in ("GLINT_STATS_URL", "GLINT_STATS_WEBSITE", "STATS_KEY")}
         # Without a store of the tests there is none, and never the live one.
-        env.update(store.env() if store else {"GLINT_STORE_SOURCE": "http://127.0.0.1:9"})
+        env.update(store.env() if store else {"GLINT_STORE_SOURCE": "http://127.0.0.1:9",
+                                              "GLINT_STORE_PREVIEWS": "http://127.0.0.1:9/previews.json"})
         env.update(PORT=str(self.port), HOSTNAME="127.0.0.1", GLINT_RELEASE_SOURCE=source.url,
                    GLINT_RELEASE_FRESH_SECONDS="0.5", NEXT_TELEMETRY_DISABLED="1", **(stats or {}))
         self.log = tempfile.TemporaryFile()
@@ -412,11 +477,11 @@ class Site:
         if not os.environ.get("GLINT_SITE_SKIP_BUILD"):
             subprocess.run(["npm", "run", "build"], cwd=SITE, check=True, stdout=subprocess.DEVNULL)
         self.source = FakeSource(release_of("0.4.1"), CHANGELOG)
-        self.store = FakeStore()
+        self.store = FakeStore(FULL_STORE, PREVIEWS)
         self.umami = FakeUmami()
         # Every page is tested as it is served with the stats on.
         self.stats = {"GLINT_STATS_URL": self.umami.url, "GLINT_STATS_WEBSITE": STATS_ID, "STATS_KEY": STATS_KEY}
-        self.server = Server(self.source, self.stats, [*RELEASED, ("/a/s.js", "umami")], self.store)
+        self.server = Server(self.source, self.stats, [*RELEASED, *DRESSED, ("/a/s.js", "umami")], self.store)
         self.pages = {}
         self.chrome = None
 
@@ -444,6 +509,14 @@ def close_the_site():
         made.close()
 
 
+# What a test's expressions have in a page: SiteTest.open says what each is.
+HELPERS = """
+    window.one = selector => document.querySelector(selector);
+    window.seen = selector => [...document.querySelectorAll(selector)].filter(el => el.offsetWidth);
+    window.style = (selector, name) => getComputedStyle(one(selector))[name];
+"""
+
+
 class SiteTest(unittest.TestCase):
     """A test of the served site. Every file of tests shares one site."""
 
@@ -468,8 +541,9 @@ class SiteTest(unittest.TestCase):
 
     def server(self, source=None, stats=None, store=None):
         """A second server, for a test of what this one cannot show."""
-        ready = () if source or (store and not store.index) else RELEASED
-        server = Server(source or self.source, stats, ready, store or site().store)
+        store = store or site().store
+        ready = () if source or not store.index else [*RELEASED, *(DRESSED if store.previews else ())]
+        server = Server(source or self.source, stats, ready, store)
         self.addCleanup(server.close)
         return server
 
@@ -505,9 +579,5 @@ class SiteTest(unittest.TestCase):
         tab = browser.tab(javascript=scripts, origin=self.origin, **options)
         tab.go(self.origin + path, settle=0, hydrated=scripts)
         tab.eval("document.fonts.ready.then(() => 0)", wait=True)
-        tab.eval("""
-            window.one = selector => document.querySelector(selector);
-            window.seen = selector => [...document.querySelectorAll(selector)].filter(el => el.offsetWidth);
-            window.style = (selector, name) => getComputedStyle(one(selector))[name];
-        """)
+        tab.eval(HELPERS)
         return tab

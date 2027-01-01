@@ -2,7 +2,7 @@
 // scripts; the layout puts it on the beacon and on Umami's tracker.
 import { NextResponse, type NextRequest } from "next/server";
 
-import { CATALOG, extensionId, langsOf } from "./lib/guides.ts";
+import { CATALOG, extensionId, kindOf, kindsIn, langsOf } from "./lib/guides.ts";
 import { langOfPath, pagePath, pathInLang } from "./lib/langs.ts";
 import { csp, newNonce } from "./lib/security.ts";
 import { changelog, store } from "./lib/sources.ts";
@@ -26,11 +26,13 @@ export async function proxy(request: NextRequest) {
   } else if (page === "/changelog/" && !(await changelog())) {
     headers.set("x-glint-status", "503");
   } else if (page.startsWith(CATALOG)) {
-    // The extensions are those of the store's index.
+    // The extensions are those of the store's index, and a kind without any has no page.
     const index = await store();
-    const id = extensionId(page);
+    const [id, kind] = [extensionId(page), kindOf(page)];
     if (!index) headers.set("x-glint-status", "503");
-    else if (id && !index.extensions.some((extension) => extension.id === id)) headers.set("x-glint-status", "404");
+    else if (id ? !index.extensions.some((extension) => extension.id === id) : kind && !kindsIn(index).includes(kind)) {
+      headers.set("x-glint-status", "404");
+    }
   }
   const response = NextResponse.next({ request: { headers } });
   response.headers.set("Content-Security-Policy", policy);
@@ -46,9 +48,9 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Pages only: not the hashed files, and not the plain files the route handlers answer, the stats'
-  // tracker and collect proxy among them. The languages and the IndexNow key are spelled out:
+  // Pages only: not the hashed files, not what dresses the catalog's window, and not the plain files the route handlers
+  // answer, the stats' tracker and collect proxy among them. The languages and the IndexNow key are spelled out:
   // Next.js reads this as a literal. test_pages.py asks for each of them, as content/langs.json and
   // site.json name them.
-  matcher: ["/((?!_next/|(?:favicon\\.ico|install\\.sh|mcp/client\\.json|robots\\.txt|llms\\.txt|sitemap\\.xml|98ab88fca14c971f480beb13d74aa488\\.txt|index\\.md|(?:ru|zh|hi|es|ar|fr|bn|pt|id)/index\\.md|a/s\\.js|a/api/send/?)$).*)"],
+  matcher: ["/((?!_next/|a/wear/|(?:favicon\\.ico|install\\.sh|mcp/client\\.json|robots\\.txt|llms\\.txt|sitemap\\.xml|98ab88fca14c971f480beb13d74aa488\\.txt|index\\.md|(?:ru|zh|hi|es|ar|fr|bn|pt|id)/index\\.md|a/s\\.js|a/api/send/?)$).*)"],
 };

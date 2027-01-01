@@ -16,6 +16,11 @@ export function file(body: BodyInit, type: string, seconds = FIVE_MINUTES): Resp
   return new Response(body, { headers: { "Content-Type": type, "Cache-Control": `public, max-age=${seconds}` } });
 }
 
+/** What an address with a hash of its content answers: a browser keeps it for good. */
+export function hashed(body: BodyInit, type: string): Response {
+  return new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=31536000, immutable" } });
+}
+
 /**
  * A file of the site, byte for byte. next.config.ts lists it, so that the standalone build has it. The build is told
  * not to look for it itself: it cannot know the path, and would copy the whole of site/ into a release.

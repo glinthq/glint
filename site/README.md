@@ -7,18 +7,17 @@ by itself: the server reads the release and its notes from the update worker whi
 
 | Path | What |
 | --- | --- |
-| `app/` | the pages (`(en)/…`, `ru/…`, and `lang/[lang]/…` for the other eight, which `next.config.ts` rewrites `/zh/…` to), the plain files (`index.md`, `install.sh`, `robots.txt`, `sitemap.xml`, `llms.txt`, `favicon.ico`, the IndexNow key), the stats' tracker and collect proxy (`a/`), the stylesheets, the fonts (WOFF2 subsets and their licenses), the link previews |
+| `app/` | the pages (`(en)/…`, `ru/…`, and `lang/[lang]/…` for the other eight, which `next.config.ts` rewrites `/zh/…` to), the plain files (`index.md`, `install.sh`, `robots.txt`, `sitemap.xml`, `llms.txt`, `favicon.ico`, the IndexNow key), the stats' tracker and collect proxy and what dresses the catalog's window (`a/`), the stylesheets, the fonts (WOFF2 subsets and their licenses), the link previews |
 | `app/look.css` | generated from glint-theme (`palette.rs`, `style.rs`): "Make it yours" |
-| `components/` | the page's parts, and in `routes/` each page with its head, once for every language: the files in `app/` only name the language; `copy-button.tsx`, `look-memory.tsx` and `catalog-search.tsx` are the only client code |
-| `lib/` | the logic the tests read: the visitor's system, strings, the release, the notes, the look, the stats, the extension store's index, the security headers, the plain answers |
+| `components/` | the page's parts, and in `routes/` each page with its head, once for every language: the files in `app/` only name the language; `copy-button.tsx`, `look-memory.tsx` and `fitting-room.tsx` are the only client code |
+| `lib/` | the logic the tests read: the visitor's system, strings, the release, the notes, the look, the stats, the extension store's index and its pictures of packs, the security headers, the plain answers |
 | `content/` | the languages (`langs.json`) and every string of each (same keys), the measured numbers, the features' state, the languages glint-syntax highlights; what the catalog adds to the store's index (`extensions.json`, `themes.json`, `catalog.*.json`, `permissions.json`, `logos/`) |
 | `components/window.tsx`, `components/demos.tsx` | HTML scenes for the hero, the product tour and the appearance picker |
 | `brand/` | the logos, the agents' marks and the icons (copied by the assets step) |
 | `proxy.ts` | per request: the nonce and the CSP, the language, `Vary`, the 404 and 503 marks |
 | `app/install.sh/install.sh`, `app/mcp/client.json/client.json` | what `curl -fsSL https://tryglint.dev/install.sh \| sh` runs on Linux, and Glint's Client ID Metadata Document: each is served as it is, by the route beside it |
 | `site.json` | the Cloudflare Web Analytics token (empty: no beacon); Umami's website ids, `stats_website` (empty: no tracker) and `stats_live_check`; the IndexNow key, which is public |
-| `app/themes.css` | generated from `content/themes.json`: the colors of the themes' previews |
-| `scripts/build_assets.py` | `assets`: fonts, `look.css`, the languages, the icons and previews; `themes`: the colors of the catalog's themes, read from Open VSX. Each step is a module of `scripts/assets/` |
+| `scripts/build_assets.py` | `assets`: fonts, `look.css`, the languages, the icons and previews; `themes`: the colors of the catalog's themes of Open VSX, and the samples of Glint's own icons. Each step is a module of `scripts/assets/` |
 | `scripts/standalone.ts`, `scripts/server.js` | the last step of `npm run build`: the standalone server, and what it does around Next.js's own |
 | `scripts/deploy.sh` | build, test and copy a release of the site to the server, then start and check it |
 | `scripts/check_live.py` | checks the live site after a deploy; not the stats, which `infra/stats/check_stats.py` checks |
@@ -79,10 +78,21 @@ slowed down: `GLINT_SITE_SLOWER=12 python3 test/test_site.py motion`.
   index does not have is in `content/extensions.json` by the extension's id: the Russian words, the
   file endings, the logo. One that is not there is shown in English with its first letter. What an
   extension may do is said in Glint's own words (`content/permissions.json`;
-  `infra/ci/test_repository.py` compares them with Glint's). The themes are picked by hand: add one
-  to `content/themes.json` (its id, its version, its label in the extension), run
-  `python3 site/scripts/build_assets.py themes`, and look at it here and in Glint. `GLINT_STORE_SOURCE` and
+  `infra/ci/test_repository.py` compares them with Glint's). `GLINT_STORE_SOURCE` and
   `GLINT_STORE_KEY` point the server at another store.
+- **Trying themes and icons on.** The colors and the drawings of the store's packs are in one file that the
+  store makes when it publishes (`crates/glint-previews`): `previews.json` beside the index, read by
+  `lib/previews.ts`; `GLINT_STORE_PREVIEWS` is another address for it. A pack that is not in it yet is
+  shown with its first letter and cannot be tried on. `lib/wardrobe.ts` makes sheets of the file, and
+  `/a/wear/` serves them and the pictures from this origin: a page links the sheets of its cards and
+  of what its window wears, so it is dressed without a script. `lib/fitting-room.ts` is the script.
+  What a visitor picked is in the cookie `glint-wear`.
+- **What is picked by hand of the packs** is in `content/catalog.json`: the ready sets, which packs come
+  first, and which icons go with which theme. A set is shown once the store has both of its parts.
+- **The themes of Open VSX** are in `content/themes.json`. To add one, write its id, its version, its
+  label in the extension and the word that finds it in Glint, run
+  `python3 site/scripts/build_assets.py themes`, and look at it here and in Glint. One with `instead`
+  gives its place to that pack of the store as soon as the pack can be tried on.
 - **"Make it yours"** is radio inputs and CSS (`:has(:checked)`), with no script. The
   `LookMemory` island writes the pick to the cookie `glint-look`, and the server renders
   every page in it.
@@ -122,8 +132,12 @@ it.
   a language in the menu's list, `LookMemory`, which is on every page for the menu). A link to a file says where it
   is with `?from=` (`hero`, `menu`, `others`, `install`; `install.sh` says `script`), and the
   worker counts the download with it, so that works with JavaScript off.
-- **Nothing is stored** in the browser but `glint-look`: the tracker sets no cookie and writes
-  nothing.
+- **Nothing is stored** in the browser but `glint-look` and, once something was tried on in the
+  catalog, `glint-wear`: the tracker sets no cookie and writes nothing.
+- **The words of the catalog's search** reach no statistic. They are in the address when a visitor
+  takes them along to another kind, so on the catalog's pages the tracker's tag has
+  `data-exclude-search="true"`, and the next page is not told the address (`<meta name="referrer">`).
+  Cloudflare [logs no query strings](https://developers.cloudflare.com/web-analytics/faq/).
 - `test_site.py` runs every page with the stats on, against a fake Umami whose tracker does what
   Umami's does for the site. `GLINT_STATS_WEBSITE` in the server's environment stands in for
   `site.json`'s id there, empty for off; the server never sets it.

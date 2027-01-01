@@ -8,7 +8,8 @@ export const PUBLIC_KEY = "dSzxyUKMnpCxpF5z63Zku4yk3PawjTDkvVeAuEHju2A=";
 const FORMAT = 1;
 
 export type Json = Record<string, unknown>;
-export const CATEGORIES = ["connectors", "languages", "themes", "other"] as const;
+/** In the order the catalog shows them. */
+export const CATEGORIES = ["themes", "icons", "connectors", "languages", "other"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 /** One extension of the store, by the version that the catalog shows. */
@@ -60,7 +61,8 @@ function categoryOf(manifest: Json): Category {
   const has = (name: string) => list(contributes[name]).length > 0;
   if (has("mcpServers")) return "connectors";
   if (has("languageServers") || has("grammars") || has("formatters") || has("tools")) return "languages";
-  return has("themes") ? "themes" : "other";
+  if (has("themes")) return "themes";
+  return has("iconThemes") ? "icons" : "other";
 }
 
 /** The index in the store's file, checked; anything Glint would refuse is an error. */

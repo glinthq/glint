@@ -5,17 +5,9 @@
     "theme": "Dracula Theme",
     "name": "Dracula",
     "search": "dracula",
+    "instead": "theme-dracula",
     "light": false,
-    "colors": {
-      "b": "#282a36",
-      "x": "#f8f8f2",
-      "k": "#ff79c6",
-      "s": "#f1fa8c",
-      "f": "#50fa7b",
-      "t": "#8be9fd",
-      "n": "#bd93f9",
-      "c": "#6272a4"
-    }
+    "colors": "191a2121222c282a36f8f8f2adadad6272a4373740373740ff79c644475af8f8f26272a430323e282a36f8f8f250fa7bbd93f9f1fa8cff55558be9fd8be9fd398e54ff79c6f1fa8c50fa7b8be9fdbd93f96272a4f8f8f2"
   },
   {
     "id": "GitHub.github-vscode-theme",
@@ -23,17 +15,9 @@
     "theme": "GitHub Light",
     "name": "GitHub Light",
     "search": "github",
+    "instead": "theme-github-defaults",
     "light": true,
-    "colors": {
-      "b": "#ffffff",
-      "x": "#24292e",
-      "k": "#d73a49",
-      "s": "#032f62",
-      "f": "#6f42c1",
-      "t": "#6f42c1",
-      "n": "#005cc5",
-      "c": "#6a737d"
-    }
+    "colors": "eceef0f6f8faffffff24292e6a737db4b6b9e1e4e8e1e3e62188ff159739ffffffbabbbdf6f8faf6f8fa58606928a7450366d6dbab09d73a491b7c83005cc528a745d73a49032f626f42c16f42c1005cc56a737d24292e"
   },
   {
     "id": "Catppuccin.catppuccin-vsc",
@@ -41,17 +25,9 @@
     "theme": "Catppuccin Mocha",
     "name": "Catppuccin Mocha",
     "search": "catppuccin",
+    "instead": "theme-catppuccin",
     "light": false,
-    "colors": {
-      "b": "#1e1e2e",
-      "x": "#cdd6f4",
-      "k": "#cba6f7",
-      "s": "#a6e3a1",
-      "f": "#89b4fa",
-      "t": "#f9e2af",
-      "n": "#fab387",
-      "c": "#9399b2"
-    }
+    "colors": "11111b1818251e1e2ecdd6f4cdd6f4a6adc81818252a2b3acba6f7cba6f711111b7f849c2a2b3c1e1e2ecdd6f4a6e3a189b4faf9e2aff38ba894e2d5f9e2afa6e3a1cba6f7a6e3a189b4faf9e2affab3879399b2eba0ac"
   },
   {
     "id": "vscode.theme-solarized-light",
@@ -59,17 +35,9 @@
     "theme": "Solarized Light",
     "name": "Solarized Light",
     "search": "solarized",
+    "instead": "theme-solarized-light",
     "light": true,
-    "colors": {
-      "b": "#fdf6e3",
-      "x": "#657b83",
-      "k": "#859900",
-      "s": "#2aa198",
-      "f": "#268bd2",
-      "t": "#cb4b16",
-      "n": "#d33682",
-      "c": "#93a1a1"
-    }
+    "colors": "d9d2c2eee8d5fdf6e3657b8395a1a0b0b7b0e0ddcde0ddcdb58900ac9d57ecfdf5a3a3a3eee8d5fdf6e3657b83859900268bd2b58900dc322f2aa198d977060099668599002aa198268bd2cb4b16d3368293a1a1268bd2"
   },
   {
     "id": "jdinhlife.gruvbox",
@@ -77,17 +45,9 @@
     "theme": "Gruvbox Dark Medium",
     "name": "Gruvbox Dark",
     "search": "gruvbox",
+    "instead": "theme-gruvbox",
     "light": false,
-    "colors": {
-      "b": "#282828",
-      "x": "#ebdbb2",
-      "k": "#fb4934",
-      "s": "#b8bb26",
-      "f": "#fabd2f",
-      "t": "#fabd2f",
-      "n": "#d3869b",
-      "c": "#928374"
-    }
+    "colors": "1c1c1c282828282828ebdbb2a79c82665c543c38363c3a36458588375758ebdbb2665c54302e2d282828ebdbb298971a458588d79921cc241d689d6ad7992198971afb4934b8bb26fabd2ffabd2fd3869b92837483a598"
   },
   {
     "id": "arcticicestudio.nord-visual-studio-code",
@@ -95,17 +55,9 @@
     "theme": "Nord",
     "name": "Nord",
     "search": "nord",
+    "instead": "theme-nord",
     "light": false,
-    "colors": {
-      "b": "#2e3440",
-      "x": "#d8dee9",
-      "k": "#81a1c1",
-      "s": "#a3be8c",
-      "f": "#88c0d0",
-      "t": "#8fbcbb",
-      "n": "#b48ead",
-      "c": "#616e88"
-    }
+    "colors": "20242d2e34402e3440d8dee9c7cdd84c566a3b42523f455188c0d082b7c62e34404c566a3b42522e3440d8dee9a3be8c81a1c1ebcb8bbf616a88c0d0ebcb8ba3be8c81a1c1a3be8c88c0d08fbcbbb48ead616e88d8dee9"
   },
   {
     "id": "enkia.tokyo-night",
@@ -113,17 +65,9 @@
     "theme": "Tokyo Night",
     "name": "Tokyo Night",
     "search": "tokyo night",
+    "instead": "theme-tokyo-night",
     "light": false,
-    "colors": {
-      "b": "#1a1b26",
-      "x": "#a9b1d6",
-      "k": "#bb9af7",
-      "s": "#9ece6a",
-      "f": "#7aa2f7",
-      "t": "#c0caf5",
-      "n": "#ff9e64",
-      "c": "#51597d"
-    }
+    "colors": "0f0f1516161e1a1b26a9b1d6515670545c7e1010142526303d59a1385090ffffff363b541e202e16161e787c9973daca7aa2f7e0af68f7768e7dcfff6183bb449dab89ddff9ece6a7aa2f7c0caf5ff9e6451597d7dcfff"
   },
   {
     "id": "zhuangtongfa.material-theme",
@@ -131,17 +75,9 @@
     "theme": "One Dark Pro",
     "name": "One Dark Pro",
     "search": "onedark",
+    "instead": "theme-one-dark-pro",
     "light": false,
-    "colors": {
-      "b": "#282c34",
-      "x": "#abb2bf",
-      "k": "#c678dd",
-      "s": "#98c379",
-      "f": "#61afef",
-      "t": "#e5c07b",
-      "n": "#d19a66",
-      "c": "#7f848e"
-    }
+    "colors": "171a1e21252b282c34abb2bfabb2bf4951622f333a2f333a4d78cc404754f8fafd4951622c313c282c34abb2bf8cc2654aa5f0d18f52e0556142b3c2948b60109868c678dd98c37961afefe5c07bd19a667f848ee06c75"
   },
   {
     "id": "Catppuccin.catppuccin-vsc",
@@ -149,17 +85,9 @@
     "theme": "Catppuccin Latte",
     "name": "Catppuccin Latte",
     "search": "catppuccin",
+    "instead": "theme-catppuccin",
     "light": true,
-    "colors": {
-      "b": "#eff1f5",
-      "x": "#4c4f69",
-      "k": "#8839ef",
-      "s": "#40a02b",
-      "f": "#1e66f5",
-      "t": "#df8e1d",
-      "n": "#fe640b",
-      "c": "#7c7f93"
-    }
+    "colors": "dce0e8e6e9efeff1f54c4f694c4f696c6f85e6e9efd7dae28839ef8839efdce0e88c8fa1e3e6ebeff1f54c4f6940a02b1e66f5df8e1dd20f39179299df8e1d40a02b8839ef40a02b1e66f5df8e1dfe640b7c7f93e64553"
   },
   {
     "id": "mvllow.rose-pine",
@@ -167,17 +95,9 @@
     "theme": "Rosé Pine",
     "name": "Rosé Pine",
     "search": "rose pine",
+    "instead": "theme-rose-pine",
     "light": false,
-    "colors": {
-      "b": "#191724",
-      "x": "#e0def4",
-      "k": "#31748f",
-      "s": "#f6c177",
-      "f": "#ebbcba",
-      "t": "#9ccfd8",
-      "n": "#ebbcba",
-      "c": "#6e6a86"
-    }
+    "colors": "121019191724191724e0def4908caa908caa26233a2d2b39ebbcbaebbcba191724908caa221f2e1f1d2ee0def431748f9ccfd8f6c177eb6f92ebbcbaebbcba9ccfd831748ff6c177ebbcba9ccfd8ebbcba6e6a86e0def4"
   },
   {
     "id": "sdras.night-owl",
@@ -185,17 +105,9 @@
     "theme": "Night Owl",
     "name": "Night Owl",
     "search": "night owl",
+    "instead": "theme-night-owl",
     "light": false,
-    "colors": {
-      "b": "#011627",
-      "x": "#d6deeb",
-      "k": "#c792ea",
-      "s": "#ecc48d",
-      "f": "#82aaff",
-      "t": "#ffcb8b",
-      "n": "#f78c6c",
-      "c": "#637777"
-    }
+    "colors": "010f1b011627011627d6deeb8b98a64b6479011627162a3b44596b654aa3e0dbed4b6479072435011627d6deeb22da6e82aaffc5e478ef535021c7a8a2bffc9ccc65c792eaecc48d82aaff5f7e97f78c6c637777baebe2"
   },
   {
     "id": "teabyii.ayu",
@@ -203,17 +115,9 @@
     "theme": "Ayu Light",
     "name": "Ayu Light",
     "search": "ayu",
+    "instead": "theme-ayu",
     "light": true,
-    "colors": {
-      "b": "#fcfcfc",
-      "x": "#5c6166",
-      "k": "#fa8532",
-      "s": "#86b300",
-      "f": "#eba400",
-      "t": "#22a4e6",
-      "n": "#a37acc",
-      "c": "#adaeb1"
-    }
+    "colors": "ebeef0f8f9fafcfcfc5c6166828e9fbdc4cde7eaeddfe1e3f29718f297187e4b01ccd1d7f0f1f3f8f9fa5b60666cbf4321a1e2e7a100f06b6c4abc96478acc6cbf43fa853286b300eba40022a4e6a37accadaeb15c6166"
   },
   {
     "id": "vscode.theme-monokai",
@@ -221,17 +125,9 @@
     "theme": "Monokai",
     "name": "Monokai",
     "search": "monokai",
+    "instead": "theme-monokai",
     "light": false,
-    "colors": {
-      "b": "#272822",
-      "x": "#f8f8f2",
-      "k": "#f92672",
-      "s": "#e6db74",
-      "f": "#a6e22e",
-      "t": "#a6e22e",
-      "n": "#ae81ff",
-      "c": "#88846f"
-    }
+    "colors": "1516141e1f1c272822f8f8f2acaca790908a34353134353175715e75715eecfdf590908a3e3d321e1f1cf8f8f286b42b6a7ec8b3b42bc4265e56adbcfbbf2400bc7df92672e6db74a6e22ea6e22eae81ff88846ff8f8f2"
   },
   {
     "id": "GitHub.github-vscode-theme",
@@ -239,17 +135,9 @@
     "theme": "GitHub Dark",
     "name": "GitHub Dark",
     "search": "github",
+    "instead": "theme-github-defaults",
     "light": false,
-    "colors": {
-      "b": "#24292e",
-      "x": "#e1e4e8",
-      "k": "#f97583",
-      "s": "#9ecbff",
-      "f": "#b392f0",
-      "t": "#b392f0",
-      "n": "#79b8ff",
-      "c": "#6a737d"
-    }
+    "colors": "16191c1f242824292ee1e4e8959da5444d561b1f2332373b0366d6176f2cdcffe4444d562b30361f2428d1d5da34d0582188ffffea7fea4a5a39c5cf79b8ff34d058f975839ecbffb392f0b392f079b8ff6a737de1e4e8"
   },
   {
     "id": "mvllow.rose-pine",
@@ -257,17 +145,9 @@
     "theme": "Rosé Pine Dawn",
     "name": "Rosé Pine Dawn",
     "search": "rose pine",
+    "instead": "theme-rose-pine",
     "light": true,
-    "colors": {
-      "b": "#faf4ed",
-      "x": "#575279",
-      "k": "#286983",
-      "s": "#ea9d34",
-      "f": "#d7827e",
-      "t": "#56949f",
-      "n": "#d7827e",
-      "c": "#9893a5"
-    }
+    "colors": "f0eae4faf4edfaf4ed575279797593797593f2e9e1eae4e1d7827ed7827efaf4ed797593f3ede8fffaf357527928698356949fea9d34b4637ad7827ed7827e56949f286983ea9d34d7827e56949fd7827e9893a5575279"
   },
   {
     "id": "RobbOwen.synthwave-vscode",
@@ -276,16 +156,7 @@
     "name": "SynthWave '84",
     "search": "synthwave",
     "light": false,
-    "colors": {
-      "b": "#262335",
-      "x": "#bbbbbb",
-      "k": "#fede5d",
-      "s": "#ff8b39",
-      "f": "#36f9f6",
-      "t": "#fe4450",
-      "n": "#f97e72",
-      "c": "#848bbd"
-    }
+    "colors": "171520241b2f262335ffffffb2afb687828d41394b3a3244f97e72614d852a21398886902f2c3d241b2fffffff72f1b803edf9f3e70ffe445003edf9ae8bc362c69dfede5dff8b3936f9f6fe4450f97e72848bbdff7edb"
   },
   {
     "id": "johnpapa.winteriscoming",
@@ -294,16 +165,7 @@
     "name": "Winter is Coming",
     "search": "winter",
     "light": false,
-    "colors": {
-      "b": "#011627",
-      "x": "#a7dbf7",
-      "k": "#00bff9",
-      "s": "#bcf0c0",
-      "f": "#87aff4",
-      "t": "#d29ffc",
-      "n": "#8dec95",
-      "c": "#999999"
-    }
+    "colors": "010f1b011627011627a7dbf76d96ae219fd50a3b55122a3c219fd503648affffff219fd5042444011627d6deeb22da6e219fd5f7ecb5ef535080cbc4219fd500bc7d00bff9bcf0c087aff4d29ffc8dec959999997fdbca"
   },
   {
     "id": "antfu.theme-vitesse",
@@ -312,16 +174,7 @@
     "name": "Vitesse Light",
     "search": "vitesse",
     "light": true,
-    "colors": {
-      "b": "#ffffff",
-      "x": "#393a34",
-      "k": "#1e754f",
-      "s": "#b56959",
-      "f": "#59873a",
-      "t": "#2e8f82",
-      "n": "#2f798a",
-      "c": "#a0ada0"
-    }
+    "colors": "f5f5f5ffffffffffff393a348f908cc1c1bff0f0f0ebebeb4e4f471c6b48ffffffc1c1bff7f7f7ffffff393a341e754f296aa3bda437ab59592993a3296aa31e754f1e754fb5695959873a2e8f822f798aa0ada0b07d48"
   },
   {
     "id": "wesbos.theme-cobalt2",
@@ -329,17 +182,9 @@
     "theme": "Cobalt2",
     "name": "Cobalt2",
     "search": "cobalt2",
+    "instead": "theme-cobalt2",
     "light": false,
-    "colors": {
-      "b": "#193549",
-      "x": "#ffffff",
-      "k": "#ffc600",
-      "s": "#a5ff90",
-      "f": "#ffc600",
-      "t": "#80ffbb",
-      "n": "#ff628c",
-      "c": "#0088ff"
-    }
+    "colors": "0f191f15232d193549ffffffaaaaaaaaaaaa0d3a582c3942ffc6000088ffffffffaaaaaa1f4662122738ffffff3ad9000088ffffc600ff628c80fcffffc6003c9f4aff9d00a5ff90ffc600ffc600ff628c0088ffe1efff"
   },
   {
     "id": "metaphore.kanagawa-vscode-color-theme",
@@ -347,17 +192,9 @@
     "theme": "Kanagawa Wave",
     "name": "Kanagawa",
     "search": "kanagawa",
+    "instead": "theme-kanagawa",
     "light": false,
-    "colors": {
-      "b": "#1f1f28",
-      "x": "#dcd7ba",
-      "k": "#957fb8",
-      "s": "#98bb6c",
-      "f": "#7e9cd8",
-      "t": "#7aa89f",
-      "n": "#d27e99",
-      "c": "#727169"
-    }
+    "colors": "16161d1f1f281f1f28dcd7badcd7ba54546d16161d3231376585942a2a37c8c09354546d3636461f1f28dcd7ba76946a7e9cd8c0a36ec340436a9589dca56176946a957fb898bb6c7e9cd87aa89fd27e99727169e6c384"
   },
   {
     "id": "akamud.vscode-theme-onelight",
@@ -366,16 +203,7 @@
     "name": "Atom One Light",
     "search": "onelight",
     "light": true,
-    "colors": {
-      "b": "#fafafa",
-      "x": "#383a42",
-      "k": "#a626a4",
-      "s": "#50a14f",
-      "f": "#4078f2",
-      "t": "#c18401",
-      "n": "#986801",
-      "c": "#a0a1a7"
-    }
+    "colors": "e1e1e2eaeaebfafafa383a4276787d9d9d9fe5e5e6d8d8da526fff5871efffffff9d9d9ff1f1f1eaeaeb383a420099660369a1b45309e7000b0e7490d97706009966a626a450a14f4078f2c18401986801a0a1a7e45649"
   },
   {
     "id": "daltonmenezes.aura-theme",
@@ -383,17 +211,9 @@
     "theme": "Aura Dark",
     "name": "Aura Dark",
     "search": "aura",
+    "instead": "theme-aura",
     "light": false,
-    "colors": {
-      "b": "#15141b",
-      "x": "#edecee",
-      "k": "#a277ff",
-      "s": "#61ffca",
-      "f": "#ffca85",
-      "t": "#82e2ff",
-      "n": "#61ffca",
-      "c": "#6d6d6d"
-    }
+    "colors": "0c0a11110f1815141bedeceea09fa32e2a4300000027252da277ff61ffca15141b312e46312e4615141bcdccce61ffcaa277ffffca85ff6767a277ffffca8561ffcaa277ff61ffcaffca8582e2ff61ffca6d6d6df694ff"
   },
   {
     "id": "ahmadawais.shades-of-purple",
@@ -402,16 +222,7 @@
     "name": "Shades of Purple",
     "search": "shades",
     "light": false,
-    "colors": {
-      "b": "#2d2b55",
-      "x": "#ffffff",
-      "k": "#ff9d00",
-      "s": "#a5ff90",
-      "f": "#fad000",
-      "t": "#80ffbb",
-      "n": "#ff628c",
-      "c": "#b362ff"
-    }
+    "colors": "1e1e3f2222442d2b55ffffffa599e9a599e925254b383857fad000ddb909222244a599e91f1f411e1e3fffffff3ad9007857fefad000e4393780fcfffad00035ad68ff9d00a5ff90fad000fad000ff628cb362fffad000"
   },
   {
     "id": "vscode.theme-solarized-dark",
@@ -419,16 +230,8 @@
     "theme": "Solarized Dark",
     "name": "Solarized Dark",
     "search": "solarized",
+    "instead": "theme-solarized-dark",
     "light": false,
-    "colors": {
-      "b": "#002b36",
-      "x": "#839496",
-      "k": "#859900",
-      "s": "#2aa198",
-      "f": "#268bd2",
-      "t": "#cb4b16",
-      "n": "#d33682",
-      "c": "#586e75"
-    }
+    "colors": "00171e00212b002b36839496556c713b555b0d2c360d2c36047aa6196e6cecfdf552525207364200212b839496859900268bd2b58900dc322f2aa198fbbf2400bc7d8599002aa198268bd2cb4b16d33682586e75268bd2"
   }
 ]
