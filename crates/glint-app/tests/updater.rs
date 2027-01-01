@@ -532,6 +532,10 @@ fn release_notes_fit_a_narrow_tab(cx: &mut TestAppContext) {
         let words = drawn(row, cx).size.height;
         assert!((words - px(17.5)).abs() <= px(0.5), "{row}: {words:?}");
     }
+    // Every release adds a row, and the menu has more of them than the window has room for. End goes
+    // to the oldest one, which brings it into view.
+    common::keys("end", cx);
+    draw(cx);
     click(seen, cx);
     let shown = cx.update(|_, cx| tab.read(cx).page().selected.clone());
     assert_eq!(shown, oldest);
