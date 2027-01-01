@@ -275,6 +275,8 @@ struct FakeState {
     formatting_options: Option<Value>,
     /// The ids the client cancelled (`$/cancelRequest`), in order.
     cancelled: Vec<Value>,
+    /// The stand-in's end of the pipe to the client while it runs, shared with its thread.
+    writer: Option<Arc<Mutex<std::io::PipeWriter>>>,
 }
 
 /// A handle on a running stand-in: what it was sent.
@@ -295,6 +297,7 @@ impl FakeServer {
         if let Some(held) = &options.held {
             lock(&held.inner).writer = Some(writer.clone());
         }
+        lock(&state).writer = Some(writer.clone());
         std::thread::Builder::new()
             .name("glint-lsp-fake".into())
             .spawn(move || {
@@ -307,12 +310,32 @@ impl FakeServer {
                 };
                 run.serve(BufReader::new(server_read));
                 // The pipe closes with the server, as a program's does.
+                lock(&run.state).writer = None;
                 if let Some(held) = &run.options.held {
                     let ended = |writer: &mut Arc<_>| Arc::ptr_eq(writer, &run.writer);
                     lock(&held.inner).writer.take_if(ended);
                 }
             })?;
         Ok((server, Transport::pipes(client_read, client_write)))
+    }
+
+    /// Reports work of the stand-in's own (`$/progress`): a piece named `title` begins, or with
+    /// none the one that began ends. One piece at a time, as `token` is always the same.
+    pub fn works(&self, title: Option<&str>) {
+        let value = match title {
+            Some(title) => json!({ "kind": "begin", "title": title, "percentage": 0 }),
+            None => json!({ "kind": "end" }),
+        };
+        let message = Message::Notification {
+            method: "$/progress".into(),
+            params: json!({ "token": "work", "value": value }),
+        };
+        let writer = lock(&self.state).writer.clone();
+        if let Some(writer) = writer {
+            let mut writer = lock(&writer);
+            framing::write_message(&mut *writer, &message.to_bytes()).ok();
+            writer.flush().ok();
+        }
     }
 
     /// The text of the document at `path` as the stand-in has it.

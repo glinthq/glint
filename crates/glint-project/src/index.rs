@@ -1,8 +1,8 @@
 //! Background file index (all non-ignored files of a project) feeding the fuzzy finder.
 //!
 //! [`ProjectIndex`] walks the project on background threads with `ignore`'s parallel walker
-//! into a sorted snapshot that answers [`ProjectIndex::query`]. It publishes partial snapshots
-//! while walking, and keeps them fresh from watcher events.
+//! into a sorted snapshot that answers [`ProjectIndex::query`]. The first walk publishes partial
+//! snapshots, a later one only the whole one at its end, and watcher events keep it fresh.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,8 +18,9 @@ use crate::events::{ProjectEvent, is_ignore_file};
 use crate::fuzzy::{FuzzyMatch, NoBoost, PathEntry, Query, ScoreBoost, top_matches};
 use crate::options::{PathFilter, ProjectOptions, Verdict};
 
-/// How often partial results are published while the initial walk runs.
-const PUBLISH_INTERVAL: Duration = Duration::from_millis(150);
+/// How often partial results are published while the first walk runs. In this crate's tests at
+/// every batch, so that no test depends on how long a walk takes.
+const PUBLISH_INTERVAL: Duration = Duration::from_millis(if cfg!(test) { 0 } else { 150 });
 /// Walker threads hand files to the collector in batches of this size.
 const BATCH: usize = 512;
 
@@ -170,12 +171,14 @@ impl Drop for Collector<'_> {
 /// Progress of a [`ProjectIndex`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndexStatus {
-    /// The initial walk is running; `files` found so far.
+    /// The first walk is running; `files` found so far.
     Indexing {
         /// Files found so far.
         files: usize,
     },
-    /// The index is complete (and kept up to date from events).
+    /// The first walk is over: the index has the whole project and is kept up to date from
+    /// events. It stays so through a later walk (an ignore file of the root changed, events
+    /// were lost), which takes the old list's place only when it ends.
     Ready {
         /// Indexed files.
         files: usize,
@@ -195,6 +198,8 @@ impl IndexStatus {
 /// are decided atomically (no event can slip between a walk's end and its queue drain).
 struct State {
     status: IndexStatus,
+    /// A walk (or its queue drain) runs, the first one or a later one.
+    walking: bool,
     /// Events received while a walk (or its queue drain) runs; applied in order afterwards.
     pending: Vec<ProjectEvent>,
 }
@@ -217,21 +222,12 @@ impl Shared {
         self.generation.load(Ordering::SeqCst) == generation
     }
 
-    /// Sets the status while `state` is locked; returns what to notify after unlocking.
-    fn set_status_locked(&self, state: &mut State, status: IndexStatus) -> IndexStatus {
-        state.status = status;
-        if !matches!(status, IndexStatus::Indexing { .. }) {
-            self.ready.notify_all();
-        }
-        status
-    }
-
     /// Updates the file count, keeping the status kind.
     fn set_files(&self, files: usize) {
         let status = {
             let mut state = self.state.lock();
-            let status = state.status.with_files(files);
-            self.set_status_locked(&mut state, status)
+            state.status = state.status.with_files(files);
+            state.status
         };
         (self.notify)(status);
     }
@@ -298,6 +294,7 @@ impl ProjectIndex {
             options,
             state: Mutex::new(State {
                 status: IndexStatus::Indexing { files: 0 },
+                walking: true,
                 pending: Vec::new(),
             }),
             ready: Condvar::new(),
@@ -315,20 +312,16 @@ impl ProjectIndex {
         index
     }
 
-    /// Re-walks the whole project in the background (e.g. after settings changed). Queued
-    /// events are dropped: the new walk observes the disk after them.
+    /// Re-walks the whole project in the background. Queued events are dropped: the new walk
+    /// observes the disk after them. Until it ends the index answers from the list it has.
     pub fn rebuild(&self) {
         let shared = &self.shared;
-        let (generation, status) = {
+        let generation = {
             let mut state = shared.state.lock();
-            let generation = shared.generation.fetch_add(1, Ordering::SeqCst) + 1;
             state.pending.clear();
-            let status = IndexStatus::Indexing {
-                files: self.snapshot().entries.len(),
-            };
-            (generation, shared.set_status_locked(&mut state, status))
+            state.walking = true;
+            shared.generation.fetch_add(1, Ordering::SeqCst) + 1
         };
-        (shared.notify)(status);
         let thread_shared = Arc::clone(shared);
         let spawned = std::thread::Builder::new()
             .name("glint-index".into())
@@ -350,11 +343,12 @@ impl ProjectIndex {
         self.shared.state.lock().status
     }
 
-    /// Blocks until the walk ends or `timeout` elapsed; returns true when the index is ready.
+    /// Blocks until no walk runs, not even a later one, or `timeout` elapsed; returns true when
+    /// the index is up to date.
     pub fn wait_ready(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.shared.state.lock();
-        while matches!(state.status, IndexStatus::Indexing { .. }) {
+        while state.walking {
             if self
                 .shared
                 .ready
@@ -364,12 +358,12 @@ impl ProjectIndex {
                 break;
             }
         }
-        matches!(state.status, IndexStatus::Ready { .. })
+        !state.walking
     }
 
     /// The best `limit` matches for `query` in the current snapshot (see [`crate::fuzzy`]
-    /// for syntax and ranking); partial results while indexing. Uses all cores for large
-    /// projects. An empty query returns the first `limit` paths.
+    /// for syntax and ranking); partial results while the first walk runs. Uses all cores for
+    /// large projects. An empty query returns the first `limit` paths.
     pub fn query(&self, query: &str, limit: usize) -> Vec<FuzzyMatch> {
         self.query_with(query, limit, &NoBoost)
     }
@@ -389,7 +383,7 @@ impl ProjectIndex {
         }
         {
             let mut state = self.shared.state.lock();
-            if matches!(state.status, IndexStatus::Indexing { .. }) {
+            if state.walking {
                 state.pending.extend_from_slice(events);
                 return;
             }
@@ -404,6 +398,9 @@ fn run_build(shared: &Shared, mut generation: u64) {
     loop {
         let stop = || !shared.current(generation);
         let mut paths: Vec<String> = Vec::new();
+        // Only the first walk shows what it has so far. A later one would take files away from a
+        // list that has them all.
+        let first = matches!(shared.state.lock().status, IndexStatus::Indexing { .. });
         let mut last_publish = Instant::now();
         let result = walk_files(
             &shared.root,
@@ -412,7 +409,8 @@ fn run_build(shared: &Shared, mut generation: u64) {
             &stop,
             |batch| {
                 paths.extend(batch);
-                if last_publish.elapsed() >= PUBLISH_INTERVAL && shared.current(generation) {
+                if first && last_publish.elapsed() >= PUBLISH_INTERVAL && shared.current(generation)
+                {
                     last_publish = Instant::now();
                     shared.publish(FileIndex::from_paths(paths.iter().cloned()));
                     shared.set_files(paths.len());
@@ -422,40 +420,37 @@ fn run_build(shared: &Shared, mut generation: u64) {
         if let Err(err) = result {
             log::error!("indexing {} failed: {err}", shared.root.display());
         }
-        {
+        let status = {
             // Publish under the state lock so a concurrent `rebuild` either sees this build
             // as current (and supersedes it afterwards) or stops it first.
-            let _state = shared.state.lock();
+            let mut state = shared.state.lock();
             if !shared.current(generation) {
                 return;
             }
             *shared.filter.lock() = None;
-            shared.publish(FileIndex::from_paths(paths));
-        }
-        // Drain events queued during the walk, in order. The status stays `Indexing` until
-        // the queue is empty, so newer events keep queueing behind older ones.
+            let index = FileIndex::from_paths(paths);
+            state.status = IndexStatus::Ready {
+                files: index.entries.len(),
+            };
+            shared.publish(index);
+            state.status
+        };
+        (shared.notify)(status);
+        // Drain events queued during the walk, in order. The walk is not over until the queue
+        // is empty, so newer events keep queueing behind older ones.
         loop {
-            let (batch, status) = {
+            let batch = {
                 let mut state = shared.state.lock();
                 if !shared.current(generation) {
                     return;
                 }
                 if state.pending.is_empty() {
-                    let status = IndexStatus::Ready {
-                        files: shared.snapshot.read().entries.len(),
-                    };
-                    (
-                        Vec::new(),
-                        Some(shared.set_status_locked(&mut state, status)),
-                    )
-                } else {
-                    (std::mem::take(&mut state.pending), None)
+                    state.walking = false;
+                    shared.ready.notify_all();
+                    return;
                 }
+                std::mem::take(&mut state.pending)
             };
-            if let Some(status) = status {
-                (shared.notify)(status);
-                return;
-            }
             if apply_events(shared, &batch) == Applied::NeedsRebuild {
                 let mut state = shared.state.lock();
                 if !shared.current(generation) {
@@ -772,7 +767,7 @@ mod tests {
         let index = ready_index(&tmp);
         let events = |said| events(tmp.path(), said);
         // As while a walk runs: events wait and leave the snapshot alone.
-        index.shared.state.lock().status = IndexStatus::Indexing { files: 5 };
+        index.shared.state.lock().walking = true;
         tmp.write("queued.rs", "");
         index.apply_events(&events("- Cargo.toml, + Cargo.toml"));
         index.apply_events(&events("+ queued.rs, - queued.rs"));
@@ -786,11 +781,46 @@ mod tests {
         assert!(index.shared.state.lock().pending.is_empty());
 
         // A new walk drops what waited before it: it sees the disk as it is now.
-        index.shared.state.lock().status = IndexStatus::Indexing { files: 5 };
+        index.shared.state.lock().walking = true;
         index.apply_events(&events("- Cargo.toml"));
         index.rebuild();
         assert!(index.wait_ready(HANG_GUARD));
         assert_eq!(index.query("Cargo.toml", 1).len(), 1);
+    }
+
+    /// A later walk is no news: the index stays ready with the list it had, never with a part of
+    /// the new one, and has the new one when the walk ends.
+    #[test]
+    fn a_later_walk_leaves_the_list_whole_until_it_ends() {
+        let tmp = fixture();
+        // More than one batch of the walk, which is what the first one shows its progress by.
+        for file in 0..BATCH * 4 {
+            tmp.write(&format!("many/{file}.rs"), "");
+        }
+        let whole = FILES.len() + BATCH * 4;
+        let said: Arc<Mutex<Vec<IndexStatus>>> = Arc::default();
+        let heard = Arc::clone(&said);
+        let index = ProjectIndex::spawn(tmp.path(), ProjectOptions::default(), move |status| {
+            heard.lock().push(status);
+        });
+        assert!(index.wait_ready(HANG_GUARD));
+        said.lock().clear();
+
+        tmp.write("lost.rs", "");
+        index.apply_events(&events(tmp.path(), "! ."));
+        // Whether the walk still runs or has just ended.
+        let (status, listed) = (index.status(), index.snapshot().entries.len());
+        let expected = [whole, whole + 1];
+        assert!(
+            expected
+                .map(|files| IndexStatus::Ready { files })
+                .contains(&status),
+            "{status:?}"
+        );
+        assert!(expected.contains(&listed), "{listed}");
+        assert!(index.wait_ready(HANG_GUARD));
+        assert_eq!(*said.lock(), [IndexStatus::Ready { files: whole + 1 }]);
+        assert_eq!(index.query("lost.rs", 1).len(), 1);
     }
 
     #[test]

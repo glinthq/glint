@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use glint_editor::Document;
 use glint_lsp::features;
@@ -31,6 +32,11 @@ pub struct LspReadout {
     pub activity: Option<String>,
 }
 
+/// How long a server that loads the project may have nothing to do before the load counts as over.
+/// A server reports its load in parts (rust-analyzer: fetching, building the crate graph,
+/// indexing), with pauses between them: under a third of a second in Glint's own workspace.
+const LOAD_PAUSE: Duration = Duration::from_secs(5);
+
 /// A folder's language-server state.
 pub struct HostLsp {
     /// What runs the servers, once one is wanted.
@@ -52,6 +58,11 @@ pub struct HostLsp {
     pub diagnostics: HashMap<(ServerId, PathBuf), Vec<glint_lsp::Diagnostic>>,
     /// Work each server reports, by token.
     progress: HashMap<ServerId, BTreeMap<String, glint_lsp::Progress>>,
+    /// The servers that have loaded the project. The title bar says nothing of what they do from
+    /// then on: rust-analyzer fetches and indexes again whenever `Cargo.lock` changes.
+    loaded: HashSet<ServerId>,
+    /// The servers that pause in their load, each with the timer that calls it over.
+    pausing: HashMap<ServerId, Task<()>>,
     /// What was already told (once is enough).
     told: HashSet<String>,
     /// The servers: Glint's with the enabled extensions'.
@@ -95,6 +106,8 @@ impl Default for HostLsp {
             found: HashMap::new(),
             diagnostics: HashMap::new(),
             progress: HashMap::new(),
+            loaded: HashSet::new(),
+            pausing: HashMap::new(),
             told: HashSet::new(),
             catalog: glint_lsp::catalog::Catalog::default(),
             offered: HashSet::new(),
@@ -399,6 +412,8 @@ impl ProjectHost {
         self.lsp._pump = None;
         self.lsp.docs.clear();
         self.lsp.progress.clear();
+        self.lsp.loaded.clear();
+        self.lsp.pausing.clear();
         let had = !self.lsp.diagnostics.is_empty();
         self.lsp.diagnostics.clear();
         let documents: Vec<Entity<Document>> = self
@@ -868,6 +883,8 @@ impl ProjectHost {
                     touched.insert(path);
                 }
                 Event::Progress { server, progress } => {
+                    // A download comes before the server's start, so it is no part of its load.
+                    let loads = progress.token != glint_lsp::DOWNLOAD_TOKEN;
                     let work = self.lsp.progress.entry(server).or_default();
                     if progress.done {
                         work.remove(&progress.token);
@@ -881,6 +898,9 @@ impl ProjectHost {
                             progress.token.clone(),
                             glint_lsp::Progress { title, ..progress },
                         );
+                    }
+                    if loads {
+                        self.lsp_follow_load(server, cx);
                     }
                 }
                 Event::ApplyEdit {
@@ -929,6 +949,28 @@ impl ProjectHost {
         cx.notify();
     }
 
+    /// Notes whether `server`, whose work has just changed, still loads the project: its load is
+    /// over once it had nothing to do for [`LOAD_PAUSE`].
+    fn lsp_follow_load(&mut self, server: ServerId, cx: &mut Context<Self>) {
+        if self.lsp.loaded.contains(&server) {
+            return;
+        }
+        let works = self.lsp.progress.get(&server);
+        if works.is_some_and(|work| !work.is_empty()) {
+            self.lsp.pausing.remove(&server);
+            return;
+        }
+        let over = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(LOAD_PAUSE).await;
+            this.update(cx, |this, _| {
+                this.lsp.loaded.insert(server);
+                this.lsp.pausing.remove(&server);
+            })
+            .ok();
+        });
+        self.lsp.pausing.insert(server, over);
+    }
+
     fn lsp_state(
         &mut self,
         server: ServerId,
@@ -946,6 +988,8 @@ impl ProjectHost {
         );
         if gone {
             self.lsp.progress.remove(&server);
+            self.lsp.loaded.remove(&server);
+            self.lsp.pausing.remove(&server);
             let before = self.lsp.diagnostics.len();
             self.lsp.diagnostics.retain(|(id, path), _| {
                 let keep = *id != server;
@@ -1167,32 +1211,28 @@ impl ProjectHost {
         out
     }
 
-    /// What the servers of the active file are doing, for the title bar
-    /// ("rust-analyzer · Indexing 45%").
+    /// What the title bar says: a download, or what a server does while it loads the project
+    /// ("rust-analyzer · Indexing 45%"). What it does later is in
+    /// [`language_server_line`](Self::language_server_line) alone.
     pub fn lsp_activity(&self) -> Option<String> {
         let downloads = self.lsp.extension_activity.values();
         if let Some(activity) = self.lsp.store_activity.iter().chain(downloads).next() {
             return Some(activity.clone());
         }
-        let (server, work) = self
+        let loading = |server: &ServerId, progress: &glint_lsp::Progress| {
+            progress.token == glint_lsp::DOWNLOAD_TOKEN || !self.lsp.loaded.contains(server)
+        };
+        let (server, progress) = self
             .lsp
             .progress
             .iter()
-            .filter(|(_, work)| !work.is_empty())
-            .min_by_key(|(id, _)| **id)?;
-        let progress = work.values().next()?;
-        let mut text = format!(
-            "{} · {}",
-            self.lsp_server_name(*server),
-            progress.title.as_deref().unwrap_or("Working")
-        );
-        if let Some(message) = &progress.message {
-            text.push(' ');
-            text.push_str(message);
-        } else if let Some(percentage) = progress.percentage {
-            text.push_str(&format!(" {percentage}%"));
-        }
-        Some(text)
+            .filter_map(|(server, work)| {
+                let progress = work.values().find(|progress| loading(server, progress))?;
+                Some((server, progress))
+            })
+            .min_by_key(|(server, _)| **server)?;
+        let name = self.lsp_server_name(*server);
+        Some(format!("{name} · {}", work_text(progress)))
     }
 
     /// The texts the editors have, by file: positions are placed in them, not
@@ -1417,7 +1457,13 @@ impl ProjectHost {
                     None => format!("Downloading {} MB", mb(*received)),
                 }
             }
-            glint_lsp::StatusState::Running => "Running".to_string(),
+            glint_lsp::StatusState::Running => {
+                let work = self.lsp.progress.get(&status.id);
+                match work.and_then(|work| work.values().next()) {
+                    Some(progress) => format!("Running · {}", work_text(progress)),
+                    None => "Running".to_string(),
+                }
+            }
             glint_lsp::StatusState::Restarting => "Restarting".to_string(),
             glint_lsp::StatusState::Down(why) => format!("Not running: {why}"),
             glint_lsp::StatusState::Off => "Off".to_string(),
@@ -1427,6 +1473,18 @@ impl ProjectHost {
             None => format!("{} · {state}", status.spec.name),
         })
     }
+}
+
+/// One piece of a server's work, in words: "Indexing 45%".
+fn work_text(progress: &glint_lsp::Progress) -> String {
+    let mut text = progress.title.as_deref().unwrap_or("Working").to_string();
+    if let Some(message) = &progress.message {
+        text.push(' ');
+        text.push_str(message);
+    } else if let Some(percentage) = progress.percentage {
+        text.push_str(&format!(" {percentage}%"));
+    }
+    text
 }
 
 /// What the extensions' code answers a folder's language servers with
