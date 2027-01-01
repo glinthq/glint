@@ -26,7 +26,7 @@ function fake(options: { maxBytes?: number } = {}) {
       return state.answer();
     }) as unknown as typeof fetch,
     now: () => clock.now,
-    // As lib/sources.ts has it: "short" lacks a pack of the index.
+    // Like the rule of lib/sources.ts: "short" lacks a pack of the index.
     freshMs: (value) => (value === "short" ? 5 * MIN : DAY),
     retryMs: 5 * MIN,
     staleMs: Infinity,

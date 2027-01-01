@@ -28,12 +28,13 @@ function storeIndex() {
   return shared<Index>(url, () => createSource({ url, parse, freshMs: freshMs(), name: "store" }));
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 
 /**
  * The colors and the icon samples of the store's packs. The store makes them after the index, so while one of the
- * index's packs has none they are asked for as often as the index. An older picture is better than none: the last good
- * file stays, and a page goes without one that does not come.
+ * index's packs has none they are asked for as often as the index, and then once an hour: the store can make them again
+ * for the same versions, and the index does not tell. An older picture is better than none: the last good file stays,
+ * and a page goes without one that does not come.
  */
 export function previews(): Promise<Previews | null> {
   const url = previewsSource();
@@ -47,7 +48,7 @@ export function previews(): Promise<Previews | null> {
     parse: parsePreviews,
     name: "previews",
     maxBytes: MAX_BYTES,
-    freshMs: (value) => (whole(value) ? DAY_MS : freshMs()),
+    freshMs: (value) => (whole(value) ? HOUR_MS : freshMs()),
     retryMs: freshMs(),
     staleMs: Infinity,
     waitOnce: true,
