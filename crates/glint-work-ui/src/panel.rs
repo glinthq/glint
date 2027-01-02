@@ -681,6 +681,8 @@ pub struct TaskPanel {
     pub(super) worktree: Option<super::WorktreeNote>,
     /// The shown task's loop.
     rounds: rounds::LoopView,
+    /// Draws the panel again once a minute, for the times it says ("reviewing · 14m").
+    clock: glint_ui::Clock,
     _gate_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -720,6 +722,7 @@ impl TaskPanel {
             issue_note: super::IssueNote::default(),
             worktree: None,
             rounds: rounds::LoopView::default(),
+            clock: glint_ui::Clock::default(),
             _gate_subscription: None,
             _subscriptions: Vec::new(),
         }
@@ -2687,6 +2690,7 @@ impl Render for TaskPanel {
         let Some(entry) = self.entry.clone() else {
             return root.child(self.render_empty(cx)).into_any_element();
         };
+        glint_ui::Clock::wake(self, |panel| &mut panel.clock, super::turn::TICK, cx);
         let tabs = tabs(&entry);
         let selected = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
         let bar = (tabs.len() > 1).then(|| {

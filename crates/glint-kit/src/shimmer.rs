@@ -22,6 +22,10 @@ use crate::tokens;
 
 /// `tw-shimmer 2s linear infinite`: how long one pass takes.
 pub const PASS: Duration = Duration::from_secs(2);
+/// How many steps the light moves in over one pass, 30 a second. Each step draws the view around the
+/// words again, a whole chat while an agent works, and a soft light this wide looks as even at 30
+/// steps a second as at the 120 of a fast screen.
+const MOVES: usize = 60;
 /// How many strips each half of the light is painted in.
 const STEPS: u8 = 16;
 
@@ -66,7 +70,8 @@ impl RenderOnce for ShimmerText {
             dark: tokens::is_dark(cx),
             passed: 0.,
         };
-        let pass = Animation::new(PASS).repeat_synced();
+        // On the clock all lights share: those of one window move with the same drawing of it.
+        let pass = Animation::new(PASS).repeat_synced().with_steps(MOVES);
         words.child(lit.with_animation(id, pass, |mut lit, passed| {
             lit.passed = passed;
             lit

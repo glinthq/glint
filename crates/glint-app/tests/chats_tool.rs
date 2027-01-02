@@ -178,6 +178,30 @@ fn the_keyboard_in_the_list_and_in_its_chat(cx: &mut TestAppContext) {
     assert_eq!(keyboard(&new, &mut app), [true, false, false]);
 }
 
+/// The ages in the list ("5m") go on with nothing else to draw it: once a minute, for as long as it
+/// is in sight.
+#[gpui_kit::test]
+fn the_ages_in_the_list_go_on(cx: &mut TestAppContext) {
+    let project = Project::new(&[]);
+    past_talk("alpha", &["Alpha plan"], MINUTE, project.root());
+    let mut app = App::open(&project, settings(), cx);
+    app.chats_list();
+    app.shows(Found::new(&["Alpha plan"], &[], &[]), App::finds);
+    let list = app.list();
+    let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = redraws.clone();
+    let _watch = app
+        .cx
+        .update(|_, cx| cx.observe(&list, move |_, _| seen.set(seen.get() + 1)));
+    for minute in 1..=2 {
+        app.cx.run_until_parked();
+        redraws.set(0);
+        app.cx.executor().advance_clock(Duration::from_secs(60));
+        app.cx.run_until_parked();
+        assert_eq!(redraws.get(), 1, "minute {minute}");
+    }
+}
+
 /// Every known project's chats are searched, also those older than the 200 newest that are listed.
 /// Those that say it come after those whose title does, under a heading, the newest first, in
 /// rows as high as the others with the line that says it. The setting turns that off and on.

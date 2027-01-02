@@ -11,6 +11,7 @@
 //! ground at the end of the list as shadcn's do, and there is a button to the start too.
 
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -54,7 +55,12 @@ pub struct MessageScrollerState {
     /// The hint still has to reach the list. GPUI's list drops every height
     /// hint on its first layout, so a hint is applied once it has laid out.
     uniform_item_height_pending: bool,
+    /// Which rows are as high as they will stay ([`Self::with_ready_rows`]).
+    ready_rows: Option<ReadyRows>,
 }
+
+/// Whether the row of an index is as high as it will stay.
+type ReadyRows = Rc<dyn Fn(usize, &App) -> bool>;
 
 impl MessageScrollerState {
     /// Create a state for `item_count` rows and enable tail following.
@@ -69,6 +75,7 @@ impl MessageScrollerState {
             entity,
             uniform_item_height: None,
             uniform_item_height_pending: false,
+            ready_rows: None,
         }
     }
 
@@ -107,6 +114,25 @@ impl MessageScrollerState {
         self
     }
 
+    /// Tell which rows are as high as they will stay. The height of one that is not (a message whose
+    /// text is still being read) is not kept: it is measured again each time the list is laid out,
+    /// and the rows above it wait. Kept, it would be the height the list scrolls by, and reading up
+    /// would jump over what the row got since.
+    ///
+    /// Whoever draws the rows notifies its view once such a row is ready.
+    pub fn with_ready_rows(mut self, ready: impl Fn(usize, &App) -> bool + 'static) -> Self {
+        self.ready_rows = Some(Rc::new(ready));
+        self.hand_over_ready_rows();
+        self
+    }
+
+    fn hand_over_ready_rows(&self) {
+        if let Some(ready) = self.ready_rows.clone() {
+            self.list_state
+                .set_item_measurement_readiness(move |row, cx| ready(row, cx));
+        }
+    }
+
     /// Set where a transcript shorter than the viewport sits.
     ///
     /// [`ListAlignment::Top`], the default, starts it at the top of the
@@ -121,6 +147,7 @@ impl MessageScrollerState {
     pub fn with_alignment(mut self, alignment: ListAlignment) -> Self {
         let item_count = self.list_state.item_count();
         self.list_state = Self::list_state(item_count, alignment, &self.entity);
+        self.hand_over_ready_rows();
         self
     }
 

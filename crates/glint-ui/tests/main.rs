@@ -6,6 +6,7 @@
 // Every file here is a test, built only for `cargo test`: there is no library to keep it out of.
 #![allow(clippy::tests_outside_test_module)]
 
+mod clock;
 mod escape;
 mod hand_drawn;
 mod kit_components;

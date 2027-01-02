@@ -27,6 +27,10 @@ use gpui_kit::{
     PlatformInput, Point, Render, SharedString, Styled as _, TestAppContext, VisualTestContext,
     Window, WindowBounds, WindowOptions, div, point, px, size,
 };
+#[cfg(unix)]
+use gpui_kit::{ScrollDelta, ScrollEvent};
+#[cfg(unix)]
+use serde_json::json;
 
 /// The bubble's line: the chat's 12 px text with a 19 px line.
 const LINE: f32 = 19.;
@@ -1090,4 +1094,119 @@ fn a_long_past_chat_opens_steady(cx: &mut TestAppContext) {
         );
         last = now;
     }
+}
+
+/// A past chat in a window: the agent answers short messages, each with one of `said`.
+#[cfg(unix)]
+fn answered_chat(cx: &mut TestAppContext, said: &[serde_json::Value]) -> Chat {
+    let dir = TempDir::new("answered-chat").expect("a folder");
+    let path = dir.path().join("past.jsonl");
+    let rounds = said.iter().enumerate().map(|(round, said)| {
+        let asked = json!({"type": "user", "message": {"role": "user", "content": format!("Round {round}")}});
+        let reply = json!({"type": "assistant", "message": {"id": format!("m{round}"),
+            "role": "assistant", "content": [said]}});
+        format!("{asked}\n{reply}\n")
+    });
+    std::fs::write(&path, rounds.collect::<String>()).expect("the transcript");
+    let summary = long_chat::summary(path, dir.path());
+    let (window, view) =
+        long_chat::chat_window(cx, |window, cx| AgentView::new(None, NO_AGENT, window, cx));
+    cx.update(|cx| view.update(cx, |view, cx| view.open_session(&summary, cx)));
+    let chat = Chat {
+        window,
+        view,
+        _dir: Some(dir),
+    };
+    frame(cx, window);
+    chat.settle(cx);
+    chat
+}
+
+/// Reading up through a past chat, the text moves as far as the wheel turned, also where a long
+/// reply or a long plan comes into sight for the first time. A text view reads more than 4 KB of
+/// source in the background: laid out before that, such a row was a blank line, and the chat
+/// jumped over all of it to its start.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_long_text_comes_into_sight_from_its_end(cx: &mut TestAppContext) {
+    // As far as the list looks ahead (`LIST_OVERDRAW` is 400 px), or nearly.
+    const STEP: f32 = 360.;
+    setup(cx);
+    cx.executor().allow_parking();
+    let long = "The header is smaller now, and the tests of it pass.\n\n".repeat(120);
+    let reply = |text: &str| json!({"type": "text", "text": text});
+    let plan = json!({"type": "tool_use", "id": "t1", "name": "ExitPlanMode",
+        "input": {"plan": long}});
+    let chat = answered_chat(
+        cx,
+        &[
+            reply("The first."),
+            reply(&long),
+            reply("The one before the plan."),
+            plan,
+            reply("The one after the plan."),
+            reply(&long),
+        ],
+    );
+    let replies: Vec<_> = cx.update(|cx| {
+        let entries = chat.view.read(cx).session().thread().entries();
+        let replies = entries
+            .iter()
+            .filter(|entry| matches!(entry.kind, EntryKind::Text { .. }));
+        replies.map(|entry| entry.id.0).collect()
+    });
+    assert_eq!(replies.len(), 5);
+    let places = |cx: &mut TestAppContext| -> Vec<Option<(f32, f32)>> {
+        let mut drawn = |id| chat.bounds(cx, format!("agent-reply-{id}"));
+        let place = |id: &u64| drawn(*id).map(|at| (f32::from(at.top()), f32::from(at.bottom())));
+        replies.iter().map(place).collect()
+    };
+    let mut before = places(cx);
+    assert!(before[0].is_none() && before[4].is_some());
+    let mut turned = 0.;
+    loop {
+        cx.update_window(chat.window, |_, window, cx| {
+            let wheel = ScrollEvent {
+                position: point(px(300.), px(300.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(STEP))),
+                ..Default::default()
+            };
+            window.dispatch_event(PlatformInput::Scroll(wheel), cx);
+        })
+        .expect("window");
+        chat.settle(cx);
+        turned += STEP;
+        let now = places(cx);
+        if now[0].is_some() {
+            // The chat's start can stop the wheel.
+            break;
+        }
+        let moved = before.iter().zip(&now).filter_map(|(before, now)| {
+            let (before, now) = ((*before)?, (*now)?);
+            Some((now.0 - before.0, now.1 - before.1))
+        });
+        let moved: Vec<_> = moved.collect();
+        assert!(
+            moved.iter().all(|moved| *moved == (STEP, STEP)),
+            "{before:?} became {now:?}"
+        );
+        before = now;
+    }
+    // Three long texts of more than 3,400 px each: none was jumped over where no reply stands by to
+    // tell.
+    assert!(turned > 10_000., "the chat's start came after {turned} px");
+}
+
+/// A block of code in a language this run of Glint has not met gets its colors: the reply asks for
+/// the language, which is made ready in the background.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_reply_makes_the_language_of_its_code_ready(cx: &mut TestAppContext) {
+    setup(cx);
+    cx.executor().allow_parking();
+    let swift = glint_syntax::LanguageId::Swift;
+    assert!(!swift.is_ready());
+    let text = "```swift\nlet answer = 42\n```";
+    let _chat = answered_chat(cx, &[json!({"type": "text", "text": text})]);
+    assert!(swift.is_ready());
 }

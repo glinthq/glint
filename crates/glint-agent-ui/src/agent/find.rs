@@ -476,8 +476,8 @@ impl AgentView {
                     (None, Some(said))
                 }
                 EntryKind::Text { text, .. } => {
-                    let view =
-                        super::reply_view(&mut surface.replies, surface.window, entry.id, text, cx);
+                    let kept = (&mut surface.replies, &mut surface.unread);
+                    let view = super::reply_view(kept, surface.window, entry.id, text, cx);
                     (Some(view.read(cx).rendered_text()), None)
                 }
                 _ => continue,

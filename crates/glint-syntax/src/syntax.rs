@@ -11,7 +11,7 @@ use ropey::Rope;
 use tree_sitter::{Node, Parser, QueryCursor, StreamingIterator, Tree};
 
 use crate::edit::TextEdit;
-use crate::grammar::{GrammarId, InjectionLanguage, grammar};
+use crate::grammar::{GrammarId, InjectionLanguage, grammar, is_loaded};
 use crate::language::LanguageId;
 use crate::text::{RopeProvider, chunk_at, text_in};
 
@@ -44,6 +44,8 @@ pub struct ParseControl {
     deadline: Option<Instant>,
     /// How many more times a parse may look at its limits.
     looks: Cell<usize>,
+    /// See [`Self::ready_only`].
+    ready_only: bool,
 }
 
 impl Default for ParseControl {
@@ -58,12 +60,22 @@ impl ParseControl {
         Self {
             deadline: None,
             looks: Cell::new(usize::MAX),
+            ready_only: false,
         }
     }
 
     /// Stop with [`ParseError::TimedOut`] after `timeout` (measured from this call).
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.deadline = Instant::now().checked_add(timeout);
+        self
+    }
+
+    /// Stop with [`ParseError::NotReady`] at a language that was not used yet, the text's own or
+    /// one inside it (a fenced block of a Markdown file). Its first use compiles its queries, which
+    /// takes too long for a thread that draws: parse the same text in the background then, and
+    /// every language in it is ready.
+    pub fn ready_only(mut self) -> Self {
+        self.ready_only = true;
         self
     }
 
@@ -106,6 +118,9 @@ impl ParseControl {
 pub enum ParseError {
     /// The time limit of the [`ParseControl`] passed.
     TimedOut,
+    /// The text needs the grammar of this name, which was not used yet, and the
+    /// [`ParseControl`] is for those that are ready ([`ParseControl::ready_only`]).
+    NotReady(&'static str),
     /// The grammar could not be loaded (ABI mismatch); not expected in a correct build.
     Grammar(String),
     /// Glint has no grammar for the language ([`LanguageId::has_grammar`] is `false`): it
@@ -117,6 +132,7 @@ impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TimedOut => f.write_str("parse timed out"),
+            Self::NotReady(grammar) => write!(f, "the {grammar} grammar was not used yet"),
             Self::Grammar(message) => write!(f, "grammar error: {message}"),
             Self::NoGrammar(language) => write!(f, "no grammar for {}", language.name()),
         }
@@ -188,6 +204,9 @@ fn parse_text(
     control: &ParseControl,
 ) -> Result<Tree, ParseError> {
     control.check()?;
+    if control.ready_only && !is_loaded(id) {
+        return Err(ParseError::NotReady(id.name()));
+    }
     let _turn = if id.has_process_wide_scanner() {
         Some(ScannerTurn::take(control)?)
     } else {
